@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -7,10 +8,16 @@ import { PracticumHeader } from '../practicum/components/PracticumHeader';
 import { EmptyState, ErrorState, LoadingState } from '../practicum/components/StateViews';
 import { useMyBills } from './hooks';
 import {
+  billArchiveNotice,
+  billFilterOptions,
+  filterBills,
+  summarizeBills,
+  type BillFilter,
+} from './summary';
+import {
   billStatusLabels,
   formatIdr,
   formatPaymentDateTime,
-  isPayableBill,
   type BillStatus,
 } from './types';
 
@@ -30,19 +37,22 @@ function badgeTone(status: BillStatus) {
 export function BillListScreen() {
   const router = useRouter();
   const resource = useMyBills();
+  const [activeFilter, setActiveFilter] = useState<BillFilter>('all');
 
-  const payableBills = resource.data.filter(isPayableBill);
-  const totalUnpaidIdr = payableBills.reduce((sum, bill) => sum + bill.amountIdr, 0);
+  const summary = summarizeBills(resource.data);
+  const filteredBills = filterBills(resource.data, activeFilter);
+  const activeOutstandingIdr = summary.unpaidTotalIdr + summary.pendingTotalIdr;
+  const activeOutstandingCount = summary.unpaidCount + summary.pendingCount;
 
   return (
     <View style={styles.screen}>
       <PracticumHeader
-        title="Tagihan denda."
-        eyebrow="Praktikan · Midtrans Sandbox"
-        subtitle="Pantau dan bayar tagihan denda keterlambatan secara resmi."
+        title="Tagihan & riwayat."
+        eyebrow="Praktikan · Pembayaran denda"
+        subtitle="Rincian tagihan dan riwayat percobaan pembayaran persisten dari server."
         onBack={() => {
           if (router.canGoBack()) router.back();
-          else router.replace('/jadwal');
+          else router.replace('/profil');
         }}
       />
       <ScrollView contentContainerStyle={styles.content}>
@@ -63,22 +73,68 @@ export function BillListScreen() {
         )}
         {resource.status === 'ready' && (
           <>
-            <View style={styles.summaryCard}>
-              <Text style={styles.eyebrow}>TOTAL BELUM LUNAS</Text>
-              <Text style={styles.totalAmount}>{formatIdr(totalUnpaidIdr)}</Text>
-              <Text style={styles.meta}>
-                {payableBills.length} tagihan aktif · {resource.data.length} total tagihan tercatat
-              </Text>
+            <View style={styles.summaryGrid}>
+              <View style={[styles.summaryCard, styles.summaryPrimary]}>
+                <Text style={styles.eyebrow}>PERLU DIBAYAR</Text>
+                <Text style={styles.totalAmount}>{formatIdr(activeOutstandingIdr)}</Text>
+                <Text style={styles.meta}>
+                  {activeOutstandingCount} tagihan ({summary.unpaidCount} belum lunas ·{' '}
+                  {summary.pendingCount} pending)
+                </Text>
+              </View>
+              <View style={[styles.summaryCard, styles.summaryPaid]}>
+                <Text style={styles.eyebrow}>LUNAS TERVERIFIKASI</Text>
+                <Text style={styles.paidAmount}>{formatIdr(summary.paidTotalIdr)}</Text>
+                <Text style={styles.meta}>
+                  {summary.paidCount} lunas · {summary.voidCount} dibatalkan
+                </Text>
+              </View>
             </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterRow}
+            >
+              {billFilterOptions.map((option) => {
+                const selected = option.key === activeFilter;
+                const count = filterBills(resource.data, option.key).length;
+                return (
+                  <Pressable
+                    key={option.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => setActiveFilter(option.key)}
+                    style={({ pressed }) => [
+                      styles.chip,
+                      selected && styles.chipSelected,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>
+                      {option.label} ({count})
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
 
             {resource.data.length === 0 ? (
               <EmptyState
                 title="Belum ada tagihan denda"
-                message="Tagihan denda keterlambatan kamu akan muncul otomatis di sini."
+                message="Tagihan denda keterlambatan dan riwayat pembayaran kamu akan muncul otomatis di sini."
+              />
+            ) : filteredBills.length === 0 ? (
+              <EmptyState
+                title="Tidak ada tagihan di filter ini"
+                message="Pilih filter status lain untuk melihat seluruh riwayat tagihan kamu."
+                actionLabel="Tampilkan semua"
+                onAction={() => setActiveFilter('all')}
               />
             ) : (
-              resource.data.map((bill) => {
+              filteredBills.map((bill) => {
                 const tone = badgeTone(bill.status);
+                const archiveNote = billArchiveNotice(bill);
                 return (
                   <Pressable
                     key={bill.billId}
@@ -99,9 +155,23 @@ export function BillListScreen() {
                       {bill.archiveLabel || 'Denda Keterlambatan Praktikum'}
                     </Text>
                     <Text style={styles.meta}>
-                      Dibuat {formatPaymentDateTime(bill.createdAt)}
-                      {bill.paidAt ? ` · Lunas ${formatPaymentDateTime(bill.paidAt)}` : ''}
+                      Tanggal tagihan · {formatPaymentDateTime(bill.createdAt)}
                     </Text>
+                    {bill.paidAt ? (
+                      <Text style={styles.paidMeta}>
+                        Lunas · {formatPaymentDateTime(bill.paidAt)}
+                        {bill.paymentType ? ` · ${bill.paymentType}` : ''}
+                      </Text>
+                    ) : bill.activeOrderId ? (
+                      <Text style={styles.pendingMeta}>
+                        Sesi aktif · {bill.activeOrderId}
+                      </Text>
+                    ) : null}
+                    {archiveNote ? (
+                      <Text style={styles.archiveMeta} numberOfLines={2}>
+                        {archiveNote}
+                      </Text>
+                    ) : null}
                   </Pressable>
                 );
               })
@@ -115,19 +185,49 @@ export function BillListScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 16, gap: 14, paddingBottom: 32, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  content: {
+    padding: 16,
+    gap: 14,
+    paddingBottom: 32,
+    maxWidth: 720,
+    width: '100%',
+    alignSelf: 'center',
+  },
   notice: { backgroundColor: colors.lavender, borderRadius: 20, padding: 16 },
   copy: { color: colors.navy, fontSize: 13, lineHeight: 20 },
+  summaryGrid: { gap: 10 },
   summaryCard: {
-    backgroundColor: colors.lime,
     borderRadius: 24,
-    padding: 20,
+    padding: 18,
     gap: 4,
     borderWidth: 1,
+  },
+  summaryPrimary: {
+    backgroundColor: colors.lime,
     borderColor: '#DBEEA0',
+  },
+  summaryPaid: {
+    backgroundColor: colors.white,
+    borderColor: colors.line,
   },
   eyebrow: { color: colors.navy, fontSize: 11, fontWeight: '800', letterSpacing: 0.9 },
   totalAmount: { color: colors.navy, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
+  paidAmount: { color: colors.success, fontSize: 24, fontWeight: '800', letterSpacing: -0.4 },
+  filterRow: { gap: 8, paddingVertical: 2 },
+  chip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  chipSelected: {
+    backgroundColor: colors.blue,
+    borderColor: colors.blue,
+  },
+  chipLabel: { color: colors.navy, fontSize: 12, fontWeight: '700' },
+  chipLabelSelected: { color: colors.white },
   card: {
     backgroundColor: colors.white,
     borderRadius: 22,
@@ -148,4 +248,7 @@ const styles = StyleSheet.create({
   badge: { borderRadius: 999, paddingHorizontal: 11, paddingVertical: 4 },
   badgeText: { fontSize: 11, fontWeight: '800' },
   meta: { color: colors.muted, fontSize: 12, lineHeight: 18 },
+  paidMeta: { color: colors.success, fontSize: 12, fontWeight: '700', lineHeight: 18 },
+  pendingMeta: { color: colors.blue, fontSize: 12, fontWeight: '700', lineHeight: 18 },
+  archiveMeta: { color: colors.danger, fontSize: 12, lineHeight: 18 },
 });
