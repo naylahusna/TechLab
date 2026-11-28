@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  createPaymentApiClient,
+  isAllowedMidtransCheckoutUrl,
+  PaymentApiError,
+  validatePaymentApiBaseUrl,
+} from '../src/features/payment/api';
+import {
+  formatIdr,
+  isPayableBill,
+  parseAttemptDocument,
+  parseBillDocument,
+} from '../src/features/payment/types';
+
+test('payment helpers format IDR amounts and parse bills safely with Fahri forward-compatible fields', () => {
+  assert.equal(formatIdr(0), 'Rp0');
+  assert.equal(formatIdr(5000), 'Rp5.000');
+  assert.equal(formatIdr(15000), 'Rp15.000');
+  assert.equal(formatIdr(1250000), 'Rp1.250.000');
+
+  const bill = parseBillDocument('bill-1', {
+    userId: 'student-1',
+    amount: 15000,
+    status: 'unpaid',
+    sessionTitle: 'Modul 2 · PPK',
+    createdAt: '2026-11-28T10:00:00.000Z',
+  });
+  assert.equal(bill.studentUid, 'student-1');
+  assert.equal(bill.amountIdr, 15000);
+  assert.equal(bill.archiveLabel, 'Modul 2 · PPK');
+  assert.equal(isPayableBill(bill), true);
+
+  const deletedBill = parseBillDocument('bill-2', {
+    studentUid: 'student-1',
+    amountIdr: 15000,
+    status: 'unpaid',
+    scheduleDeletedAt: '2026-11-28T11:00:00.000Z',
+  });
+  assert.equal(deletedBill.status, 'void');
+  assert.equal(isPayableBill(deletedBill), false);
+
+  const paidBill = parseBillDocument('bill-3', {
+    studentUid: 'student-1',
+    amountIdr: 15000,
+    status: 'paid',
+  });
+  assert.equal(isPayableBill(paidBill), false);
+
+  const attempt = parseAttemptDocument('TLB-1', {
+    billId: 'bill-1',
+    studentUid: 'student-1',
+    amountIdr: '15000.00',
+    status: 'pending',
+    gatewayStatus: 'pending',
+  });
+  assert.equal(attempt.orderId, 'TLB-1');
+  assert.equal(attempt.amountIdr, 15000);
+  assert.equal(attempt.status, 'pending');
+});
+
+test('payment URL validators enforce HTTPS for public endpoints and official Midtrans Sandbox checkout hosts', () => {
+  assert.equal(validatePaymentApiBaseUrl('https://pay.techlab.example/'), 'https://pay.techlab.example');
+  assert.equal(validatePaymentApiBaseUrl('http://127.0.0.1:8789/'), 'http://127.0.0.1:8789');
+  assert.equal(validatePaymentApiBaseUrl('http://192.168.1.12:8789'), 'http://192.168.1.12:8789');
+  assert.throws(() => validatePaymentApiBaseUrl('http://public.example.com'), PaymentApiError);
+  assert.throws(() => validatePaymentApiBaseUrl('https://user:pass@pay.techlab.example'), PaymentApiError);
+
+  assert.equal(
+    isAllowedMidtransCheckoutUrl('https://app.sandbox.midtrans.com/snap/v4/redirection/abc'),
+    true,
+  );
+  assert.equal(
+    isAllowedMidtransCheckoutUrl('https://simulator.sandbox.midtrans.com/qris/index'),
+    true,
+  );
+  assert.equal(
+    isAllowedMidtransCheckoutUrl('http://app.sandbox.midtrans.com/snap/v4/redirection/abc'),
+    false,
+  );
+  assert.equal(
+    isAllowedMidtransCheckoutUrl('https://evil-phishing.example.com/midtrans'),
+    false,
+  );
+});
+
+test('payment API client sends Firebase ID token, never sends client amount, rejects phishing redirectUrl, and reconciles cleanly', async () => {
+  const seenRequests: { url: string; method: string; auth: string | null; body: unknown }[] = [];
+  const api = createPaymentApiClient({
+    baseUrl: 'https://pay.techlab.example',
+    getIdToken: async () => 'firebase-id-token-123',
+    fetcher: (async (url: string | URL | Request, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      seenRequests.push({
+        url: String(url),
+        method: init?.method ?? 'GET',
+        auth: headers.get('Authorization'),
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      });
+
+      if (String(url).endsWith('/api/payments/checkout')) {
+        const parsed = JSON.parse(String(init?.body ?? '{}'));
+        if (parsed.billId === 'bill-phish') {
+          return new Response(
+            JSON.stringify({
+              billId: 'bill-phish',
+              orderId: 'TLB-BAD',
+              amountIdr: 15000,
+              status: 'pending',
+              redirectUrl: 'https://evil.example.com/fake-snap',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            billId: parsed.billId,
+            orderId: 'TLB-OK-1',
+            attemptId: 'TLB-OK-1',
+            amountIdr: 15000,
+            status: 'pending',
+            snapToken: 'snap-tok-1',
+            redirectUrl: 'https://app.sandbox.midtrans.com/snap/v4/redirection/snap-tok-1',
+            expiresAt: '2026-11-29T10:00:00.000Z',
+            reused: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (String(url).endsWith('/api/payments/bills/bill-1/reconcile')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            billId: 'bill-1',
+            orderId: 'TLB-OK-1',
+            billStatus: 'paid',
+            attemptStatus: 'paid',
+            paidAt: '2026-11-28T20:15:00.000Z',
+            amountIdr: 15000,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      return new Response(
+        JSON.stringify({ error: 'bill-not-found', message: 'Tagihan tidak ditemukan.' }),
+        { status: 404, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch,
+  });
+
+  const session = await api.startCheckout('bill-1', 'idem-1');
+  assert.equal(session.orderId, 'TLB-OK-1');
+  assert.equal(session.amountIdr, 15000);
+  assert.equal(seenRequests[0].auth, 'Bearer firebase-id-token-123');
+  assert.deepEqual(seenRequests[0].body, { billId: 'bill-1', idempotencyKey: 'idem-1' });
+
+  await assert.rejects(
+    () => api.startCheckout('bill-phish'),
+    (error: unknown) => error instanceof PaymentApiError && error.code === 'invalid-checkout-url',
+  );
+
+  const reconciled = await api.reconcileBill('bill-1', 'TLB-OK-1');
+  assert.equal(reconciled.billStatus, 'paid');
+  assert.equal(reconciled.attemptStatus, 'paid');
+
+  await assert.rejects(
+    () => api.getBillDetail('missing'),
+    (error: unknown) => error instanceof PaymentApiError && error.status === 404,
+  );
+});

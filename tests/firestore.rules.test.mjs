@@ -13,10 +13,13 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 
@@ -670,4 +673,69 @@ test('only eligible rejected applicants can continue as Practitioner using the s
     assert.equal(data.role, 'praktikan');
     assert.equal(data.rejectionReason, undefined);
   }
+});
+
+test('bills, paymentAttempts, and paymentWebhookLogs enforce owner-read and server-only writes', async () => {
+  await seed('alice', 'praktikan');
+  await seed('bob', 'praktikan');
+  await seed('admin', 'admin');
+  await env.withSecurityRulesDisabled(async (context) => {
+    const adminDb = context.firestore();
+    await setDoc(doc(adminDb, 'bills', 'bill-alice-1'), {
+      billId: 'bill-alice-1',
+      studentUid: 'alice',
+      amountIdr: 15000,
+      status: 'unpaid',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(adminDb, 'paymentAttempts', 'TLB-TEST-ORDER-1'), {
+      orderId: 'TLB-TEST-ORDER-1',
+      billId: 'bill-alice-1',
+      studentUid: 'alice',
+      amountIdr: 15000,
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(adminDb, 'paymentWebhookLogs', 'evt-1'), {
+      orderId: 'TLB-TEST-ORDER-1',
+      outcome: 'applied',
+      receivedAt: serverTimestamp(),
+    });
+  });
+
+  const alice = env.authenticatedContext('alice').firestore();
+  const bob = env.authenticatedContext('bob').firestore();
+  const admin = env.authenticatedContext('admin').firestore();
+  const anon = env.unauthenticatedContext().firestore();
+
+  // Owner and admin can read bills and attempts; other practitioner & anonymous cannot.
+  await assertSucceeds(getDoc(doc(alice, 'bills', 'bill-alice-1')));
+  await assertSucceeds(getDocs(query(collection(alice, 'bills'), where('studentUid', '==', 'alice'))));
+  await assertSucceeds(getDoc(doc(alice, 'paymentAttempts', 'TLB-TEST-ORDER-1')));
+  await assertSucceeds(getDocs(query(collection(alice, 'paymentAttempts'), where('studentUid', '==', 'alice'))));
+  await assertSucceeds(getDoc(doc(admin, 'bills', 'bill-alice-1')));
+  await assertSucceeds(getDocs(collection(admin, 'bills')));
+  await assertSucceeds(getDoc(doc(admin, 'paymentAttempts', 'TLB-TEST-ORDER-1')));
+
+  await assertFails(getDoc(doc(bob, 'bills', 'bill-alice-1')));
+  await assertFails(getDocs(collection(bob, 'bills')));
+  await assertFails(getDoc(doc(bob, 'paymentAttempts', 'TLB-TEST-ORDER-1')));
+  await assertFails(getDocs(collection(bob, 'paymentAttempts')));
+  await assertFails(getDoc(doc(anon, 'bills', 'bill-alice-1')));
+
+  // Webhook logs are strictly server-only (not even admin or owner can read or write).
+  await assertFails(getDoc(doc(alice, 'paymentWebhookLogs', 'evt-1')));
+  await assertFails(getDoc(doc(admin, 'paymentWebhookLogs', 'evt-1')));
+  await assertFails(setDoc(doc(admin, 'paymentWebhookLogs', 'evt-2'), { outcome: 'fake' }));
+
+  // No client (including owner or admin) can directly create, update, or delete bills or attempts.
+  await assertFails(updateDoc(doc(alice, 'bills', 'bill-alice-1'), { status: 'paid' }));
+  await assertFails(updateDoc(doc(admin, 'bills', 'bill-alice-1'), { status: 'paid' }));
+  await assertFails(deleteDoc(doc(admin, 'bills', 'bill-alice-1')));
+  await assertFails(setDoc(doc(alice, 'bills', 'bill-forged'), { studentUid: 'alice', amountIdr: 1, status: 'paid' }));
+  await assertFails(updateDoc(doc(alice, 'paymentAttempts', 'TLB-TEST-ORDER-1'), { status: 'paid' }));
+  await assertFails(setDoc(doc(alice, 'paymentAttempts', 'TLB-FORGED'), { billId: 'bill-alice-1', studentUid: 'alice', status: 'paid' }));
+  await assertFails(deleteDoc(doc(admin, 'paymentAttempts', 'TLB-TEST-ORDER-1')));
 });
