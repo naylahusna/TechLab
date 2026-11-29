@@ -8,6 +8,11 @@ import {
   toPractitionerHistoryItems,
   toPractitionerSessionDetail,
 } from '../src/features/practicum/session-view';
+import {
+  getScheduleDuration,
+  nextDateForWeekday,
+  weekdayForDate,
+} from '../src/features/practicum/date-input';
 import type {
   PracticumAttendance,
   PracticumClass,
@@ -418,31 +423,29 @@ test('session can be opened before or during its schedule, but not after it ends
   if (!tooLate.ok) assert.equal(tooLate.reason, 'too-late');
 });
 
-test('real-time schedule date and time helpers disallow past dates and past times', () => {
+test('schedule time helpers support every minute while disallowing past times', () => {
   const now = new Date(2026, 10, 20, 20, 38, 0);
 
   assert.deepEqual(getAvailableStartTimes('2026-11-19', now), []);
   assert.deepEqual(getAvailableEndTimes('2026-11-19', '08:00', now), []);
 
-  assert.deepEqual(getAvailableStartTimes('2026-11-20', now), [
-    '21:00',
-    '21:30',
-    '22:00',
-    '22:30',
-    '23:00',
-  ]);
-  assert.deepEqual(getAvailableEndTimes('2026-11-20', '22:00', now), ['22:30', '23:00', '23:30']);
+  const todayStarts = getAvailableStartTimes('2026-11-20', now);
+  assert.equal(todayStarts[0], '20:39');
+  assert.equal(todayStarts[todayStarts.length - 1], '23:58');
+  const todayEnds = getAvailableEndTimes('2026-11-20', '22:00', now);
+  assert.equal(todayEnds[0], '22:01');
+  assert.equal(todayEnds[todayEnds.length - 1], '23:59');
 
   const tomorrowStarts = getAvailableStartTimes('2026-11-21', now);
   assert.equal(tomorrowStarts[0], '00:00');
-  assert.equal(tomorrowStarts[tomorrowStarts.length - 1], '23:00');
+  assert.equal(tomorrowStarts[tomorrowStarts.length - 1], '23:58');
 
   const minDateNormal = getMinScheduleDate(now);
   assert.equal(minDateNormal.getFullYear(), 2026);
   assert.equal(minDateNormal.getMonth(), 10);
   assert.equal(minDateNormal.getDate(), 20);
 
-  const lateNight = new Date(2026, 10, 20, 23, 5, 0);
+  const lateNight = new Date(2026, 10, 20, 23, 59, 0);
   const minDateLate = getMinScheduleDate(lateNight);
   assert.equal(minDateLate.getDate(), 21);
 
@@ -451,6 +454,24 @@ test('real-time schedule date and time helpers disallow past dates and past time
     /masa lalu/i,
   );
   assert.doesNotThrow(() => validateScheduleNotInPast(new Date(2026, 10, 20, 21, 0, 0), now));
+});
+
+test('schedule form helpers select weekdays and calculate minute-accurate durations', () => {
+  const fallbackDate = new Date(2026, 10, 20);
+  assert.equal(nextDateForWeekday('2026-11-20', 1, fallbackDate), '2026-11-23');
+  assert.equal(nextDateForWeekday('2026-11-23', 1, fallbackDate), '2026-11-23');
+  assert.equal(nextDateForWeekday('2026-11-17', 5, fallbackDate), '2026-11-20');
+  assert.equal(nextDateForWeekday('', 0, fallbackDate), '2026-11-22');
+  assert.equal(weekdayForDate('2026-11-23'), 1);
+  assert.equal(weekdayForDate('invalid'), null);
+
+  assert.equal(getScheduleDuration('07:15', '09:45'), '2 jam 30 menit');
+  assert.equal(getScheduleDuration('08:30', '10:10'), '1 jam 40 menit');
+  assert.equal(getScheduleDuration('13:05', '15:35'), '2 jam 30 menit');
+  assert.equal(getScheduleDuration('08:15', '08:45'), '30 menit');
+  assert.equal(getScheduleDuration('08:00', '08:00'), null);
+  assert.equal(getScheduleDuration('09:00', '08:59'), null);
+  assert.equal(getScheduleDuration('08:00', '25:00'), null);
 });
 
 test('practitioner session detail includes startsAt and endsAt for attendance window checks', () => {

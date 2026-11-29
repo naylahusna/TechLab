@@ -37,8 +37,12 @@ Firestore.
 
 Catatan UI:
 
-- Form jadwal memakai input teks `YYYY-MM-DD` dan `HH:mm`; native date picker
-  belum ditambahkan.
+- Form jadwal menyediakan kalender dan pilihan hari Senin–Minggu; memilih hari
+  mengisi tanggal pertemuan berikutnya pada hari tersebut. Setiap jadwal tetap
+  berlaku untuk satu tanggal.
+- Jam mulai dan selesai menerima input `HH:mm` dengan presisi satu menit.
+  Durasi ditampilkan otomatis, dan waktu selesai harus lebih besar daripada
+  waktu mulai.
 - Detail sesi memakai kembali layar Sprint 1 dengan adaptor Firestore.
 - Rekap menampilkan hadir/izin/tidak hadir/izin menunggu/belum presensi.
 - Izin yang disetujui dihitung sebagai `excused`, bukan `present`.

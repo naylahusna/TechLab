@@ -84,10 +84,10 @@ export function validateSessionOpenWindow(
   return { ok: true };
 }
 
-export const SCHEDULE_TIME_OPTIONS: readonly string[] = Array.from({ length: 48 }, (_, index) => {
-  const hour = Math.floor(index / 2);
-  const minute = index % 2 === 0 ? '00' : '30';
-  return `${String(hour).padStart(2, '0')}:${minute}`;
+export const SCHEDULE_TIME_OPTIONS: readonly string[] = Array.from({ length: 1440 }, (_, index) => {
+  const hour = Math.floor(index / 60);
+  const minute = index % 60;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 });
 
 function padTwo(value: number): string {
@@ -117,8 +117,8 @@ function slotDateTime(day: Date, slot: string): Date {
 
 /**
  * Mengembalikan pilihan jam mulai yang valid secara real-time untuk tanggal tertentu.
- * Tanggal sebelum hari ini mengembalikan array kosong; hari ini hanya memuat slot setelah `now`
- * dan menyisakan minimal satu slot jam selesai (`<= 23:00`).
+ * Tanggal sebelum hari ini mengembalikan array kosong; hari ini hanya memuat menit setelah `now`
+ * dan menyisakan minimal satu menit jam selesai.
  */
 export function getAvailableStartTimes(dateValue: string, now: Date = new Date()): string[] {
   const startSlots = SCHEDULE_TIME_OPTIONS.slice(0, -1);
