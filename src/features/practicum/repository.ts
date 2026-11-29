@@ -486,26 +486,34 @@ export function createPracticumRepository(db: Firestore) {
   }
 
   async function syncActiveSessionStudents(classId: string): Promise<void> {
-    const [classSnapshot, sessionSnapshots] = await Promise.all([
-      getDoc(doc(classes, classId)),
-      getDocs(query(sessions, where('classId', '==', classId))),
-    ]);
-    if (!classSnapshot.exists()) return;
-    const classItem = toClass(classSnapshot);
-    await Promise.all(
-      sessionSnapshots.docs.map(async (snapshot) => {
-        const session = toSession(snapshot);
-        if (
-          (session.status === 'scheduled' || session.status === 'open') &&
-          !sameStringList(session.studentIds, classItem.studentIds)
-        ) {
-          await updateDoc(doc(sessions, session.id), {
-            studentIds: classItem.studentIds,
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }),
-    );
+    try {
+      const [classSnapshot, sessionSnapshots] = await Promise.all([
+        getDoc(doc(classes, classId)),
+        getDocs(query(sessions, where('classId', '==', classId))),
+      ]);
+      if (!classSnapshot.exists()) return;
+      const classItem = toClass(classSnapshot);
+      await Promise.all(
+        sessionSnapshots.docs.map(async (snapshot) => {
+          const session = toSession(snapshot);
+          if (
+            (session.status === 'scheduled' || session.status === 'open') &&
+            !sameStringList(session.studentIds, classItem.studentIds)
+          ) {
+            try {
+              await updateDoc(doc(sessions, session.id), {
+                studentIds: classItem.studentIds,
+                updatedAt: serverTimestamp(),
+              });
+            } catch (cause) {
+              console.warn(`syncActiveSessionStudents(${session.id}) dilewati:`, cause);
+            }
+          }
+        }),
+      );
+    } catch (cause) {
+      console.warn(`syncActiveSessionStudents(${classId}) dilewati:`, cause);
+    }
   }
 
   async function transitionSession(
