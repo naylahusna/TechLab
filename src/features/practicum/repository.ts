@@ -1,4 +1,4 @@
-import { courseLabKey } from '../assistant/lab-location-policy';
+import { courseLabKey, resolveCourseLabs } from '../assistant/lab-location-policy';
 import { getAuth } from 'firebase/auth';
 import {
   collection,
@@ -633,11 +633,20 @@ export function createPracticumRepository(db: Firestore) {
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(labId)) throw new PracticumError('INVALID_INPUT', 'ID lab tidak valid.');
       const ref = doc(classes, classId);
       await runTransaction(db, async (transaction) => {
-        const snapshot = await transaction.get(ref);
+        const [snapshot, labSnapshot] = await Promise.all([
+          transaction.get(ref), transaction.get(doc(labs, labId)),
+        ]);
         if (!snapshot.exists()) throw new PracticumError('NOT_FOUND', 'Kelas tidak ditemukan.');
+        if (!labSnapshot.exists()) throw new PracticumError('NOT_FOUND', 'Lab tidak ditemukan.');
         const current = toClass(snapshot);
         if (current.archivedAt || (current.labId && current.labId !== labId)) {
           throw new PracticumError('INVALID_INPUT', 'Lab roster kelas ini sudah ditetapkan atau kelas telah diarsipkan.');
+        }
+        const settingsSnapshot = await transaction.get(doc(db, 'courseLabSettings', courseLabKey(current.courseName)));
+        const lab = toLabLocation(labSnapshot.id, labSnapshot.data());
+        const labIds = settingsSnapshot.exists() ? toSettings(settingsSnapshot.data()).labIds : undefined;
+        if (!resolveCourseLabs([lab], current.courseName, labIds).length) {
+          throw new PracticumError('INVALID_INPUT', 'Lab ini belum terhubung ke mata kuliah kelas.');
         }
         transaction.update(ref, { labId, courseId: courseLabKey(current.courseName), updatedAt: serverTimestamp() });
       });

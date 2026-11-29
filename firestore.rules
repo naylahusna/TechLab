@@ -298,7 +298,7 @@ service cloud.firestore {
       let settings = /databases/$(database)/documents/courseLabSettings/$(key);
       return lab.get('archivedAt', null) == null
         && (exists(settings) ? data.labId in get(settings).data.labIds
-          : lab.get('courseName', '') == data.courseName);
+          : lab.get('catalogVersion', 1) == 1 && lab.get('courseName', '') in ['', data.courseName]);
     }
 
     // Approval, revocation, and assignment audit are written atomically by the Asprak API.

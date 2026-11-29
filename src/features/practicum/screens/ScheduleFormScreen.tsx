@@ -20,10 +20,12 @@ import { OptionPickerField } from '../components/OptionPickerField';
 import { PracticumField } from '../components/PracticumField';
 import { PracticumHeader } from '../components/PracticumHeader';
 import { ErrorState, LoadingState } from '../components/StateViews';
-import { TimeInputField } from '../components/TimeInputField';
+import { TimePickerField } from '../components/TimePickerField';
 import { practicumErrorMessage } from '../errors';
 import { colors, fontWeights, lineHeights, radius, spacing, typography } from '../theme';
 import {
+  getAvailableEndTimes,
+  getAvailableStartTimes,
   getMinScheduleDate,
   validateScheduleInput,
   validateScheduleNotInPast,
@@ -108,12 +110,17 @@ export function ScheduleFormScreen({
   const minSelectableDate = getMinScheduleDate(now);
   const selectedWeekday = weekdayForDate(date);
   const duration = getScheduleDuration(startTime, endTime);
+  const availableStartTimes = getAvailableStartTimes(date, now);
+  const availableEndTimes = getAvailableEndTimes(date, startTime, now);
   const validTimeInputs =
     Boolean(parseDateTime('2000-01-01', startTime)) &&
     Boolean(parseDateTime('2000-01-01', endTime));
 
   function handleDateChange(nextDate: string) {
     setDate(nextDate);
+    const nextStartTimes = getAvailableStartTimes(nextDate, now);
+    setStartTime((current) => nextStartTimes.includes(current) ? current : '');
+    setEndTime('');
     setError('');
   }
 
@@ -276,21 +283,24 @@ export function ScheduleFormScreen({
             </View>
             <View style={styles.timeRow}>
               <View style={styles.timeField}>
-                <TimeInputField
+                <TimePickerField
                   label="Mulai"
                   value={startTime}
-                  onChangeText={(value) => {
+                  options={availableStartTimes}
+                  onChange={(value) => {
                     setStartTime(value);
+                    setEndTime((current) => current > value ? current : '');
                     setError('');
                   }}
-                  disabled={submitting}
+                  disabled={submitting || availableStartTimes.length === 0}
                 />
               </View>
               <View style={styles.timeField}>
-                <TimeInputField
+                <TimePickerField
                   label="Selesai"
                   value={endTime}
-                  onChangeText={(value) => {
+                  options={availableEndTimes}
+                  onChange={(value) => {
                     setEndTime(value);
                     setError('');
                   }}

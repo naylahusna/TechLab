@@ -4,8 +4,10 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { ActionButton } from '../../../components/ActionButton';
 import { Text } from '../../../components/Text';
+import { watchAslabCourses } from '../../assistant/lab-locations';
 import { useAuth } from '../../auth/AuthProvider';
 import { getPracticumRepository } from '../client';
+import { OptionPickerField } from '../components/OptionPickerField';
 import { PracticumField } from '../components/PracticumField';
 import { PracticumHeader } from '../components/PracticumHeader';
 import { ErrorState, LoadingState } from '../components/StateViews';
@@ -23,11 +25,20 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   const router = useRouter();
   const [className, setClassName] = useState('');
   const [courseName, setCourseName] = useState('');
+  const [courseOptions, setCourseOptions] = useState<string[]>([]);
+  const [rosterLabId, setRosterLabId] = useState<string>();
   const [loading, setLoading] = useState(mode === 'edit');
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const uid = auth.profile?.uid;
+    if (!uid) return;
+    return watchAslabCourses(uid, setCourseOptions,
+      () => setError('Cakupan mata kuliah gagal dimuat. Periksa koneksi lalu coba lagi.'));
+  }, [auth.profile?.uid]);
 
   useEffect(() => {
     if (mode !== 'edit' || !classId) return;
@@ -43,6 +54,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
         }
         setClassName(item.className);
         setCourseName(item.courseName);
+        setRosterLabId(item.labId);
       })
       .catch((cause) => {
         if (!active) return;
@@ -128,16 +140,17 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
               placeholder="Contoh: Informatika A"
               editable={!submitting}
             />
-            <PracticumField
+            <OptionPickerField
               label="Mata Kuliah"
               value={courseName}
-              onChangeText={setCourseName}
-              placeholder="Contoh: Pemrograman Perangkat Bergerak"
-              editable={!submitting}
-              maxLength={120}
+              options={courseOptions}
+              onChange={(value) => { setCourseName(value); setError(''); }}
+              placeholder="Pilih mata kuliah"
+              disabled={submitting || !!rosterLabId}
+              emptyMessage="Belum ada mata kuliah dalam cakupan Aslab."
             />
             <Text style={styles.note}>
-              Gunakan nama mata kuliah sesuai cakupan penugasan Aslab.
+              Pilih mata kuliah dari cakupan resmi Aslab agar relasi kelas dan lab tetap sesuai.
             </Text>
             {error ? (
               <Text accessibilityRole="alert" style={styles.error}>
