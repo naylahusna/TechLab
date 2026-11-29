@@ -501,8 +501,6 @@ export function createPracticumRepository(db: Firestore) {
         ) {
           await updateDoc(doc(sessions, session.id), {
             studentIds: classItem.studentIds,
-            startAt: session.startAt,
-            endAt: session.endAt,
             updatedAt: serverTimestamp(),
           });
         }

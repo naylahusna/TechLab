@@ -303,14 +303,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   outlineButton: {
-    borderWidth: 1.5,
-    borderColor: colors.line,
+    borderWidth: 1,
+    borderColor: '#D5DCE6',
     borderRadius: 24,
     minHeight: controls.actionHeight,
     padding: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.white,
+    backgroundColor: '#EFF2F6',
   },
   outlineButtonText: {
     color: colors.navy,

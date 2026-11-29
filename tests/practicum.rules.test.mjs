@@ -593,10 +593,37 @@ test('scoped Aslab creates class, sets roster lab, and adds participant via tran
   await assertFails(
     updateDoc(doc(admin, 'classes', 'autoClassId123'), {
       assistantIds: ['asisten-conflict'],
-      memberIds: ['asisten-conflict', 'praktikan-1'],
+      memberIds: ['praktikan-1', 'asisten-conflict'],
       updatedAt: serverTimestamp(),
     }),
   );
+
+  // Aslab syncing active session studentIds after adding/removing participants succeeds even if only studentIds changes.
+  await seedSchedule('sched-sync-1', 'autoClassId123');
+  await seedSession('sched-sync-1', 'sched-sync-1', 'autoClassId123', 'open', []);
+  await assertSucceeds(
+    updateDoc(doc(admin, 'sessions', 'sched-sync-1'), {
+      studentIds: ['praktikan-1'],
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Fellow Asprak can read partner Asprak directory profile, but cannot read Praktikan directory profile.
+  await seedUser('asisten-1', 'asisten', 'AS-001');
+  await seedUser('asisten-2', 'asisten', 'AS-002');
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'userDirectory', 'asisten-2'), {
+      uid: 'asisten-2',
+      name: 'Partner Asprak',
+      number: 'AS-002',
+      role: 'asisten',
+      updatedAt: Timestamp.now(),
+    });
+  });
+  const assistantDb = env.authenticatedContext('asisten-1').firestore();
+  await assertSucceeds(getDoc(doc(assistantDb, 'userDirectory', 'asisten-2')));
+  await assertFails(getDoc(doc(assistantDb, 'userDirectory', 'praktikan-1')));
 });
 
 

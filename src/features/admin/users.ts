@@ -97,6 +97,25 @@ export async function getTrackedAsprakClassIds(uid: string): Promise<string[]> {
   return snap.exists() ? asStringList(snap.data().classIds) : [];
 }
 
+export async function getDirectoryProfiles(uids: readonly string[]): Promise<UserProfile[]> {
+  const unique = Array.from(new Set(uids.filter((id) => typeof id === 'string' && id.trim().length > 0)));
+  if (unique.length === 0) return [];
+  const db = getFirebaseFirestore();
+  const results = await Promise.all(
+    unique.map(async (uid) => {
+      try {
+        const snap = await getDocFromServer(doc(db, 'userDirectory', uid));
+        return snap.exists() ? parseProfile(snap.id, snap.data()) : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return results
+    .filter((item): item is UserProfile => item !== null)
+    .sort((left, right) => left.name.localeCompare(right.name, 'id'));
+}
+
 export async function resolveActiveAsprakByNumber(number: string) {
   const directory = collection(getFirebaseFirestore(), 'userDirectory');
   const matches = await getDocsFromServer(query(directory, where('number', '==', number), where('role', '==', 'asisten')));

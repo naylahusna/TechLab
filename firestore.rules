@@ -476,11 +476,19 @@ service cloud.firestore {
     }
 
     function isSessionMetadataSync() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let cls = getAfter(/databases/$(database)/documents/classes/$(resource.data.classId));
+      let sched = changed.hasAny(['startAt', 'endAt'])
+        ? getAfter(/databases/$(database)/documents/schedules/$(resource.data.scheduleId))
+        : null;
       return resource.data.status in ['scheduled', 'open']
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentIds', 'startAt', 'endAt', 'updatedAt'])
-        && request.resource.data.studentIds == getAfter(/databases/$(database)/documents/classes/$(resource.data.classId)).data.studentIds
-        && request.resource.data.startAt == getAfter(/databases/$(database)/documents/schedules/$(resource.data.scheduleId)).data.startAt
-        && request.resource.data.endAt == getAfter(/databases/$(database)/documents/schedules/$(resource.data.scheduleId)).data.endAt;
+        && changed.hasOnly(['studentIds', 'startAt', 'endAt', 'updatedAt'])
+        && cls != null
+        && request.resource.data.studentIds == cls.data.studentIds
+        && (!changed.hasAny(['startAt', 'endAt'])
+          || (sched != null
+            && request.resource.data.startAt == sched.data.startAt
+            && request.resource.data.endAt == sched.data.endAt));
     }
 
     match /sessions/{sessionId} {
@@ -650,7 +658,8 @@ service cloud.firestore {
     }
 
     match /userDirectory/{uid} {
-      allow get: if isOwner(uid) || isAdmin();
+      allow get: if isOwner(uid) || isAdmin()
+        || (userRole() == 'asisten' && resource != null && resource.data.role == 'asisten');
       allow list: if isAdmin();
       allow create, update: if isOwner(uid)
         && matchesDirectoryProfile(

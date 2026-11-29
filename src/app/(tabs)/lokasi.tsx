@@ -317,7 +317,7 @@ function Field(props: { label: string; value: string; onChangeText: (value: stri
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   scroll: { flex: 1 },
-  content: { padding: 20, paddingBottom: 40, gap: 12 },
+  content: { width: '100%', maxWidth: 760, alignSelf: 'center', padding: 20, paddingBottom: 40, gap: 12 },
   classNavCard: {
     backgroundColor: colors.navy,
     borderRadius: 20,
