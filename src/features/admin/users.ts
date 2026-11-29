@@ -1,5 +1,5 @@
 import {
-  collection, doc, getDocFromServer, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, where,
+  collection, deleteField, doc, getDocFromServer, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, where,
 } from 'firebase/firestore';
 
 import { parseProfile, type RejectionReason, type UserProfile } from '../auth/model';
@@ -38,7 +38,7 @@ export async function listAssignmentClasses(user: UserProfile, nextRole: 'asiste
 }
 
 async function sendAssignment(uid: string, action: 'approve' | 'revoke' | 'assign', classId?: string) {
-  if (!classId) throw new Error('Pilih penugasan kelas terlebih dahulu.');
+  if (!classId && action !== 'approve') throw new Error('Pilih penugasan kelas terlebih dahulu.');
   const account = getFirebaseAuth().currentUser;
   if (!account) throw new Error('Silakan masuk kembali.');
   const configured = developmentServiceUrl(process.env.EXPO_PUBLIC_ATTENDANCE_API_URL || (__DEV__ ? 'http://127.0.0.1:8788' : undefined));
@@ -56,7 +56,7 @@ async function sendAssignment(uid: string, action: 'approve' | 'revoke' | 'assig
     const response = await fetch(url.toString(), {
       method: 'POST', signal: controller.signal, redirect: 'error',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, uid, classId }),
+      body: JSON.stringify({ action, uid, ...(classId ? { classId } : {}) }),
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) throw new Error(typeof data?.message === 'string' ? data.message : 'Penugasan gagal diproses.');
@@ -85,6 +85,40 @@ export function assignActiveAsprak(uid: string, classId: string) {
 }
 
 export async function changeUserRole({ user, nextRole, rejectionReason, classId }: RoleChange) {
+  if (nextRole === 'asisten' && !classId) {
+    const actor = getFirebaseAuth().currentUser;
+    if (!actor) throw new Error('Silakan masuk kembali.');
+    const db = getFirebaseFirestore();
+    const matches = await getDocsFromServer(query(
+      collection(db, 'userDirectory'), where('role', '==', 'praktikan'), where('number', '==', user.number),
+    ));
+    const practitioners = matches.docs;
+    if (practitioners.length !== 1) {
+      throw new Error(practitioners.length
+        ? 'Ada beberapa akun Praktikan dengan NIM yang sama. Hubungi pengelola.'
+        : 'Pastikan ada akun Praktikan dengan NIM yang sama.');
+    }
+    const profile = doc(db, 'users', user.uid);
+    const directory = doc(db, 'userDirectory', user.uid);
+    await runTransaction(db, async (transaction) => {
+      const currentDirectory = await transaction.get(directory);
+      const listed = currentDirectory.data();
+      if (!listed || listed.role !== user.role || listed.name !== user.name || listed.number !== user.number) {
+        throw new Error('Data pengajuan sudah berubah. Muat ulang daftar pengguna.');
+      }
+      const updatedAt = serverTimestamp();
+      transaction.update(profile, {
+        role: 'asisten', practitionerUid: practitioners[0].id,
+        rejectionReason: deleteField(), reappliedAt: deleteField(), updatedAt,
+      });
+      transaction.update(directory, { role: 'asisten', rejectionReason: deleteField(), updatedAt });
+      transaction.set(doc(collection(db, 'asprakAssignmentHistory')), {
+        action: 'approve', uid: user.uid, actorUid: actor.uid, classId: null,
+        removedClassIds: [], role: 'asisten', createdAt: serverTimestamp(),
+      });
+    });
+    return 'asisten';
+  }
   if (nextRole === 'asisten' || nextRole === 'asprak_dicabut') {
     return sendAssignment(user.uid, nextRole === 'asisten' ? 'approve' : 'revoke', classId);
   }

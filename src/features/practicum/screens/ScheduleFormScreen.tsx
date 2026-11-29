@@ -1,20 +1,28 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { resolveCourseLabs } from '../../assistant/lab-location-policy';
 import { type CourseLabSettings, type LabLocation, watchCourseLabSettings, watchLabLocations } from '../../assistant/lab-locations';
 
 import { ActionButton } from '../../../components/ActionButton';
 import { Text } from '../../../components/Text';
 import { getPracticumRepository } from '../client';
-import { formatDateInput, formatTimeInput, parseDateTime } from '../date-input';
+import {
+  formatDateInput,
+  formatTimeInput,
+  getScheduleDuration,
+  nextDateForWeekday,
+  parseDateTime,
+  weekdayForDate,
+} from '../date-input';
 import { DatePickerField } from '../components/DatePickerField';
 import { OptionPickerField } from '../components/OptionPickerField';
 import { PracticumField } from '../components/PracticumField';
 import { PracticumHeader } from '../components/PracticumHeader';
 import { ErrorState, LoadingState } from '../components/StateViews';
+import { TimePickerField } from '../components/TimePickerField';
 import { practicumErrorMessage } from '../errors';
-import { colors, lineHeights, spacing, typography } from '../theme';
+import { colors, fontWeights, lineHeights, radius, spacing, typography } from '../theme';
 import {
   getAvailableEndTimes,
   getAvailableStartTimes,
@@ -22,6 +30,16 @@ import {
   validateScheduleInput,
   validateScheduleNotInPast,
 } from '../validation';
+
+const weekdays = [
+  { label: 'Senin', value: 1 },
+  { label: 'Selasa', value: 2 },
+  { label: 'Rabu', value: 3 },
+  { label: 'Kamis', value: 4 },
+  { label: 'Jumat', value: 5 },
+  { label: 'Sabtu', value: 6 },
+  { label: 'Minggu', value: 0 },
+];
 
 type ScheduleFormScreenProps = {
   classId: string;
@@ -90,28 +108,20 @@ export function ScheduleFormScreen({
   }, [classId]);
 
   const minSelectableDate = getMinScheduleDate(now);
+  const selectedWeekday = weekdayForDate(date);
+  const duration = getScheduleDuration(startTime, endTime);
   const availableStartTimes = getAvailableStartTimes(date, now);
   const availableEndTimes = getAvailableEndTimes(date, startTime, now);
+  const validTimeInputs =
+    Boolean(parseDateTime('2000-01-01', startTime)) &&
+    Boolean(parseDateTime('2000-01-01', endTime));
 
   function handleDateChange(nextDate: string) {
     setDate(nextDate);
+    const nextStartTimes = getAvailableStartTimes(nextDate, now);
+    setStartTime((current) => nextStartTimes.includes(current) ? current : '');
+    setEndTime('');
     setError('');
-    const currentNow = new Date();
-    setNow(currentNow);
-    const nextStarts = getAvailableStartTimes(nextDate, currentNow);
-    const validStart = nextStarts.includes(startTime) ? startTime : '';
-    if (validStart !== startTime) setStartTime(validStart);
-    const nextEnds = getAvailableEndTimes(nextDate, validStart, currentNow);
-    if (endTime && !nextEnds.includes(endTime)) setEndTime('');
-  }
-
-  function handleStartTimeChange(nextStartTime: string) {
-    setStartTime(nextStartTime);
-    setError('');
-    const currentNow = new Date();
-    setNow(currentNow);
-    const nextEnds = getAvailableEndTimes(date, nextStartTime, currentNow);
-    if (endTime && !nextEnds.includes(endTime)) setEndTime('');
   }
 
   useEffect(() => {
@@ -241,35 +251,70 @@ export function ScheduleFormScreen({
               onChange={handleDateChange}
               disabled={submitting}
             />
+            <View style={styles.field}>
+              <Text style={styles.fieldLabel}>Hari</Text>
+              <View style={styles.weekdayOptions}>
+                {weekdays.map((weekday) => {
+                  const selected = selectedWeekday === weekday.value;
+                  return (
+                    <Pressable
+                      key={weekday.value}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Pilih hari ${weekday.label}`}
+                      accessibilityState={{ selected, disabled: submitting }}
+                      disabled={submitting}
+                      onPress={() => {
+                        setDate(nextDateForWeekday(date, weekday.value, minSelectableDate));
+                        setError('');
+                      }}
+                      style={[styles.weekdayOption, selected && styles.selectedWeekdayOption]}
+                    >
+                      <Text style={[styles.weekdayText, selected && styles.selectedWeekdayText]}>
+                        {weekday.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text style={styles.dayNote}>
+                Pilih hari untuk menetapkan tanggal pertemuan berikutnya; tanggal juga bisa dipilih
+                langsung di kalender.
+              </Text>
+            </View>
             <View style={styles.timeRow}>
               <View style={styles.timeField}>
-                <OptionPickerField
+                <TimePickerField
                   label="Mulai"
                   value={startTime}
                   options={availableStartTimes}
-                  placeholder="Pilih jam"
-                  onChange={handleStartTimeChange}
-                  disabled={submitting}
-                  includeCurrentValue={false}
-                  emptyMessage="Tidak ada jam mulai tersisa untuk tanggal ini. Pilih tanggal berikutnya."
+                  onChange={(value) => {
+                    setStartTime(value);
+                    setEndTime((current) => current > value ? current : '');
+                    setError('');
+                  }}
+                  disabled={submitting || availableStartTimes.length === 0}
                 />
               </View>
               <View style={styles.timeField}>
-                <OptionPickerField
+                <TimePickerField
                   label="Selesai"
                   value={endTime}
                   options={availableEndTimes}
-                  placeholder="Pilih jam"
-                  onChange={(nextEndTime) => {
-                    setEndTime(nextEndTime);
+                  onChange={(value) => {
+                    setEndTime(value);
                     setError('');
                   }}
                   disabled={submitting}
-                  includeCurrentValue={false}
-                  emptyMessage="Pilih jam mulai terlebih dahulu agar pilihan jam selesai tersedia."
                 />
               </View>
             </View>
+            {duration ? (
+              <Text style={styles.duration}>Durasi kegiatan: {duration}</Text>
+            ) : validTimeInputs ? (
+              <Text accessibilityRole="alert" style={styles.error}>
+                Jam selesai harus lebih besar daripada jam mulai.
+              </Text>
+            ) : null}
             <OptionPickerField
               label="Lokasi"
               value={location}
@@ -281,7 +326,7 @@ export function ScheduleFormScreen({
             />
             {labLoadError ? <Text accessibilityRole="alert" style={styles.error}>{labLoadError}</Text> : null}
             <Text style={styles.note}>
-              Tanggal dan jam hanya dapat dipilih mulai dari waktu sekarang ke depan.
+              Jadwal hanya dapat disimpan mulai dari waktu sekarang ke depan.
             </Text>
             {error ? (
               <Text accessibilityRole="alert" style={styles.error}>
@@ -325,6 +370,48 @@ const styles = StyleSheet.create({
   },
   timeRow: { flexDirection: 'row', gap: spacing.md },
   timeField: { flex: 1 },
+  field: { gap: spacing.sm },
+  fieldLabel: {
+    color: colors.text,
+    fontSize: typography.secondary,
+    fontWeight: fontWeights.bold,
+  },
+  weekdayOptions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  weekdayOption: {
+    minHeight: 40,
+    width: '30%',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+  },
+  selectedWeekdayOption: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
+  weekdayText: {
+    color: colors.text,
+    fontSize: typography.secondary,
+    fontWeight: fontWeights.semibold,
+  },
+  selectedWeekdayText: { color: colors.primary },
+  dayNote: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
+    lineHeight: lineHeights.body,
+  },
+  duration: {
+    color: colors.primary,
+    fontSize: typography.secondary,
+    fontWeight: fontWeights.bold,
+  },
   note: {
     color: colors.textMuted,
     fontSize: typography.secondary,

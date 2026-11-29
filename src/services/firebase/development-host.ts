@@ -18,8 +18,8 @@ export function resolveLocalServiceUrl(endpoint: string | undefined, configured:
   if (!endpoint || !enabled) return endpoint;
   try {
     const url = new URL(endpoint);
-    if (url.protocol === 'http:' && isLocalHost(url.hostname) &&
-        (url.hostname === configured || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
+    if (url.protocol === 'http:' && (url.hostname === '0.0.0.0' || isLocalHost(url.hostname)) &&
+        (url.hostname === configured || ['0.0.0.0', 'localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
       url.hostname = host;
       return url.toString();
     }

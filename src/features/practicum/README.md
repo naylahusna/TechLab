@@ -37,8 +37,12 @@ Firestore.
 
 Catatan UI:
 
-- Form jadwal memakai input teks `YYYY-MM-DD` dan `HH:mm`; native date picker
-  belum ditambahkan.
+- Form jadwal menyediakan kalender dan pilihan hari Senin–Minggu; memilih hari
+  mengisi tanggal pertemuan berikutnya pada hari tersebut. Setiap jadwal tetap
+  berlaku untuk satu tanggal.
+- Jam mulai dan selesai menerima input `HH:mm` dengan presisi satu menit.
+  Durasi ditampilkan otomatis, dan waktu selesai harus lebih besar daripada
+  waktu mulai.
 - Detail sesi memakai kembali layar Sprint 1 dengan adaptor Firestore.
 - Rekap menampilkan hadir/izin/tidak hadir/izin menunggu/belum presensi.
 - Izin yang disetujui dihitung sebagai `excused`, bukan `present`.
@@ -98,10 +102,10 @@ Keputusan Sprint 2:
 - Tanggal dan waktu memakai Firestore `Timestamp`.
 - ID kelas/jadwal tidak boleh mengandung `_` karena `participantId` dan
   `attendanceId` memakai pemisah tersebut.
-- **Konflik jadwal:** jadwal dengan kelas yang sama tidak boleh tumpang tindih
-  (`startAt < jadwalLain.endAt` dan `endAt > jadwalLain.startAt`). Jadwal
-  back-to-back (`end == start`) diizinkan, jadwal arsip diabaikan, dan
-  pengecekan berlaku saat create/update. Lab tidak ikut dicek.
+- **Konflik jadwal:** jadwal tidak boleh tumpang tindih jika memakai lab yang
+  sama atau berada di kelas yang sama (`startAt < jadwalLain.endAt` dan
+  `endAt > jadwalLain.startAt`). Jadwal back-to-back (`end == start`)
+  diizinkan, jadwal arsip diabaikan, dan pengecekan berlaku saat create/update.
 - **Notifikasi jadwal:** mekanisme yang disepakati adalah real-time in-app
   (`onSnapshot`); push notification belum termasuk Sprint 2.
 

@@ -88,8 +88,11 @@ function UserDirectory() {
     try {
       const classes = await listAssignmentClasses(change.user, change.nextRole);
       if (!classes.length) {
-        throw new Error(change.nextRole === 'asisten' ? 'Belum ada kelas aktif dalam cakupanmu.'
-          : 'Asprak ini tidak memiliki penugasan kelas aktif dalam cakupanmu.');
+        if (change.nextRole === 'asisten') {
+          setPending({ ...change, classLabel: 'Tanpa penugasan kelas' });
+          return;
+        }
+        throw new Error('Asprak ini tidak memiliki penugasan kelas aktif dalam cakupanmu.');
       }
       setAssignment({
         change,
@@ -114,7 +117,10 @@ function UserDirectory() {
       const message = pending.nextRole === 'asprak_dicabut' && role === 'asisten'
         ? 'Penugasan ini dicabut. Penugasan di kelas lain tetap aktif.'
         : role === 'asprak_dicabut' ? 'Penugasan terakhir dan akses Asprak sudah dicabut.'
-          : role === 'asisten' ? 'Pengajuan disetujui dan penugasan aktif.' : 'Status pengajuan diperbarui.';
+          : role === 'asisten' ? pending.classId
+            ? 'Pengajuan disetujui dan penugasan aktif.'
+            : 'Pengajuan disetujui. Asprak dapat ditugaskan ke kelas nanti.'
+            : 'Status pengajuan diperbarui.';
       setFeedback((previous) => ({ ...previous, [pending.user.uid]: { message, error: false } }));
     } catch (error) {
       setFeedback((previous) => ({ ...previous, [pending.user.uid]: { message: authErrorMessage(error), error: true } }));
@@ -187,9 +193,9 @@ function UserDirectory() {
       <ConfirmationModal
         visible={pending !== null && !fromCache && currentTarget?.role === pending.user.role}
         title="Konfirmasi perubahan akses"
-        description={pending ? `${pending.user.name} (${pending.user.number}) · ${pending.classLabel ?? roleLabels[pending.nextRole]}. ${pending.nextRole === 'asisten' ? 'Akses kelas aktif setelah pengajuan disetujui.' : pending.nextRole === 'asprak_dicabut' ? 'Akses pada kelas ini akan dicabut.' : pending.rejectionReason ? rejectionReasonLabels[pending.rejectionReason] : ''}` : ''}
+        description={pending ? `${pending.user.name} (${pending.user.number}) · ${pending.classLabel ?? roleLabels[pending.nextRole]}. ${pending.nextRole === 'asisten' ? pending.classId ? 'Akses kelas aktif setelah pengajuan disetujui.' : 'Akun Asprak akan disetujui tanpa penugasan kelas. Kelas dapat ditambahkan nanti.' : pending.nextRole === 'asprak_dicabut' ? 'Akses pada kelas ini akan dicabut.' : pending.rejectionReason ? rejectionReasonLabels[pending.rejectionReason] : ''}` : ''}
         eyebrow="KONFIRMASI PERAN"
-        confirmLabel="Konfirmasi"
+        confirmLabel={pending?.nextRole === 'asisten' && !pending.classId ? 'Setujui tanpa kelas' : 'Konfirmasi'}
         confirmTestID="confirm-role-change"
         onConfirm={() => void confirm()}
         onCancel={() => setPending(null)}
