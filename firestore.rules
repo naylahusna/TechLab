@@ -428,13 +428,13 @@ service cloud.firestore {
         && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId));
       allow list: if isActiveAccount()
         && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId));
-      allow create: if isAssistant() && isValidSchedule(request.resource.data)
-        && isAssignedAssistant(request.resource.data.classId)
+      allow create: if managesClass(request.resource.data.classId)
+        && isValidSchedule(request.resource.data)
         && (!('labId' in request.resource.data) || scheduleLabAllowed(request.resource.data))
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
         && request.resource.data.archivedAt == null;
-      allow update: if isAssignedAssistant(resource.data.classId)
+      allow update: if managesClass(resource.data.classId)
         && isValidSchedule(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'startAt', 'endAt', 'location', 'labId', 'updatedAt', 'archivedAt'])
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['location', 'labId'])
@@ -476,12 +476,12 @@ service cloud.firestore {
         && ((resource != null
             && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId)))
           || (resource == null && exists(/databases/$(database)/documents/schedules/$(sessionId))
-            && isAssignedAssistant(get(/databases/$(database)/documents/schedules/$(sessionId)).data.classId)));
+            && canOverseeClass(get(/databases/$(database)/documents/schedules/$(sessionId)).data.classId)));
       allow list: if isActiveAccount()
         && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId));
       allow create: if isAssistant() && isValidSession(request.resource.data)
         && sessionId == request.resource.data.scheduleId
-        && isAssignedAssistant(request.resource.data.classId)
+        && canOverseeClass(request.resource.data.classId)
         && exists(/databases/$(database)/documents/schedules/$(request.resource.data.scheduleId))
         && get(/databases/$(database)/documents/schedules/$(request.resource.data.scheduleId)).data.classId == request.resource.data.classId
         && request.resource.data.studentIds == get(/databases/$(database)/documents/classes/$(request.resource.data.classId)).data.studentIds
@@ -497,11 +497,8 @@ service cloud.firestore {
         && request.resource.data.cancelledBy == null;
       allow update: if isValidSession(request.resource.data)
         && request.resource.data.updatedAt == request.time
-        && ((isAssignedAssistant(resource.data.classId)
-            && (isSessionStatusTransition() || isSessionMetadataSync()))
-          || (managesClass(resource.data.classId)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentIds', 'updatedAt'])
-            && isSessionMetadataSync()));
+        && ((isAssignedAssistant(resource.data.classId) && isSessionStatusTransition())
+          || (managesClass(resource.data.classId) && isSessionMetadataSync()));
       allow delete: if false;
     }
 

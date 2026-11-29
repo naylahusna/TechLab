@@ -207,7 +207,7 @@ export function ScheduleFormScreen({
   return (
     <View style={styles.screen}>
       <PracticumHeader
-        eyebrow="Asisten"
+        eyebrow="Aslab"
         title={titleLabel}
         subtitle="Atur waktu dan lokasi pertemuan praktikum."
         onBack={goBack}

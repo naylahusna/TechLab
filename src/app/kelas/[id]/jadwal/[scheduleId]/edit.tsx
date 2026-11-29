@@ -11,7 +11,7 @@ export default function EditScheduleRoute() {
   if (typeof scheduleId !== 'string' || !scheduleId)
     return <Redirect href={`/kelas/${id}/jadwal`} />;
   return (
-    <AssistantRoute>
+    <AssistantRoute access="aslab">
       <ScheduleFormScreen classId={id} mode="edit" scheduleId={scheduleId} />
     </AssistantRoute>
   );

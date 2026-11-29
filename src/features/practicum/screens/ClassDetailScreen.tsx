@@ -122,24 +122,33 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
 
           {!item.archivedAt ? (
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>{isAslab ? 'Kelola kelas' : 'Jadwal kelas'}</Text>
+              <Text style={styles.cardTitle}>{isAslab ? 'Kelola kelas' : 'Jadwal & sesi'}</Text>
               <Text style={styles.cardDescription}>
-                {isAslab ? 'Atur Asprak dan peserta kelas praktikum ini.' : 'Lihat dan kelola jadwal kelas penugasanmu.'}
+                {isAslab
+                  ? 'Atur jadwal pertemuan, Asprak, dan peserta kelas praktikum ini.'
+                  : 'Lihat daftar jadwal untuk membuka/menutup sesi dan memantau presensi.'}
               </Text>
               <View style={styles.linkRow}>
-                {isAslab && <InlineAction label="Kelola Asprak" variant="primary" large
-                  onPress={() => router.push(`/kelas/${classId}/asprak`)} />}
-                {isAslab ? <InlineAction
-                  label="Kelola peserta"
-                  variant="lime"
-                  large
-                  onPress={goParticipants}
-                /> : <InlineAction
-                  label="Kelola jadwal"
-                  variant="primary"
-                  large
-                  onPress={goSchedules}
-                />}
+                {isAslab ? (
+                  <>
+                    <InlineAction label="Kelola jadwal" variant="primary" large onPress={goSchedules} />
+                    <InlineAction label="Kelola Asprak" variant="primary" large
+                      onPress={() => router.push(`/kelas/${classId}/asprak`)} />
+                    <InlineAction
+                      label="Kelola peserta"
+                      variant="lime"
+                      large
+                      onPress={goParticipants}
+                    />
+                  </>
+                ) : (
+                  <InlineAction
+                    label="Lihat jadwal & sesi"
+                    variant="primary"
+                    large
+                    onPress={goSchedules}
+                  />
+                )}
               </View>
             </View>
           ) : null}
@@ -249,6 +258,7 @@ const styles = StyleSheet.create({
   },
   linkRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
   },
   row: {

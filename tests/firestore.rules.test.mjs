@@ -266,12 +266,12 @@ test('practitioners cannot write the catalog or course settings', async () => {
   await assertFails(saveCourseSettings(student, 'course-Basis Data', 'Basis Data', 10));
 });
 
-test('new schedule labId must reference an active lab linked to the class course', async () => {
+test('only scoped Aslab writes schedules and new schedule labId must reference an active lab linked to the class course', async () => {
   await seed('admin', 'admin');
   await seed('assistant', 'asisten');
   await seedLabScope('admin');
   const admin = env.authenticatedContext('admin').firestore();
-  const db = env.authenticatedContext('assistant').firestore();
+  const assistant = env.authenticatedContext('assistant').firestore();
   await assertSucceeds(createLab(admin, 'lab-b', 'Basis Data', locationFields('admin')));
   await assertSucceeds(saveCourseSettings(admin, 'course-Basis Data', 'Basis Data', 5));
   await env.withSecurityRulesDisabled(async (context) => {
@@ -285,15 +285,18 @@ test('new schedule labId must reference an active lab linked to the class course
     startAt: new Date('2026-12-01T01:00:00Z'), endAt: new Date('2026-12-01T02:00:00Z'),
     createdAt: serverTimestamp(), updatedAt: serverTimestamp(), archivedAt: null,
   };
-  await assertSucceeds(setDoc(doc(db, 'schedules', 'bd'), fields));
-  await assertFails(setDoc(doc(db, 'schedules', 'ppk'), { ...fields, classId: 'class-ppk' }));
+  // Asprak cannot create or edit schedules (PDF §3: read-only schedule view + open/close session only).
+  await assertFails(setDoc(doc(assistant, 'schedules', 'bd'), fields));
+  await assertSucceeds(setDoc(doc(admin, 'schedules', 'bd'), fields));
+  await assertFails(updateDoc(doc(assistant, 'schedules', 'bd'), { title: 'Edit Asprak', updatedAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(admin, 'schedules', 'ppk'), { ...fields, classId: 'class-ppk' }));
   await assertSucceeds(saveCourseSettings(admin, 'course-Praktikum', 'Praktikum', 10, []));
-  await assertFails(setDoc(doc(db, 'schedules', 'ppk'), { ...fields, classId: 'class-ppk' }));
+  await assertFails(setDoc(doc(admin, 'schedules', 'ppk'), { ...fields, classId: 'class-ppk' }));
   await assertSucceeds(saveCourseSettings(admin, 'course-Praktikum', 'Praktikum', 10));
-  await assertSucceeds(setDoc(doc(db, 'schedules', 'ppk'), { ...fields, classId: 'class-ppk' }));
+  await assertSucceeds(setDoc(doc(admin, 'schedules', 'ppk'), { ...fields, classId: 'class-ppk' }));
   await assertSucceeds(updateLab(admin, 'lab-b', { archivedAt: serverTimestamp() }));
-  await assertFails(setDoc(doc(db, 'schedules', 'archived'), fields));
-  await assertSucceeds(updateDoc(doc(db, 'schedules', 'bd'), { title: 'Judul baru', updatedAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(admin, 'schedules', 'archived'), fields));
+  await assertSucceeds(updateDoc(doc(admin, 'schedules', 'bd'), { title: 'Judul baru', updatedAt: serverTimestamp() }));
 });
 test('unimplemented feature collections and orphan subcollections are denied', async () => {
   const db = env.authenticatedContext('alice').firestore();
