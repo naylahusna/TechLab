@@ -1,5 +1,5 @@
 import {
-  collection, doc, getDocFromServer, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, where,
+  collection, deleteField, doc, getDocFromServer, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, where,
 } from 'firebase/firestore';
 
 import { parseProfile, type RejectionReason, type UserProfile } from '../auth/model';
@@ -85,6 +85,44 @@ export function assignActiveAsprak(uid: string, classId: string) {
 }
 
 export async function changeUserRole({ user, nextRole, rejectionReason, classId }: RoleChange) {
+  if (nextRole === 'asisten' && !classId) {
+    const actor = getFirebaseAuth().currentUser;
+    if (!actor) throw new Error('Silakan masuk kembali.');
+    const db = getFirebaseFirestore();
+    const matches = await getDocsFromServer(query(
+      collection(db, 'userDirectory'), where('role', '==', 'praktikan'), where('number', '==', user.number),
+    ));
+    const practitioners = matches.docs.filter((entry) => entry.data().name === user.name);
+    if (practitioners.length !== 1) {
+      throw new Error(practitioners.length
+        ? 'Ada beberapa akun Praktikan dengan nama dan NIM yang cocok. Hubungi pengelola.'
+        : 'Pastikan ada akun Praktikan dengan nama dan NIM yang cocok.');
+    }
+    const profile = doc(db, 'users', user.uid);
+    const directory = doc(db, 'userDirectory', user.uid);
+    await runTransaction(db, async (transaction) => {
+      const [currentProfile, currentDirectory] = await Promise.all([
+        transaction.get(profile), transaction.get(directory),
+      ]);
+      const current = currentProfile.data();
+      const listed = currentDirectory.data();
+      if (!current || current.role !== 'calon_asprak' || current.name !== user.name || current.number !== user.number
+        || !listed || listed.role !== user.role || listed.name !== user.name || listed.number !== user.number) {
+        throw new Error('Data pengajuan sudah berubah. Muat ulang daftar pengguna.');
+      }
+      const updatedAt = serverTimestamp();
+      transaction.update(profile, {
+        role: 'asisten', practitionerUid: practitioners[0].id,
+        rejectionReason: deleteField(), reappliedAt: deleteField(), updatedAt,
+      });
+      transaction.update(directory, { role: 'asisten', rejectionReason: deleteField(), updatedAt });
+      transaction.set(doc(collection(db, 'asprakAssignmentHistory')), {
+        action: 'approve', uid: user.uid, actorUid: actor.uid, classId: null,
+        removedClassIds: [], role: 'asisten', createdAt: serverTimestamp(),
+      });
+    });
+    return 'asisten';
+  }
   if (nextRole === 'asisten' || nextRole === 'asprak_dicabut') {
     return sendAssignment(user.uid, nextRole === 'asisten' ? 'approve' : 'revoke', classId);
   }

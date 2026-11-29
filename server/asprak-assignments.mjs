@@ -14,24 +14,24 @@ function documentId(value) {
 export async function changeAsprakAssignment({ db, FieldValue }, actorUid, { action, uid, classId }) {
   const targetUid = documentId(uid);
   if (!['approve', 'revoke', 'assign'].includes(action)) reject(400, 'invalid-argument', 'Tindakan penugasan tidak valid.');
-  const targetClassId = action === 'approve' && classId == null ? null : documentId(classId);
+  const targetClassId = documentId(classId);
   if (actorUid === targetUid) reject(403, 'permission-denied', 'Aslab tidak dapat mengubah penugasannya sendiri.');
 
   const profileRef = db.doc(`users/${targetUid}`);
   const directoryRef = db.doc(`userDirectory/${targetUid}`);
-  const classRef = targetClassId ? db.doc(`classes/${targetClassId}`) : null;
+  const classRef = db.doc(`classes/${targetClassId}`);
   const historyRef = db.collection('asprakAssignmentHistory').doc();
 
   return db.runTransaction(async (tx) => {
     const [actor, scope, profile, directory, selectedClass] = await Promise.all([
       tx.get(db.doc(`users/${actorUid}`)),
       tx.get(db.doc(`aslabScopes/${actorUid}`)),
-      tx.get(profileRef), tx.get(directoryRef), classRef ? tx.get(classRef) : Promise.resolve(null),
+      tx.get(profileRef), tx.get(directoryRef), tx.get(classRef),
     ]);
-    const selected = selectedClass?.data();
+    const selected = selectedClass.data();
     const courses = scope.data()?.courseNames;
-    if (actor.data()?.role !== 'admin' || (targetClassId && (!Array.isArray(courses)
-      || !selected || selected.archivedAt != null || !courses.includes(selected.courseName)))) {
+    if (actor.data()?.role !== 'admin' || !Array.isArray(courses)
+      || !selected || selected.archivedAt != null || !courses.includes(selected.courseName)) {
       reject(403, 'permission-denied', 'Kelas berada di luar cakupan Aslab atau sudah diarsipkan.');
     }
     const current = profile.data();
@@ -66,8 +66,7 @@ export async function changeAsprakAssignment({ db, FieldValue }, actorUid, { act
       tx.create(historyRef, { action, uid: targetUid, actorUid, classId: targetClassId, removedClassIds: [], role: 'asisten', createdAt: stamp });
       return { role: 'asisten' };
     }
-    if (action === 'approve' && selected
-      && selected.assistantIds.filter((id) => id !== targetUid).length >= 20) {
+    if (action === 'approve' && selected.assistantIds.filter((id) => id !== targetUid).length >= 20) {
       reject(409, 'assignment-limit', 'Kelas sudah memiliki 20 Asprak.');
     }
     if (action === 'revoke' && !selected.assistantIds?.includes(targetUid)) {
@@ -109,7 +108,7 @@ export async function changeAsprakAssignment({ db, FieldValue }, actorUid, { act
 
     const stamp = FieldValue.serverTimestamp();
     const remove = action === 'approve' || remaining.length === 0
-      ? assignments.docs.filter((record) => action !== 'approve' || !targetClassId || record.id !== targetClassId)
+      ? assignments.docs.filter((record) => action !== 'approve' || record.id !== targetClassId)
       : [selectedClass];
     for (const record of remove) {
       const data = record.data();
@@ -117,7 +116,7 @@ export async function changeAsprakAssignment({ db, FieldValue }, actorUid, { act
       const memberIds = [...new Set([...assistantIds, ...data.studentIds])];
       tx.update(record.ref, { assistantIds, memberIds, updatedAt: stamp });
     }
-    if (action === 'approve' && targetClassId) {
+    if (action === 'approve') {
       const assistantIds = [...new Set([...selected.assistantIds, targetUid])];
       tx.update(classRef, { assistantIds, memberIds: [...new Set([...assistantIds, ...selected.studentIds])], updatedAt: stamp });
     }
