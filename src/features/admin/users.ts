@@ -38,7 +38,7 @@ export async function listAssignmentClasses(user: UserProfile, nextRole: 'asiste
 }
 
 async function sendAssignment(uid: string, action: 'approve' | 'revoke' | 'assign', classId?: string) {
-  if (!classId) throw new Error('Pilih penugasan kelas terlebih dahulu.');
+  if (!classId && action !== 'approve') throw new Error('Pilih penugasan kelas terlebih dahulu.');
   const account = getFirebaseAuth().currentUser;
   if (!account) throw new Error('Silakan masuk kembali.');
   const configured = developmentServiceUrl(process.env.EXPO_PUBLIC_ATTENDANCE_API_URL || (__DEV__ ? 'http://127.0.0.1:8788' : undefined));
@@ -56,7 +56,7 @@ async function sendAssignment(uid: string, action: 'approve' | 'revoke' | 'assig
     const response = await fetch(url.toString(), {
       method: 'POST', signal: controller.signal, redirect: 'error',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, uid, classId }),
+      body: JSON.stringify({ action, uid, ...(classId ? { classId } : {}) }),
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) throw new Error(typeof data?.message === 'string' ? data.message : 'Penugasan gagal diproses.');
