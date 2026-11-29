@@ -59,5 +59,8 @@ export const emulatorHost = useEmulators
   : configuredHost;
 
 export function developmentServiceUrl(endpoint: string | undefined) {
-  return resolveLocalServiceUrl(endpoint, configuredHost, emulatorHost, useEmulators);
+  const host = __DEV__
+    ? resolveDevelopmentHost(configuredHost, Constants.expoConfig?.hostUri)
+    : emulatorHost;
+  return resolveLocalServiceUrl(endpoint, configuredHost, host, __DEV__);
 }
