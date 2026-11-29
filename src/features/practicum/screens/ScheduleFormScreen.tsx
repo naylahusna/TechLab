@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { resolveCourseLabs } from '../../assistant/lab-location-policy';
-import { type CourseLabSettings, type LabLocation, watchCourseLabSettings, watchLabLocations } from '../../assistant/lab-locations';
+import {
+  type CourseLabSettings, type LabLocation, saveCourseLabSettings, saveLabLocation,
+  watchCourseLabSettings, watchLabLocations,
+} from '../../assistant/lab-locations';
 
 import { ActionButton } from '../../../components/ActionButton';
 import { Text } from '../../../components/Text';
@@ -58,6 +61,12 @@ export function ScheduleFormScreen({
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
   const [location, setLocation] = useState('');
+  const [radiusMeters, setRadiusMeters] = useState('');
+  const [graceMinutes, setGraceMinutes] = useState('');
+  const [courseName, setCourseName] = useState('');
+  const [courseSettings, setCourseSettings] = useState<CourseLabSettings | null>(null);
+  const [courseSettingsLoaded, setCourseSettingsLoaded] = useState(false);
+  const [configuredLabId, setConfiguredLabId] = useState<string | null>(null);
   const [originalLocation, setOriginalLocation] = useState('');
   const [originalLabId, setOriginalLabId] = useState<string>();
   const [labOptions, setLabOptions] = useState<LabLocation[]>([]);
@@ -92,9 +101,12 @@ export function ScheduleFormScreen({
       if (!course) return fail();
       let items: LabLocation[] | undefined;
       let settings: CourseLabSettings | null | undefined;
+      setCourseName(course.courseName);
       const refresh = () => {
         if (!active || failed || !items || settings === undefined) return;
         setLabOptions(resolveCourseLabs(items, course.courseName, settings?.labIds));
+        setCourseSettings(settings);
+        setCourseSettingsLoaded(true);
         setLabLoadError('');
       };
       stopSettings = watchCourseLabSettings(course.courseName, (value) => { settings = value; refresh(); }, fail);
@@ -106,6 +118,19 @@ export function ScheduleFormScreen({
       stopSettings?.();
     };
   }, [classId]);
+
+  const selectedLab = labOptions.find((lab) =>
+    originalLabId && location === originalLocation && lab.id === originalLabId
+      ? true
+      : lab.name === location,
+  );
+
+  useEffect(() => {
+    if (!selectedLab || !courseSettingsLoaded || configuredLabId === selectedLab.id) return;
+    setConfiguredLabId(selectedLab.id);
+    setRadiusMeters(String(selectedLab.radiusMeters));
+    setGraceMinutes(String(courseSettings?.graceMinutes ?? selectedLab.legacyGraceMinutes ?? 0));
+  }, [selectedLab, courseSettingsLoaded, courseSettings, configuredLabId]);
 
   const minSelectableDate = getMinScheduleDate(now);
   const selectedWeekday = weekdayForDate(date);
@@ -172,11 +197,25 @@ export function ScheduleFormScreen({
   async function submit() {
     if (submitting) return;
     const preservingLocation = mode === 'edit' && location && location === originalLocation;
-    const selectedLab = preservingLocation && originalLabId
+    const activeLab = preservingLocation && originalLabId
       ? labOptions.find((lab) => lab.id === originalLabId)
       : labOptions.find((lab) => lab.name === location);
-    if (!selectedLab && !preservingLocation) {
+    if (!activeLab) {
       setError('Pilih lab aktif untuk mata kuliah ini.');
+      return;
+    }
+    if (!courseSettingsLoaded) {
+      setError('Pengaturan jadwal belum selesai dimuat. Coba lagi sebentar.');
+      return;
+    }
+    const radiusValue = Number(radiusMeters);
+    const graceValue = Number(graceMinutes);
+    if (!radiusMeters.trim() || !Number.isFinite(radiusValue) || radiusValue < 1 || radiusValue > 5000) {
+      setError('Radius presensi harus antara 1 dan 5000 meter.');
+      return;
+    }
+    if (!graceMinutes.trim() || !Number.isSafeInteger(graceValue) || graceValue < 0) {
+      setError('Batas keterlambatan harus berupa menit bulat, minimal 0.');
       return;
     }
     const startAt = parseDateTime(date, startTime);
@@ -187,6 +226,7 @@ export function ScheduleFormScreen({
     }
     setSubmitting(true);
     setError('');
+    let saved = false;
     try {
       const clean = validateScheduleInput({
         classId,
@@ -194,7 +234,7 @@ export function ScheduleFormScreen({
         startAt,
         endAt,
         location,
-        labId: selectedLab?.id ?? (preservingLocation ? originalLabId : undefined),
+        labId: activeLab.id,
       });
       validateScheduleNotInPast(clean.startAt, new Date());
       if (mode === 'create') {
@@ -204,11 +244,37 @@ export function ScheduleFormScreen({
       } else {
         throw new Error('Jadwal tidak ditemukan.');
       }
-      router.dismissTo(`/kelas/${classId}/jadwal`);
+      try {
+        await saveLabLocation({
+          name: activeLab.name,
+          latitude: activeLab.latitude,
+          longitude: activeLab.longitude,
+          radiusMeters: radiusValue,
+          building: activeLab.building,
+          floor: activeLab.floor,
+          plusCode: activeLab.plusCode,
+        }, courseName, activeLab.id);
+        await saveCourseLabSettings(courseName, { graceMinutes: graceValue });
+      } catch (cause) {
+        throw new Error(`Jadwal tersimpan, tetapi pengaturan presensi gagal disimpan: ${practicumErrorMessage(cause)}`);
+      }
+      saved = true;
     } catch (cause) {
       setError(practicumErrorMessage(cause));
     } finally {
       setSubmitting(false);
+    }
+
+    if (saved) {
+      try {
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace(`/kelas/${classId}/jadwal`);
+        }
+      } catch {
+        router.replace(`/kelas/${classId}/jadwal`);
+      }
     }
   }
 
@@ -217,7 +283,7 @@ export function ScheduleFormScreen({
   return (
     <View style={styles.screen}>
       <PracticumHeader
-        eyebrow="Asisten"
+        eyebrow="Aslab"
         title={titleLabel}
         subtitle="Atur waktu dan lokasi pertemuan praktikum."
         onBack={goBack}
@@ -320,11 +386,39 @@ export function ScheduleFormScreen({
               value={location}
               options={labOptions.map((lab) => lab.name)}
               placeholder="Pilih lab"
-              onChange={setLocation}
+              onChange={(value) => {
+                setLocation(value);
+                const lab = labOptions.find((option) => option.name === value);
+                if (lab) {
+                  setConfiguredLabId(lab.id);
+                  setRadiusMeters(String(lab.radiusMeters));
+                  setGraceMinutes(String(courseSettings?.graceMinutes ?? lab.legacyGraceMinutes ?? 0));
+                }
+              }}
               disabled={submitting}
               emptyMessage={labLoadError || 'Belum ada lokasi di koleksi labLocations. Tambahkan lokasi terlebih dahulu.'}
             />
             {labLoadError ? <Text accessibilityRole="alert" style={styles.error}>{labLoadError}</Text> : null}
+            {selectedLab && <View style={styles.attendanceSettings}>
+              <Text style={styles.settingsTitle}>Pengaturan presensi jadwal</Text>
+              <Text style={styles.note}>Radius berlaku untuk lab terpilih. Batas keterlambatan berlaku untuk mata kuliah ini.</Text>
+              <PracticumField
+                label="Cakupan lokasi presensi (meter)"
+                value={radiusMeters}
+                onChangeText={setRadiusMeters}
+                keyboardType="decimal-pad"
+                placeholder="100"
+                editable={!submitting}
+              />
+              <PracticumField
+                label="Batas keterlambatan (menit)"
+                value={graceMinutes}
+                onChangeText={setGraceMinutes}
+                keyboardType="number-pad"
+                placeholder="0"
+                editable={!submitting}
+              />
+            </View>}
             <Text style={styles.note}>
               Jadwal hanya dapat disimpan mulai dari waktu sekarang ke depan.
             </Text>
@@ -368,6 +462,13 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     gap: spacing.lg,
   },
+  attendanceSettings: {
+    backgroundColor: colors.background,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    gap: spacing.md,
+  },
+  settingsTitle: { color: colors.text, fontSize: typography.bodyLarge, fontWeight: fontWeights.bold },
   timeRow: { flexDirection: 'row', gap: spacing.md },
   timeField: { flex: 1 },
   field: { gap: spacing.sm },

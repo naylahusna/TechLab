@@ -31,7 +31,7 @@ Route yang tersedia:
 - `/sesi/[id]` — detail sesi asisten/praktikan.
 - `/sesi/[id]/rekap` — rekap kehadiran asisten.
 
-Pintu masuk kelas adalah tombol **“Kelola Kelas”** di tab Jadwal asisten.
+Pintu masuk kelas adalah tombol **“Kelola kelas”** di tab Lab Aslab.
 Tab Jadwal, tab Rekap asisten, dan tab Riwayat praktikan sekarang membaca
 Firestore.
 
@@ -74,7 +74,8 @@ sessions/{scheduleId}
   scheduleId, classId, studentIds, startAt, endAt, status,
   openedAt, closedAt, cancelledAt,
   openedBy, closedBy, cancelledBy,
-  createdBy, createdAt, updatedAt
+  createdBy, createdAt, updatedAt,
+  locationSnapshot, policySnapshot (captured on first open)
 
 attendances/{sessionId_userId}
   sessionId, classId, userId, status: "present", recordedAt
@@ -91,6 +92,10 @@ Keputusan Sprint 2:
   dipakai untuk query/list yang aman di Firestore Rules.
 - `sessions.studentIds` adalah snapshot peserta saat sesi dibuat, sehingga
   rekap historis tetap utuh meskipun peserta kemudian dihapus dari kelas.
+- Saat asisten yang ditugaskan pertama kali membuka sesi, `locationSnapshot`
+  (ID/nama/koordinat/radius lab) dan `policySnapshot` (`graceMinutes`)
+  disimpan pada dokumen sesi. Penutupan sesi mempertahankan snapshot tersebut;
+  presensi memakai lokasi snapshot, bukan perubahan katalog lab setelah sesi dibuka.
 - `attendances` hanya menyimpan kehadiran fisik (`present`). Status `excused`,
   `absent`, dan `pending` diturunkan saat rekap dari sesi + izin.
 - Rekap memakai snapshot `sessions.studentIds`, lalu menggabungkan presensi dan

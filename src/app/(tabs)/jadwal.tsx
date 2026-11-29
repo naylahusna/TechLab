@@ -72,7 +72,6 @@ export default function ScheduleRoute() {
           assistantName={auth.profile.name}
           assistantInitials={initialsFor(auth.profile.name)}
           onOpenSession={(sessionId) => router.push(`/sesi/${sessionId}`)}
-          onManageClasses={() => router.push('/kelas')}
         />
       </View>
     );

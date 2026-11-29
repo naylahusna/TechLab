@@ -37,7 +37,11 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
   const [actionError, setActionError] = useState('');
 
   function goBack() {
-    router.dismissTo(`/kelas/${classId}`);
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(`/kelas/${classId}`);
+    }
   }
 
   function openCreate() {
@@ -84,7 +88,7 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
   return (
     <View style={styles.screen}>
       <PracticumHeader
-        eyebrow="Asisten"
+        eyebrow="Aslab"
         title="Kelola Jadwal"
         subtitle={classState.item?.className ?? 'Jadwal praktikum kelas.'}
         onBack={goBack}

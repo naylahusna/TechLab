@@ -5,7 +5,6 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { ActionButton } from '../../../components/ActionButton';
 import { ConfirmationModal } from '../../../components/ConfirmationModal';
 import { Text } from '../../../components/Text';
-import { useAuth } from '../../auth/AuthProvider';
 import { Badge } from '../../practitioner/components/Badge';
 import { getPracticumRepository } from '../client';
 import { InlineAction } from '../components/InlineAction';
@@ -18,7 +17,6 @@ import { colors, fontWeights, lineHeights, radius, spacing, typography } from '.
 
 export function ClassDetailScreen({ classId }: { classId: string }) {
   const router = useRouter();
-  const isAslab = useAuth().profile?.role === 'admin';
   const { status, item, error, reload, syncError, fromCache, retrySync } =
     usePracticumClass(classId);
   const [confirmVisible, setConfirmVisible] = useState(false);
@@ -26,7 +24,11 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
   const [archiveError, setArchiveError] = useState('');
 
   function goBack() {
-    router.dismissTo('/kelas');
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/kelas');
+    }
   }
 
   function goEdit() {
@@ -48,7 +50,11 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
     try {
       await getPracticumRepository().archiveClass(classId);
       setConfirmVisible(false);
-      router.dismissTo('/kelas');
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/kelas');
+      }
     } catch (cause) {
       setArchiveError(practicumErrorMessage(cause));
       setConfirmVisible(false);
@@ -60,7 +66,7 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
   return (
     <View style={styles.screen}>
       <PracticumHeader
-        eyebrow={isAslab ? 'Aslab' : 'Asprak'}
+        eyebrow="Aslab"
         title="Detail Kelas"
         subtitle="Informasi kelas praktikum dan tindakan pengelolaan."
         onBack={goBack}
@@ -124,27 +130,31 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Kelola kelas</Text>
               <Text style={styles.cardDescription}>
-                {isAslab ? 'Atur peserta kelas praktikum ini.' : 'Lihat dan kelola jadwal kelas penugasanmu.'}
+                Atur jadwal, peserta, dan asprak pada kelas praktikum ini.
               </Text>
               <View style={styles.linkRow}>
-                {isAslab && <InlineAction label="Kelola Asprak" variant="primary" large
-                  onPress={() => router.push(`/kelas/${classId}/asprak`)} />}
-                {isAslab ? <InlineAction
-                  label="Kelola peserta"
-                  variant="lime"
-                  large
-                  onPress={goParticipants}
-                /> : <InlineAction
+                <InlineAction
                   label="Kelola jadwal"
                   variant="primary"
                   large
                   onPress={goSchedules}
-                />}
+                />
+                <InlineAction
+                  label="Kelola Asprak"
+                  large
+                  onPress={() => router.push(`/kelas/${classId}/asprak`)}
+                />
+                <InlineAction
+                  label="Kelola peserta"
+                  variant="lime"
+                  large
+                  onPress={goParticipants}
+                />
               </View>
             </View>
           ) : null}
 
-          {isAslab ? <View style={styles.card}>
+          <View style={styles.card}>
             <Text style={styles.cardTitle}>Tindakan</Text>
             <ActionButton title="Edit Kelas" secondary onPress={goEdit} />
             {item.archivedAt ? (
@@ -177,7 +187,7 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
                 {archiveError}
               </Text>
             ) : null}
-          </View> : null}
+          </View>
         </ScrollView>
       ) : null}
 

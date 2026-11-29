@@ -44,7 +44,7 @@ test('permission SRS-13/15/16/17: authenticated submit, isolation, race protecti
   const clients = [];
   try {
     await env.clearFirestore();
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       const app = initializeApp({ projectId, apiKey: 'demo-key' }, `permission-${Date.now()}-${i}`);
       apps.push(app);
       const auth = getAuth(app);
@@ -61,7 +61,7 @@ test('permission SRS-13/15/16/17: authenticated submit, isolation, race protecti
       );
       const profile = {
         uid: user.uid,
-        role: i < 2 ? 'asisten' : 'praktikan',
+        role: i < 2 ? 'asisten' : i === 5 ? 'admin' : 'praktikan',
         name: `Pengguna ${i}`,
         number: `TEST-${i}`,
       };
@@ -83,6 +83,9 @@ test('permission SRS-13/15/16/17: authenticated submit, isolation, race protecti
     }
     await env.withSecurityRulesDisabled(async (context) => {
       const adminDb = context.firestore();
+      await adminSetDoc(adminDoc(adminDb, 'aslabScopes', clients[5].profile.uid), {
+        courseNames: ['PPK'],
+      });
       await Promise.all(
         [
           { name: 'Lab Informatika B', latitude: -7.0482375, longitude: 110.440765625 },
@@ -95,7 +98,7 @@ test('permission SRS-13/15/16/17: authenticated submit, isolation, race protecti
         ),
       );
     });
-    const [assistant, otherAssistant, student, student2, outsider] = clients;
+    const [assistant, otherAssistant, student, student2, outsider, admin] = clients;
     const classId = await env.withSecurityRulesDisabled(async (context) => {
       const setupRepo = createPracticumRepository(context.firestore());
       const id = await setupRepo.createClass(
@@ -111,16 +114,16 @@ test('permission SRS-13/15/16/17: authenticated submit, isolation, race protecti
         });
       return id;
     });
-    const scheduleId = await assistant.practicum.createSchedule({
+    const scheduleId = await admin.practicum.createSchedule({
       classId,
       title: 'Sesi Integrasi Izin',
       startAt: new Date(Date.now() - 10 * 60_000),
       endAt: new Date(Date.now() + 110 * 60_000),
       location: 'Lab Informatika B',
     });
-    const sessionId = await assistant.practicum.createSessionFromSchedule(
+    const sessionId = await admin.practicum.createSessionFromSchedule(
       scheduleId,
-      assistant.profile.uid,
+      admin.profile.uid,
     );
     await assistant.practicum.openSession(sessionId, assistant.profile.uid);
     const openedSession = await assistant.practicum.getSession(sessionId);
@@ -321,15 +324,15 @@ test('permission SRS-13/15/16/17: authenticated submit, isolation, race protecti
     );
 
     // SRS-13: a future session accepts a valid submission without marking attendance.
-    const scheduledId = await assistant.practicum.createSchedule({
+    const scheduledId = await admin.practicum.createSchedule({
       classId,
       title: 'Sesi Pengajuan Mendatang',
       startAt: new Date('2026-12-02T08:00:00+07:00'),
       endAt: new Date('2026-12-02T10:00:00+07:00'),
       location: 'Lab 1',
     });
-    const scheduledSessionId = await assistant.practicum.createSessionFromSchedule(
-      scheduledId, assistant.profile.uid,
+    const scheduledSessionId = await admin.practicum.createSessionFromSchedule(
+      scheduledId, admin.profile.uid,
     );
     const submittedId = await student2.permissions.submit(student2.profile, {
       ...input,
@@ -379,7 +382,7 @@ test('permission SRS-13/15/16/17: authenticated submit, isolation, race protecti
     assert.equal(classified.decidedBy, null);
 
     // Both the repository and rules reject a stale form after a schedule is archived.
-    await assistant.practicum.archiveSchedule(scheduledId);
+    await admin.practicum.archiveSchedule(scheduledId);
     await assert.rejects(
       student.permissions.submit(student.profile, { ...input, sessionId: scheduledSessionId }),
       /Kelas atau jadwal tidak lagi tersedia/,
@@ -396,12 +399,12 @@ test('permission SRS-13/15/16/17: authenticated submit, isolation, race protecti
     assert.equal((await getDoc(archivedRef)).exists(), false);
 
     // An AI failure persists without removing the submission; a retry cannot alter a human decision.
-    const raceSchedule = await assistant.practicum.createSchedule({
+    const raceSchedule = await admin.practicum.createSchedule({
       classId, title: 'Sesi Uji AI', location: 'Lab 1',
       startAt: new Date('2026-12-03T08:00:00+07:00'),
       endAt: new Date('2026-12-03T10:00:00+07:00'),
     });
-    const raceSession = await assistant.practicum.createSessionFromSchedule(raceSchedule, assistant.profile.uid);
+    const raceSession = await admin.practicum.createSessionFromSchedule(raceSchedule, admin.profile.uid);
     const raceId = await student.permissions.submit(student.profile, {
       ...input, sessionId: raceSession, aiConsent: true,
     });

@@ -61,7 +61,11 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
   }
 
   function goBack() {
-    router.dismissTo(`/kelas/${classId}`);
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(`/kelas/${classId}`);
+    }
   }
 
   const search = useCallback(async () => {

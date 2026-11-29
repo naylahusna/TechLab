@@ -56,6 +56,17 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="kelola-kelas"
+        options={{
+          title: 'Kelas',
+          href: isAdmin ? undefined : null,
+          tabBarButtonTestID: 'tab-kelola-kelas',
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon kind="users" color={color} selected={focused} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="catatan"
         options={{
           title: navigation.catatan.label,

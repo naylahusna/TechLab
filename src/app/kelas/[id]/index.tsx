@@ -6,7 +6,7 @@ export default function ClassDetailRoute() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   if (typeof id !== 'string' || !id) return <Redirect href="/kelas" />;
   return (
-    <AssistantRoute access="staff">
+    <AssistantRoute access="aslab">
       <ClassDetailScreen classId={id} />
     </AssistantRoute>
   );

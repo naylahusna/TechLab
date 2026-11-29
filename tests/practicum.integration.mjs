@@ -44,6 +44,7 @@ test('practicum repository completes assistant, practitioner, and recap flow', a
   const suffix = Date.now();
   const assistantEmail = `asisten-${suffix}@example.com`;
   const practitionerEmail = `praktikan-${suffix}@example.com`;
+  const adminEmail = `aslab-${suffix}@example.com`;
   const password = 'TechLab-test-123';
 
   try {
@@ -60,6 +61,12 @@ test('practicum repository completes assistant, practitioner, and recap flow', a
       password,
     );
     const practitionerId = practitionerCredential.user.uid;
+    const adminCredential = await createUserWithEmailAndPassword(
+      auth,
+      adminEmail,
+      password,
+    );
+    const adminId = adminCredential.user.uid;
 
     await env.withSecurityRulesDisabled(async (context) => {
       const adminDb = context.firestore();
@@ -94,6 +101,17 @@ test('practicum repository completes assistant, practitioner, and recap flow', a
         role: 'praktikan',
         updatedAt: now,
       });
+      await adminSetDoc(adminDoc(adminDb, 'users', adminId), {
+        uid: adminId,
+        name: 'Aslab Demo',
+        number: 'ASLAB-001',
+        role: 'admin',
+        createdAt: now,
+        updatedAt: now,
+      });
+      await adminSetDoc(adminDoc(adminDb, 'aslabScopes', adminId), {
+        courseNames: ['Pemrograman Perangkat Bergerak', 'Basis Data'],
+      });
       await Promise.all(
         [
           { name: 'Lab Informatika B', latitude: -7.0482375, longitude: 110.440765625 },
@@ -107,7 +125,8 @@ test('practicum repository completes assistant, practitioner, and recap flow', a
       );
     });
 
-    await signInWithEmailAndPassword(auth, assistantEmail, password);
+    await signInWithEmailAndPassword(auth, adminEmail, password);
+    const adminRepo = createPracticumRepository(db);
     const assistantRepo = createPracticumRepository(db);
     const classId = await env.withSecurityRulesDisabled(async (context) => {
       const setupRepo = createPracticumRepository(context.firestore());
@@ -125,17 +144,93 @@ test('practicum repository completes assistant, practitioner, and recap flow', a
     });
     const activeStartAt = new Date(Date.now() - 10 * 60_000);
     const activeEndAt = new Date(Date.now() + 110 * 60_000);
-    const scheduleId = await assistantRepo.createSchedule({
+    const scheduleId = await adminRepo.createSchedule({
       classId,
       title: 'Pertemuan 5',
       startAt: activeStartAt,
       endAt: activeEndAt,
       location: 'Lab Informatika B',
     });
-    const autoCreatedSession = await assistantRepo.getSession(scheduleId);
+    const autoCreatedSession = await adminRepo.getSession(scheduleId);
     assert.ok(autoCreatedSession);
     assert.equal(autoCreatedSession.status, 'scheduled');
     assert.deepEqual(autoCreatedSession.studentIds, [practitionerId]);
+
+    const conflictClassId = await env.withSecurityRulesDisabled((context) =>
+      createPracticumRepository(context.firestore()).createClass(
+        { className: 'Informatika B', courseName: 'Basis Data' },
+        assistantId,
+      ),
+    );
+    const firstScheduleId = await adminRepo.createSchedule({
+      classId: conflictClassId,
+      title: 'Jadwal A',
+      startAt: new Date('2026-12-01T08:00:00+07:00'),
+      endAt: new Date('2026-12-01T10:00:00+07:00'),
+      location: 'Lab Informatika C',
+    });
+    await assert.rejects(
+      () => adminRepo.openSession(firstScheduleId, adminId, new Date('2026-12-01T10:05:00+07:00')),
+      /sudah lewat/i,
+    );
+    await assert.rejects(
+      () =>
+        adminRepo.createSchedule({
+          classId: conflictClassId,
+          title: 'Jadwal Bentrok',
+          startAt: new Date('2026-12-01T09:00:00+07:00'),
+          endAt: new Date('2026-12-01T11:00:00+07:00'),
+          location: 'Lab Informatika C',
+        }),
+      /bentrok/i,
+    );
+    const backToBackScheduleId = await adminRepo.createSchedule({
+      classId: conflictClassId,
+      title: 'Jadwal B',
+      startAt: new Date('2026-12-01T10:00:00+07:00'),
+      endAt: new Date('2026-12-01T12:00:00+07:00'),
+      location: 'Lab Informatika C',
+    });
+    await assert.rejects(
+      () =>
+        adminRepo.updateSchedule(backToBackScheduleId, {
+          classId: conflictClassId,
+          title: 'Jadwal B',
+          startAt: new Date('2026-12-01T09:00:00+07:00'),
+          endAt: new Date('2026-12-01T11:00:00+07:00'),
+          location: 'Lab Informatika C',
+        }),
+      /bentrok/i,
+    );
+    await adminRepo.updateSchedule(backToBackScheduleId, {
+      classId: conflictClassId,
+      title: 'Jadwal B',
+      startAt: new Date('2026-12-01T10:00:00+07:00'),
+      endAt: new Date('2026-12-01T12:00:00+07:00'),
+      location: 'Lab Informatika C',
+    });
+    await adminRepo.archiveSchedule(firstScheduleId);
+    await adminRepo.createSchedule({
+      classId: conflictClassId,
+      title: 'Jadwal C',
+      startAt: new Date('2026-12-01T08:00:00+07:00'),
+      endAt: new Date('2026-12-01T10:00:00+07:00'),
+      location: 'Lab Informatika C',
+    });
+
+    await signOut(auth);
+    await signInWithEmailAndPassword(auth, assistantEmail, password);
+    await assert.rejects(
+      () =>
+        assistantRepo.createSchedule({
+          classId,
+          title: 'Jadwal Asprak Ditolak',
+          startAt: new Date('2026-12-05T08:00:00+07:00'),
+          endAt: new Date('2026-12-05T10:00:00+07:00'),
+          location: 'Lab Informatika B',
+        }),
+      { code: 'permission-denied' },
+    );
 
     const sessionId = await assistantRepo.createSessionFromSchedule(scheduleId, assistantId);
     await assistantRepo.openSession(sessionId, assistantId);
@@ -156,8 +251,9 @@ test('practicum repository completes assistant, practitioner, and recap flow', a
     await setDoc(doc(db, 'attendanceQrCodes', attendanceCode), qrPayload);
 
     const assistantClasses = await assistantRepo.listClassesForAssistant(assistantId);
-    assert.equal(assistantClasses.length, 1);
-    assert.deepEqual(assistantClasses[0].studentIds, [practitionerId]);
+    const managedClass = assistantClasses.find((item) => item.id === classId);
+    assert.ok(managedClass);
+    assert.deepEqual(managedClass.studentIds, [practitionerId]);
 
     await assert.rejects(() => assistantRepo.searchDirectoryUsers('240101001'), { code: 'permission-denied' });
 
@@ -166,71 +262,9 @@ test('practicum repository completes assistant, practitioner, and recap flow', a
     assert.equal(participants[0].studentName, 'Praktikan Demo');
 
     const assistantSchedules = await assistantRepo.listSchedulesForAssistant(assistantId);
-    assert.equal(assistantSchedules.length, 1);
+    assert.ok(assistantSchedules.some((item) => item.id === scheduleId));
     const assistantSessions = await assistantRepo.listSessionsForAssistant(assistantId);
-    assert.equal(assistantSessions.length, 1);
-
-    const conflictClassId = await env.withSecurityRulesDisabled((context) =>
-      createPracticumRepository(context.firestore()).createClass(
-        { className: 'Informatika B', courseName: 'Basis Data' },
-        assistantId,
-      ),
-    );
-    const firstScheduleId = await assistantRepo.createSchedule({
-      classId: conflictClassId,
-      title: 'Jadwal A',
-      startAt: new Date('2026-12-01T08:00:00+07:00'),
-      endAt: new Date('2026-12-01T10:00:00+07:00'),
-      location: 'Lab Informatika C',
-    });
-    await assert.rejects(
-      () => assistantRepo.openSession(firstScheduleId, assistantId, new Date('2026-12-01T10:05:00+07:00')),
-      /sudah lewat/i,
-    );
-    await assert.rejects(
-      () =>
-        assistantRepo.createSchedule({
-          classId: conflictClassId,
-          title: 'Jadwal Bentrok',
-          startAt: new Date('2026-12-01T09:00:00+07:00'),
-          endAt: new Date('2026-12-01T11:00:00+07:00'),
-          location: 'Lab Informatika C',
-        }),
-      /bentrok/i,
-    );
-    const backToBackScheduleId = await assistantRepo.createSchedule({
-      classId: conflictClassId,
-      title: 'Jadwal B',
-      startAt: new Date('2026-12-01T10:00:00+07:00'),
-      endAt: new Date('2026-12-01T12:00:00+07:00'),
-      location: 'Lab Informatika C',
-    });
-    await assert.rejects(
-      () =>
-        assistantRepo.updateSchedule(backToBackScheduleId, {
-          classId: conflictClassId,
-          title: 'Jadwal B',
-          startAt: new Date('2026-12-01T09:00:00+07:00'),
-          endAt: new Date('2026-12-01T11:00:00+07:00'),
-          location: 'Lab Informatika C',
-        }),
-      /bentrok/i,
-    );
-    await assistantRepo.updateSchedule(backToBackScheduleId, {
-      classId: conflictClassId,
-      title: 'Jadwal B',
-      startAt: new Date('2026-12-01T10:00:00+07:00'),
-      endAt: new Date('2026-12-01T12:00:00+07:00'),
-      location: 'Lab Informatika C',
-    });
-    await assistantRepo.archiveSchedule(firstScheduleId);
-    await assistantRepo.createSchedule({
-      classId: conflictClassId,
-      title: 'Jadwal C',
-      startAt: new Date('2026-12-01T08:00:00+07:00'),
-      endAt: new Date('2026-12-01T10:00:00+07:00'),
-      location: 'Lab Informatika C',
-    });
+    assert.ok(assistantSessions.some((item) => item.id === sessionId));
 
     await new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {

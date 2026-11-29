@@ -12,6 +12,7 @@ type PracticumFieldProps = {
   editable?: boolean;
   maxLength?: number;
   autoCapitalize?: TextInputProps['autoCapitalize'];
+  keyboardType?: TextInputProps['keyboardType'];
   error?: string | null;
 };
 
@@ -23,6 +24,7 @@ export function PracticumField({
   editable = true,
   maxLength = 100,
   autoCapitalize = 'words',
+  keyboardType,
   error,
 }: PracticumFieldProps) {
   return (
@@ -37,6 +39,7 @@ export function PracticumField({
         editable={editable}
         maxLength={maxLength}
         autoCapitalize={autoCapitalize}
+        keyboardType={keyboardType}
         autoCorrect={false}
         style={[styles.input, error ? styles.inputError : null]}
       />

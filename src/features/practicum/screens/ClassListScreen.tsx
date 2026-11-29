@@ -1,7 +1,6 @@
 import { useRouter } from 'expo-router';
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 
-import { useAuth } from '../../auth/AuthProvider';
 import { ActionButton } from '../../../components/ActionButton';
 import { ClassCard } from '../components/ClassCard';
 import { PracticumHeader } from '../components/PracticumHeader';
@@ -12,7 +11,6 @@ import { colors, spacing } from '../theme';
 
 export function ClassListScreen() {
   const router = useRouter();
-  const isAslab = useAuth().profile?.role === 'admin';
   const {
     status,
     classes,
@@ -25,7 +23,11 @@ export function ClassListScreen() {
   } = useAssistantClasses();
 
   function goBack() {
-    router.dismissTo(isAslab ? '/lokasi' : '/jadwal');
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/lokasi');
+    }
   }
 
   function openCreate() {
@@ -39,9 +41,9 @@ export function ClassListScreen() {
   return (
     <View style={styles.screen}>
       <PracticumHeader
-        eyebrow={isAslab ? 'Aslab' : 'Asprak'}
+        eyebrow="Aslab"
         title="Kelola Kelas"
-        subtitle="Kelola kelas praktikum yang kamu ampu."
+        subtitle="Tambah kelas seperti biasa, lalu atur jadwal dari detail kelas."
         onBack={goBack}
       />
 
@@ -68,12 +70,12 @@ export function ClassListScreen() {
             <EmptyState
               title="Belum ada kelas"
               message="Belum ada kelas dalam cakupan penugasanmu."
-              actionLabel={isAslab ? 'Tambah Kelas' : undefined}
-              onAction={isAslab ? openCreate : undefined}
+              actionLabel="Tambah Kelas"
+              onAction={openCreate}
             />
           }
           ListFooterComponent={
-            isAslab && classes.length > 0 ? (
+            classes.length > 0 ? (
               <View style={styles.footer}>
                 <ActionButton title="Tambah Kelas" onPress={openCreate} />
               </View>
