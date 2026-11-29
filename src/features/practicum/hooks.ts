@@ -468,11 +468,7 @@ export function usePractitionerHistory() {
     }));
     try {
       const repository = getPracticumRepository();
-      const [classes, schedules, sessions] = await Promise.all([
-        repository.listClassesForPractitioner(userId),
-        repository.listSchedulesForPractitioner(userId),
-        repository.listSessionsForPractitioner(userId),
-      ]);
+      const { classes, schedules, sessions } = await repository.listPractitionerHistoryData(userId);
       const attendanceBySession: Record<string, PracticumAttendance[]> = {};
       await Promise.all(
         sessions

@@ -800,6 +800,7 @@ export function createPracticumRepository(db: Firestore) {
           });
         }
       });
+      await Promise.all([syncActiveSessionStudents(fromId), syncActiveSessionStudents(toId)]);
     },
 
     async removeParticipant(classId: string, userId: string): Promise<void> {
@@ -1024,6 +1025,29 @@ export function createPracticumRepository(db: Firestore) {
         .flatMap((snapshot) => snapshot.docs.map(toSession))
         .filter((item) => !archivedScheduleIds.has(item.scheduleId))
         .sort(byStartAt);
+    },
+
+    async listPractitionerHistoryData(userId: string): Promise<{
+      classes: PracticumClass[];
+      schedules: PracticumSchedule[];
+      sessions: PracticumSession[];
+    }> {
+      const sessionSnapshot = await getDocs(query(sessions, where('studentIds', 'array-contains', userId)));
+      const sessionItems = sessionSnapshot.docs.map(toSession).sort(byStartAt);
+      const classIds = [...new Set(sessionItems.map((item) => item.classId))];
+      const scheduleIds = [...new Set(sessionItems.map((item) => item.scheduleId))];
+      const [classSnapshots, scheduleSnapshots] = await Promise.all([
+        Promise.all(classIds.map((classId) => getDoc(doc(classes, classId)))),
+        Promise.all(scheduleIds.map((scheduleId) => getDoc(doc(schedules, scheduleId)))),
+      ]);
+      const classItems = classSnapshots.filter((item) => item.exists()).map(toClass);
+      const scheduleItems = scheduleSnapshots.filter((item) => item.exists()).map(toSchedule);
+      const archivedScheduleIds = new Set(scheduleItems.filter((item) => item.archivedAt).map((item) => item.id));
+      return {
+        classes: classItems,
+        schedules: scheduleItems.filter((item) => !item.archivedAt),
+        sessions: sessionItems.filter((item) => !archivedScheduleIds.has(item.scheduleId)),
+      };
     },
 
     async createSessionFromSchedule(scheduleId: string, createdBy: string): Promise<string> {
