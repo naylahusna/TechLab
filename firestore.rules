@@ -92,7 +92,19 @@ service cloud.firestore {
 
     function isActiveParticipant(classId) {
       let cls = isPractitioner() ? get(/databases/$(database)/documents/classes/$(classId)) : null;
-      return cls != null && request.auth.uid in cls.data.studentIds;
+      let part = cls != null && !(request.auth.uid in cls.data.studentIds)
+        ? get(/databases/$(database)/documents/participants/$(classId + '_' + request.auth.uid))
+        : null;
+      return cls != null
+        && (request.auth.uid in cls.data.studentIds
+          || (part != null && part.data.leftAt == null));
+    }
+
+    function isHistoricalParticipant(classId) {
+      let part = isPractitioner()
+        ? get(/databases/$(database)/documents/participants/$(classId + '_' + request.auth.uid))
+        : null;
+      return part != null && part.data.leftAt is timestamp;
     }
 
     function isValidClass(data) {
@@ -135,7 +147,7 @@ service cloud.firestore {
 
     function isValidSession(data) {
       return data.keys().hasAll(['scheduleId', 'classId', 'studentIds', 'startAt', 'endAt', 'status', 'openedAt', 'closedAt', 'cancelledAt', 'openedBy', 'closedBy', 'cancelledBy', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['scheduleId', 'classId', 'studentIds', 'startAt', 'endAt', 'status', 'openedAt', 'closedAt', 'cancelledAt', 'openedBy', 'closedBy', 'cancelledBy', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['scheduleId', 'classId', 'studentIds', 'startAt', 'endAt', 'status', 'openedAt', 'closedAt', 'cancelledAt', 'openedBy', 'closedBy', 'cancelledBy', 'createdBy', 'createdAt', 'updatedAt', 'locationSnapshot', 'policySnapshot'])
         && data.scheduleId is string && data.scheduleId.size() >= 1 && data.scheduleId.size() <= 64
         && data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 64
         && data.studentIds is list && data.studentIds.size() <= (data.status == 'closed' ? 400 : 200)
@@ -149,6 +161,20 @@ service cloud.firestore {
         && (data.cancelledBy == null || (data.cancelledBy is string && data.cancelledBy.size() >= 1 && data.cancelledBy.size() <= 128))
         && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
         && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidSessionSnapshots(data) {
+      return data.locationSnapshot is map
+        && data.locationSnapshot.keys().hasOnly(['labId', 'name', 'latitude', 'longitude', 'radiusMeters'])
+        && data.locationSnapshot.labId is string && data.locationSnapshot.labId.size() >= 1 && data.locationSnapshot.labId.size() <= 64
+        && data.locationSnapshot.name is string && data.locationSnapshot.name.size() >= 1 && data.locationSnapshot.name.size() <= 120
+        && data.locationSnapshot.latitude is number && data.locationSnapshot.latitude >= -90 && data.locationSnapshot.latitude <= 90
+        && data.locationSnapshot.longitude is number && data.locationSnapshot.longitude >= -180 && data.locationSnapshot.longitude <= 180
+        && data.locationSnapshot.radiusMeters is number && data.locationSnapshot.radiusMeters >= 1 && data.locationSnapshot.radiusMeters <= 5000
+        && data.policySnapshot is map
+        && data.policySnapshot.keys().hasOnly(['graceMinutes'])
+        && (data.policySnapshot.graceMinutes == null
+          || (data.policySnapshot.graceMinutes is int && data.policySnapshot.graceMinutes >= 0 && data.policySnapshot.graceMinutes <= 9007199254740991));
     }
 
     function isValidAttendance(data) {
@@ -295,7 +321,7 @@ service cloud.firestore {
       return lab != null
         && lab.data.get('archivedAt', null) == null
         && (settings != null ? data.labId in settings.data.labIds
-          : lab.data.get('courseName', '') == data.courseName);
+          : lab.data.get('catalogVersion', 1) == 1 && lab.data.get('courseName', '') in ['', data.courseName]);
     }
 
     function validClassIdList(ids) {
@@ -363,6 +389,7 @@ service cloud.firestore {
       allow get, list: if (userRole() == 'asisten' && request.auth.uid in resource.data.assistantIds)
         || (isPractitioner() && request.auth.uid in resource.data.studentIds)
         || hasCourseScope(resource.data.courseName);
+      allow get: if isHistoricalParticipant(classId);
       allow create: if hasCourseScope(request.resource.data.courseName) && isValidClass(request.resource.data)
         && (!('labId' in request.resource.data) || rosterLabAllowed(request.resource.data))
         && request.resource.data.studentIds.size() == 0
@@ -426,18 +453,18 @@ service cloud.firestore {
     }
 
     function scheduleLabAllowed(data) {
-      let course = get(/databases/$(database)/documents/classes/$(data.classId)).data.courseName;
-      let key = courseLabKey(course);
       let lab = get(/databases/$(database)/documents/labLocations/$(data.labId)).data;
-      let settings = /databases/$(database)/documents/courseLabSettings/$(key);
-      return lab.get('archivedAt', null) == null && data.location == lab.name
-        && (exists(settings) ? data.labId in get(settings).data.labIds
-          : lab.get('catalogVersion', 1) == 1 && lab.get('courseName', '') in ['', course]);
+      // Lab harus aktif (tidak diarsipkan) dan nama lokasi di jadwal harus cocok dengan nama lab.
+      // Aslab dapat memilih lab aktif manapun yang sesuai.
+      return lab.get('archivedAt', null) == null && data.location == lab.name;
     }
 
     match /schedules/{scheduleId} {
       allow get: if isActiveAccount() && resource != null
-        && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId));
+        && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId)
+          || (isPractitioner() && exists(/databases/$(database)/documents/sessions/$(scheduleId))
+            && get(/databases/$(database)/documents/sessions/$(scheduleId)).data.classId == resource.data.classId
+            && request.auth.uid in get(/databases/$(database)/documents/sessions/$(scheduleId)).data.studentIds));
       allow list: if isActiveAccount()
         && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId));
       allow create: if managesClass(request.resource.data.classId)
@@ -457,20 +484,23 @@ service cloud.firestore {
     }
 
     function isSessionStatusTransition() {
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'studentIds', 'openedAt', 'closedAt', 'cancelledAt', 'openedBy', 'closedBy', 'cancelledBy', 'updatedAt'])
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'studentIds', 'openedAt', 'closedAt', 'cancelledAt', 'openedBy', 'closedBy', 'cancelledBy', 'updatedAt', 'locationSnapshot', 'policySnapshot'])
         && (request.resource.data.studentIds == resource.data.studentIds
           || request.resource.data.studentIds == get(/databases/$(database)/documents/classes/$(resource.data.classId)).data.studentIds
           || (request.resource.data.status == 'closed' && request.resource.data.studentIds.toSet() ==
             resource.data.studentIds.toSet().union(get(/databases/$(database)/documents/classes/$(resource.data.classId)).data.studentIds.toSet())))
         && ((resource.data.status == 'scheduled' && request.resource.data.status in ['open', 'cancelled'])
           || (resource.data.status == 'open' && request.resource.data.status in ['closed', 'cancelled']))
-        && (request.resource.data.status != 'open' || (request.resource.data.openedAt == request.time && request.resource.data.openedBy == request.auth.uid))
+        && (request.resource.data.status != 'open' || (request.resource.data.openedAt == request.time && request.resource.data.openedBy == request.auth.uid && isValidSessionSnapshots(request.resource.data)))
         && (request.resource.data.status != 'closed' || (request.resource.data.closedAt == request.time && request.resource.data.closedBy == request.auth.uid))
         && (request.resource.data.status != 'cancelled' || (request.resource.data.cancelledAt == request.time && request.resource.data.cancelledBy == request.auth.uid))
         && (request.resource.data.status == 'open' || request.resource.data.openedAt == resource.data.openedAt)
         && (request.resource.data.status == 'closed' || request.resource.data.closedAt == resource.data.closedAt)
         && (request.resource.data.status == 'cancelled' || request.resource.data.cancelledAt == resource.data.cancelledAt)
         && (request.resource.data.status == 'open' || request.resource.data.openedBy == resource.data.openedBy)
+        && (request.resource.data.status == 'open'
+          || (request.resource.data.get('locationSnapshot', null) == resource.data.get('locationSnapshot', null)
+            && request.resource.data.get('policySnapshot', null) == resource.data.get('policySnapshot', null)))
         && (request.resource.data.status == 'closed' || request.resource.data.closedBy == resource.data.closedBy)
         && (request.resource.data.status == 'cancelled' || request.resource.data.cancelledBy == resource.data.cancelledBy);
     }
@@ -505,13 +535,16 @@ service cloud.firestore {
     match /sessions/{sessionId} {
       allow get: if isActiveAccount()
         && ((resource != null
-            && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId)))
+            && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId)
+              || (isPractitioner() && request.auth.uid in resource.data.studentIds)))
           || (resource == null && exists(/databases/$(database)/documents/schedules/$(sessionId))
             && canOverseeClass(get(/databases/$(database)/documents/schedules/$(sessionId)).data.classId)));
-      allow list: if canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId);
-      allow create: if isAssistant() && isValidSession(request.resource.data)
+      allow list: if canOverseeClass(resource.data.classId)
+        || isActiveParticipant(resource.data.classId)
+        || (isPractitioner() && request.auth.uid in resource.data.studentIds);
+      allow create: if managesClass(request.resource.data.classId)
+        && isValidSession(request.resource.data)
         && sessionId == request.resource.data.scheduleId
-        && canOverseeClass(request.resource.data.classId)
         && exists(/databases/$(database)/documents/schedules/$(request.resource.data.scheduleId))
         && get(/databases/$(database)/documents/schedules/$(request.resource.data.scheduleId)).data.classId == request.resource.data.classId
         && request.resource.data.studentIds == get(/databases/$(database)/documents/classes/$(request.resource.data.classId)).data.studentIds
@@ -526,10 +559,13 @@ service cloud.firestore {
         && request.resource.data.closedBy == null
         && request.resource.data.cancelledBy == null;
       allow update: if request.resource.data.updatedAt == request.time
-        && ((isValidSession(request.resource.data)
-            && ((isAssignedAssistant(resource.data.classId) && isSessionStatusTransition())
-              || (managesClass(resource.data.classId) && isSessionMetadataSync())))
-          || (managesClass(resource.data.classId) && isSessionRosterSync()));
+        && isValidSession(request.resource.data)
+        && (isAssignedAssistant(resource.data.classId) || managesClass(resource.data.classId))
+        && isSessionStatusTransition();
+      allow update: if request.resource.data.updatedAt == request.time
+        && managesClass(resource.data.classId)
+        && ((isValidSession(request.resource.data) && isSessionMetadataSync())
+          || isSessionRosterSync());
       allow delete: if false;
     }
 
@@ -580,12 +616,7 @@ service cloud.firestore {
         || (resource != null
         && resource.data.attendanceCode == attendanceCode
         && ((isAssistant() && resource.data.assistantId == request.auth.uid && isAssignedAssistant(resource.data.classId))
-          || (isActiveParticipant(resource.data.classId)
-            && resource.data.status == 'active'
-            && request.time < resource.data.expiresAt
-            && exists(/databases/$(database)/documents/sessions/$(resource.data.sessionId))
-            && get(/databases/$(database)/documents/sessions/$(resource.data.sessionId)).data.classId == resource.data.classId
-            && get(/databases/$(database)/documents/sessions/$(resource.data.sessionId)).data.status == 'open')));
+          || (isActiveAccount() && resource.data.status == 'active')));
       allow list: if false;
       allow create: if isAssistant()
         && request.resource.data.keys().hasAll(['sessionId', 'classId', 'assistantId', 'attendanceCode', 'status', 'expiresAt', 'updatedAt'])

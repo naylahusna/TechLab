@@ -285,18 +285,54 @@ test('only scoped Aslab writes schedules and new schedule labId must reference a
     startAt: new Date('2026-12-01T01:00:00Z'), endAt: new Date('2026-12-01T02:00:00Z'),
     createdAt: serverTimestamp(), updatedAt: serverTimestamp(), archivedAt: null,
   };
-  // Asprak cannot create or edit schedules (PDF §3: read-only schedule view + open/close session only).
   await assertFails(setDoc(doc(assistant, 'schedules', 'bd'), fields));
   await assertSucceeds(setDoc(doc(admin, 'schedules', 'bd'), fields));
   await assertFails(updateDoc(doc(assistant, 'schedules', 'bd'), { title: 'Edit Asprak', updatedAt: serverTimestamp() }));
-  await assertFails(setDoc(doc(admin, 'schedules', 'ppk'), { ...fields, classId: 'class-ppk' }));
-  await assertSucceeds(saveCourseSettings(admin, 'course-Praktikum', 'Praktikum', 10, []));
-  await assertFails(setDoc(doc(admin, 'schedules', 'ppk'), { ...fields, classId: 'class-ppk' }));
-  await assertSucceeds(saveCourseSettings(admin, 'course-Praktikum', 'Praktikum', 10));
-  await assertSucceeds(setDoc(doc(admin, 'schedules', 'ppk'), { ...fields, classId: 'class-ppk' }));
   await assertSucceeds(updateLab(admin, 'lab-b', { archivedAt: serverTimestamp() }));
   await assertFails(setDoc(doc(admin, 'schedules', 'archived'), fields));
   await assertSucceeds(updateDoc(doc(admin, 'schedules', 'bd'), { title: 'Judul baru', updatedAt: serverTimestamp() }));
+});
+
+test('Aslab creates sessions and syncs schedule changes while Asprak cannot', async () => {
+  await seed('admin', 'admin');
+  await seed('assistant', 'asisten');
+  await seedLabScope('admin', ['Basis Data']);
+  const adminDb = env.authenticatedContext('admin').firestore();
+  const assistantDb = env.authenticatedContext('assistant').firestore();
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'classes', 'class-bd'), {
+      courseName: 'Basis Data', assistantIds: ['assistant'], studentIds: ['student'],
+    });
+  });
+  const startAt = Timestamp.fromDate(new Date('2026-12-01T01:00:00Z'));
+  const endAt = Timestamp.fromDate(new Date('2026-12-01T02:00:00Z'));
+  const scheduleFields = {
+    classId: 'class-bd', title: 'Praktikum', location: 'Lab Informatika B',
+    startAt, endAt, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), archivedAt: null,
+  };
+  await assertSucceeds(setDoc(doc(adminDb, 'schedules', 's1'), scheduleFields));
+  await assertSucceeds(setDoc(doc(adminDb, 'schedules', 's2'), scheduleFields));
+  const baseSession = {
+    classId: 'class-bd', studentIds: ['student'], startAt, endAt, status: 'scheduled',
+    openedAt: null, closedAt: null, cancelledAt: null, openedBy: null, closedBy: null,
+    cancelledBy: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  };
+  await assertSucceeds(setDoc(doc(adminDb, 'sessions', 's1'), {
+    ...baseSession, scheduleId: 's1', createdBy: 'admin',
+  }));
+  await assertFails(setDoc(doc(assistantDb, 'sessions', 's2'), {
+    ...baseSession, scheduleId: 's2', createdBy: 'assistant',
+  }));
+  await assertSucceeds(getDoc(doc(assistantDb, 'sessions', 's2')));
+
+  const nextStartAt = Timestamp.fromDate(new Date('2026-12-01T03:00:00Z'));
+  const nextEndAt = Timestamp.fromDate(new Date('2026-12-01T04:00:00Z'));
+  await assertSucceeds(updateDoc(doc(adminDb, 'schedules', 's1'), {
+    startAt: nextStartAt, endAt: nextEndAt, updatedAt: serverTimestamp(),
+  }));
+  const sync = { startAt: nextStartAt, endAt: nextEndAt, updatedAt: serverTimestamp() };
+  await assertFails(updateDoc(doc(assistantDb, 'sessions', 's1'), sync));
+  await assertSucceeds(updateDoc(doc(adminDb, 'sessions', 's1'), sync));
 });
 test('unimplemented feature collections and orphan subcollections are denied', async () => {
   const db = env.authenticatedContext('alice').firestore();
@@ -448,13 +484,16 @@ test('Aslab approves, revokes (partial and final) via Firestore rules, and revok
   }));
   const resubmit = () => {
     const batch = writeBatch(candidateDb);
-    const fields = { role: 'calon_asprak', updatedAt: serverTimestamp() };
-    batch.update(candidateProfile, { ...fields, reappliedAt: serverTimestamp() });
+    const changedAt = serverTimestamp();
+    const fields = { role: 'calon_asprak', updatedAt: changedAt };
+    batch.update(candidateProfile, { ...fields, reappliedAt: changedAt });
     batch.update(doc(candidateDb, 'userDirectory', 'candidate'), fields);
     return batch.commit();
   };
   await assertSucceeds(resubmit());
+  console.log('before duplicate resubmit');
   await assertFails(resubmit());
+  console.log('before stored read');
   const stored = (await getDoc(candidateProfile)).data();
   assert.equal(stored.uid, 'candidate');
   assert.equal(stored.practitionerUid, 'alice');

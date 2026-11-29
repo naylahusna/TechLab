@@ -31,14 +31,18 @@ Route yang tersedia:
 - `/sesi/[id]` — detail sesi asisten/praktikan.
 - `/sesi/[id]/rekap` — rekap kehadiran asisten.
 
-Pintu masuk kelas adalah tombol **“Kelola Kelas”** di tab Jadwal asisten.
+Pintu masuk kelas adalah tombol **“Kelola kelas”** di tab Lab Aslab.
 Tab Jadwal, tab Rekap asisten, dan tab Riwayat praktikan sekarang membaca
 Firestore.
 
 Catatan UI:
 
-- Form jadwal memakai input teks `YYYY-MM-DD` dan `HH:mm`; native date picker
-  belum ditambahkan.
+- Form jadwal menyediakan kalender dan pilihan hari Senin–Minggu; memilih hari
+  mengisi tanggal pertemuan berikutnya pada hari tersebut. Setiap jadwal tetap
+  berlaku untuk satu tanggal.
+- Jam mulai dan selesai menerima input `HH:mm` dengan presisi satu menit.
+  Durasi ditampilkan otomatis, dan waktu selesai harus lebih besar daripada
+  waktu mulai.
 - Detail sesi memakai kembali layar Sprint 1 dengan adaptor Firestore.
 - Rekap menampilkan hadir/izin/tidak hadir/izin menunggu/belum presensi.
 - Izin yang disetujui dihitung sebagai `excused`, bukan `present`.
@@ -70,7 +74,8 @@ sessions/{scheduleId}
   scheduleId, classId, studentIds, startAt, endAt, status,
   openedAt, closedAt, cancelledAt,
   openedBy, closedBy, cancelledBy,
-  createdBy, createdAt, updatedAt
+  createdBy, createdAt, updatedAt,
+  locationSnapshot, policySnapshot (captured on first open)
 
 attendances/{sessionId_userId}
   sessionId, classId, userId, status: "present", recordedAt
@@ -87,6 +92,10 @@ Keputusan Sprint 2:
   dipakai untuk query/list yang aman di Firestore Rules.
 - `sessions.studentIds` adalah snapshot peserta saat sesi dibuat, sehingga
   rekap historis tetap utuh meskipun peserta kemudian dihapus dari kelas.
+- Saat asisten yang ditugaskan pertama kali membuka sesi, `locationSnapshot`
+  (ID/nama/koordinat/radius lab) dan `policySnapshot` (`graceMinutes`)
+  disimpan pada dokumen sesi. Penutupan sesi mempertahankan snapshot tersebut;
+  presensi memakai lokasi snapshot, bukan perubahan katalog lab setelah sesi dibuka.
 - `attendances` hanya menyimpan kehadiran fisik (`present`). Status `excused`,
   `absent`, dan `pending` diturunkan saat rekap dari sesi + izin.
 - Rekap memakai snapshot `sessions.studentIds`, lalu menggabungkan presensi dan
@@ -98,10 +107,10 @@ Keputusan Sprint 2:
 - Tanggal dan waktu memakai Firestore `Timestamp`.
 - ID kelas/jadwal tidak boleh mengandung `_` karena `participantId` dan
   `attendanceId` memakai pemisah tersebut.
-- **Konflik jadwal:** jadwal dengan kelas yang sama tidak boleh tumpang tindih
-  (`startAt < jadwalLain.endAt` dan `endAt > jadwalLain.startAt`). Jadwal
-  back-to-back (`end == start`) diizinkan, jadwal arsip diabaikan, dan
-  pengecekan berlaku saat create/update. Lab tidak ikut dicek.
+- **Konflik jadwal:** jadwal tidak boleh tumpang tindih jika memakai lab yang
+  sama atau berada di kelas yang sama (`startAt < jadwalLain.endAt` dan
+  `endAt > jadwalLain.startAt`). Jadwal back-to-back (`end == start`)
+  diizinkan, jadwal arsip diabaikan, dan pengecekan berlaku saat create/update.
 - **Notifikasi jadwal:** mekanisme yang disepakati adalah real-time in-app
   (`onSnapshot`); push notification belum termasuk Sprint 2.
 

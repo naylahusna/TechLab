@@ -26,7 +26,11 @@ export function ClassListScreen() {
   } = useAssistantClasses();
 
   function goBack() {
-    router.dismissTo(isAslab ? '/lokasi' : '/jadwal');
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(isAslab ? '/lokasi' : '/jadwal');
+    }
   }
 
   function openCreate() {
@@ -44,8 +48,8 @@ export function ClassListScreen() {
         title={isAslab ? 'Kelola Kelas' : 'Kelas Penugasan'}
         subtitle={
           isAslab
-            ? 'Kelola kelas praktikum dalam cakupan mata kuliahmu.'
-            : 'Lihat kelas dan kelola jadwal sesi penugasanmu.'
+            ? 'Tambah kelas dan atur jadwal, peserta, serta Asprak dari detail kelas.'
+            : 'Lihat kelas, partner Asprak, dan jadwal sesi penugasanmu.'
         }
         onBack={goBack}
       />

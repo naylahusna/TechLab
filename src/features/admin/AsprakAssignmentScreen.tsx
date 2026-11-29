@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -17,40 +17,53 @@ import { asprakCsvHeaders, parseAsprakRow } from './asprak-csv';
 import {
   assignActiveAsprak,
   changeUserRole,
-  getDirectoryProfiles,
   resolveActiveAsprakByNumber,
+  watchUsers,
 } from './users';
 
 export function AsprakAssignmentScreen({ classId }: { classId: string }) {
   const router = useRouter();
-  const { item, status, error, reload } = usePracticumClass(classId);
-  const [assistantState, setAssistantState] = useState<{ key: string; items: UserProfile[] }>({
-    key: '',
-    items: [],
-  });
+  const { item, status, error, reload, retrySync } = usePracticumClass(classId);
+  const [activeAssistants, setActiveAssistants] = useState<UserProfile[]>([]);
+  const [directoryError, setDirectoryError] = useState('');
   const [number, setNumber] = useState('');
+  const [selectedAssistantId, setSelectedAssistantId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
   const [pendingRevoke, setPendingRevoke] = useState<UserProfile | null>(null);
 
-  const assistantKey = item?.assistantIds.join('|') ?? '';
-  const assistants = assistantKey && assistantState.key === assistantKey ? assistantState.items : [];
-  const loadingAssistants = Boolean(assistantKey) && assistantState.key !== assistantKey;
+  useEffect(
+    () =>
+      watchUsers(
+        (nextUsers) => {
+          setActiveAssistants(nextUsers.filter((user) => user.role === 'asisten'));
+          setDirectoryError('');
+        },
+        (cause) => setDirectoryError(cause.message),
+      ),
+    [],
+  );
 
-  useEffect(() => {
-    const ids = item?.assistantIds ?? [];
-    if (ids.length === 0) return;
-    let active = true;
-    const key = ids.join('|');
-    void getDirectoryProfiles(ids).then((profiles) => {
-      if (active) setAssistantState({ key, items: profiles });
-    });
-    return () => {
-      active = false;
-    };
-  }, [assistantKey, item?.assistantIds]);
+  const assistantById = useMemo(
+    () => new Map(activeAssistants.map((user) => [user.uid, user])),
+    [activeAssistants],
+  );
+
+  const matchingAssistants = useMemo(() => {
+    const term = number.trim().toLocaleLowerCase('id');
+    if (!term) return [];
+    const assignedSet = new Set(item?.assistantIds ?? []);
+    return activeAssistants
+      .filter(
+        (user) =>
+          !assignedSet.has(user.uid) &&
+          (user.number.toLocaleLowerCase('id').startsWith(term) ||
+            user.name.toLocaleLowerCase('id').includes(term)),
+      )
+      .slice(0, 8);
+  }, [number, activeAssistants, item?.assistantIds]);
 
   function goBack() {
     if (router.canGoBack()) router.back();
@@ -72,6 +85,7 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
       const message = await assignByNumber(parseAsprakRow({ nim_asprak: number }));
       setSuccessMessage(message);
       setNumber('');
+      setSelectedAssistantId(null);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Penugasan gagal disimpan.';
       const isConflict = message.toLowerCase().includes('praktikan');
@@ -124,11 +138,18 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
         </View>
       )}
 
-      {!!error && (
+      {status === 'error' && (
         <View style={[styles.card, styles.errorCard]}>
           <Text accessibilityRole="alert" style={styles.errorText}>
-            {error}
+            {error ?? 'Data kelas gagal dimuat.'}
           </Text>
+          <ActionButton title="Coba lagi" secondary onPress={retrySync} />
+        </View>
+      )}
+
+      {status === 'missing' && (
+        <View style={styles.card}>
+          <Text style={styles.muted}>Kelas tidak ditemukan atau sudah tidak tersedia.</Text>
         </View>
       )}
 
@@ -141,17 +162,15 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
             </View>
           </View>
 
-          {loadingAssistants ? (
-            <Text style={styles.muted}>Memuat daftar Asprak…</Text>
-          ) : item.assistantIds.length === 0 ? (
+          {item.assistantIds.length === 0 ? (
             <Text style={styles.muted}>
-              Belum ada Asprak yang ditugaskan di kelas ini. Tambahkan melalui NIM atau impor CSV di
-              bawah.
+              Belum ada Asprak yang ditugaskan di kelas ini. Tambahkan melalui pencarian NIM atau
+              impor CSV di bawah.
             </Text>
           ) : (
             <View style={styles.list}>
               {item.assistantIds.map((uid) => {
-                const profile = assistants.find((entry) => entry.uid === uid);
+                const profile = assistantById.get(uid);
                 const displayName = profile?.name ?? 'Akun Asprak';
                 const displayNumber = profile?.number ?? uid;
                 return (
@@ -183,10 +202,20 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
               })}
             </View>
           )}
+          {!!directoryError && (
+            <Text style={styles.muted}>Sebagian nama Asprak belum termuat. {directoryError}</Text>
+          )}
         </View>
       )}
 
-      {item && !item.labId && (
+      {item?.archivedAt && (
+        <View style={[styles.card, styles.warningCard]}>
+          <Text style={styles.warningTitle}>Kelas diarsipkan</Text>
+          <Text style={styles.muted}>Penugasan Asprak tidak dapat diubah untuk kelas ini.</Text>
+        </View>
+      )}
+
+      {item && !item.archivedAt && !item.labId && (
         <View style={[styles.card, styles.warningCard]}>
           <Text style={styles.warningTitle}>Lab roster belum ditetapkan</Text>
           <Text style={styles.muted}>
@@ -206,17 +235,61 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Tugaskan Asprak (Satuan)</Text>
             <Text style={styles.muted}>
-              Masukkan NIM akun Asprak aktif yang sudah disetujui Aslab.
+              Cari berdasarkan NIM atau nama akun Asprak aktif yang sudah disetujui Aslab.
             </Text>
             <FormField
-              label="NIM Asprak"
+              label="Cari NIM atau nama Asprak"
               value={number}
-              onChangeText={setNumber}
+              onChangeText={(value) => {
+                setNumber(value);
+                setSelectedAssistantId(null);
+              }}
               editable={!busy && !importBusy}
             />
+            {!!number.trim() && (
+              <View style={styles.searchResults}>
+                <Text style={styles.searchLabel}>
+                  {matchingAssistants.length ? 'Pilih Asprak yang cocok' : 'Asprak tidak ditemukan'}
+                </Text>
+                {matchingAssistants.map((user) => (
+                  <Pressable
+                    key={user.uid}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: selectedAssistantId === user.uid }}
+                    onPress={() => {
+                      setNumber(user.number);
+                      setSelectedAssistantId(user.uid);
+                    }}
+                    style={({ pressed }) => [
+                      styles.searchResult,
+                      selectedAssistantId === user.uid && styles.searchResultSelected,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View style={styles.avatar}>
+                      <Text style={styles.avatarText}>{initialsFor(user.name)}</Text>
+                    </View>
+                    <View style={styles.asprakInfo}>
+                      <Text style={styles.asprakName}>{user.name}</Text>
+                      <Text style={styles.asprakMeta}>{user.number}</Text>
+                    </View>
+                    {selectedAssistantId === user.uid && (
+                      <Text style={styles.selectedMark}>Dipilih</Text>
+                    )}
+                  </Pressable>
+                ))}
+              </View>
+            )}
             <ActionButton
-              title={busy ? 'Menugaskan…' : 'Tugaskan Asprak'}
+              title={
+                busy
+                  ? 'Menugaskan…'
+                  : selectedAssistantId
+                    ? 'Tugaskan Asprak Terpilih'
+                    : 'Tugaskan Asprak'
+              }
               disabled={busy || importBusy || !number.trim()}
+              busy={busy}
               onPress={() => void assignOne()}
             />
             {!!successMessage && (
@@ -324,9 +397,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 20,
   },
-  list: {
-    gap: 10,
-  },
+  list: { gap: 10 },
   asprakRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -348,10 +419,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
   },
-  asprakInfo: {
-    flex: 1,
-    gap: 2,
-  },
+  asprakInfo: { flex: 1, gap: 2 },
   asprakName: {
     color: colors.navy,
     fontSize: 15,
@@ -371,6 +439,31 @@ const styles = StyleSheet.create({
   },
   revokeButtonText: {
     color: colors.danger,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  searchResults: { gap: 8 },
+  searchLabel: {
+    color: colors.muted,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  searchResult: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.background,
+    padding: 10,
+  },
+  searchResultSelected: {
+    borderColor: colors.blue,
+    backgroundColor: colors.paleBlue,
+  },
+  selectedMark: {
+    color: colors.blue,
     fontSize: 12,
     fontWeight: '800',
   },

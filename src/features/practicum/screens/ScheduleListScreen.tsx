@@ -39,8 +39,11 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
   const [actionError, setActionError] = useState('');
 
   function goBack() {
-    if (router.canGoBack()) router.back();
-    else router.replace(`/kelas/${classId}`);
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(`/kelas/${classId}`);
+    }
   }
 
   function openCreate() {

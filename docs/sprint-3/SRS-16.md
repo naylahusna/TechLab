@@ -14,7 +14,7 @@
 ## Mode Aslab
 
 - Akun `admin` masuk dalam **mode Aslab** dan punya menu **Kelola Pengguna**, **Lab**, **Maps**, dan **Profil**. Kelola master `labLocations` tersedia bagi Aslab.
-- Tombol di **Profil** mengganti mode Aslab dan Asprak dalam sesi akun yang sama. Mode Asprak mengaktifkan menu pengelolaan kelas, penambahan dan pengeditan jadwal, buka/tutup sesi, rekap, dan tinjau izin. Akses terhadap kelas dan sesi tetap mengikuti penugasan pengguna.
+- Tombol di **Profil** mengganti mode Aslab dan Asprak dalam sesi akun yang sama. Mode Aslab mengaktifkan menu kelola kelas, peserta, asprak, dan jadwal. Mode Asprak mengaktifkan buka/tutup sesi, rekap, dan tinjau izin; pengelolaan kelas dan jadwal tidak tersedia. Akses terhadap kelas dan sesi tetap mengikuti penugasan pengguna.
 - Mode hanya memengaruhi tampilan. Firestore mengecek role akun dari profil. Aslab dapat menjalankan fungsi asprak dengan UID yang sama dan hanya dapat memutuskan pengajuan untuk akun lain. Role Aslab ditetapkan melalui seed atau Firebase Console.
 
 ## Kriteria Penerimaan
@@ -22,5 +22,5 @@
 1. Pendaftaran praktikan biasa tidak muncul sebagai pengajuan asprak. Akun praktikan tidak dapat dipromosikan langsung.
 2. Pendaftaran asprak membuat akun menunggu. Aslab hanya bisa menyetujui jika nama dan NIM cocok dengan akun praktikan yang berbeda.
 3. Persetujuan membuka fitur asprak pada akun kedua. Penolakan dan pencabutan menutup fitur asprak pada akun tersebut.
-4. Profil Aslab dapat beralih mode tanpa login ulang. Mode Aslab menampilkan Kelola Pengguna, Lab, Maps, dan Profil. Mode Asprak dapat menjalankan tugas asprak sesuai penugasan.
+4. Profil Aslab dapat beralih mode tanpa login ulang. Mode Aslab menampilkan Kelola Pengguna, Lab, Maps, Profil, dan kelola kelas beserta jadwal. Mode Asprak dapat menjalankan tugas operasional asprak sesuai penugasan, tanpa kelola kelas atau jadwal.
 5. Firestore menolak perubahan role oleh pengguna biasa, perubahan pada satu dokumen saja, dan pencabutan akses terhadap akun Aslab.

@@ -13,8 +13,8 @@ function documentId(value) {
 
 export async function changeAsprakAssignment({ db, FieldValue }, actorUid, { action, uid, classId }) {
   const targetUid = documentId(uid);
-  const targetClassId = documentId(classId);
   if (!['approve', 'revoke', 'assign'].includes(action)) reject(400, 'invalid-argument', 'Tindakan penugasan tidak valid.');
+  const targetClassId = documentId(classId);
   if (actorUid === targetUid) reject(403, 'permission-denied', 'Aslab tidak dapat mengubah penugasannya sendiri.');
 
   const profileRef = db.doc(`users/${targetUid}`);
@@ -66,6 +66,9 @@ export async function changeAsprakAssignment({ db, FieldValue }, actorUid, { act
       tx.create(historyRef, { action, uid: targetUid, actorUid, classId: targetClassId, removedClassIds: [], role: 'asisten', createdAt: stamp });
       return { role: 'asisten' };
     }
+    if (action === 'approve' && selected.assistantIds.filter((id) => id !== targetUid).length >= 20) {
+      reject(409, 'assignment-limit', 'Kelas sudah memiliki 20 Asprak.');
+    }
     if (action === 'revoke' && !selected.assistantIds?.includes(targetUid)) {
       reject(409, 'assignment-not-eligible', 'Asprak sudah tidak ditugaskan pada kelas tersebut.');
     }
@@ -100,9 +103,6 @@ export async function changeAsprakAssignment({ db, FieldValue }, actorUid, { act
             : 'Pastikan ada akun Praktikan dengan NIM yang sama.');
         }
         practitionerUid = practitioners[0].id;
-      }
-      if (selected.assistantIds.filter((id) => id !== targetUid).length >= 20) {
-        reject(409, 'assignment-limit', 'Kelas sudah memiliki 20 Asprak.');
       }
     }
 

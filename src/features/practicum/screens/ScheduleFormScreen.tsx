@@ -1,20 +1,31 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { resolveCourseLabs } from '../../assistant/lab-location-policy';
-import { type CourseLabSettings, type LabLocation, watchCourseLabSettings, watchLabLocations } from '../../assistant/lab-locations';
+import {
+  type CourseLabSettings, type LabLocation, saveCourseLabSettings, saveLabLocation,
+  watchCourseLabSettings, watchLabLocations,
+} from '../../assistant/lab-locations';
 
 import { ActionButton } from '../../../components/ActionButton';
 import { Text } from '../../../components/Text';
 import { getPracticumRepository } from '../client';
-import { formatDateInput, formatTimeInput, parseDateTime } from '../date-input';
+import {
+  formatDateInput,
+  formatTimeInput,
+  getScheduleDuration,
+  nextDateForWeekday,
+  parseDateTime,
+  weekdayForDate,
+} from '../date-input';
 import { DatePickerField } from '../components/DatePickerField';
 import { OptionPickerField } from '../components/OptionPickerField';
 import { PracticumField } from '../components/PracticumField';
 import { PracticumHeader } from '../components/PracticumHeader';
 import { ErrorState, LoadingState } from '../components/StateViews';
+import { TimePickerField } from '../components/TimePickerField';
 import { practicumErrorMessage } from '../errors';
-import { colors, lineHeights, spacing, typography } from '../theme';
+import { colors, fontWeights, lineHeights, radius, spacing, typography } from '../theme';
 import {
   getAvailableEndTimes,
   getAvailableStartTimes,
@@ -22,6 +33,16 @@ import {
   validateScheduleInput,
   validateScheduleNotInPast,
 } from '../validation';
+
+const weekdays = [
+  { label: 'Senin', value: 1 },
+  { label: 'Selasa', value: 2 },
+  { label: 'Rabu', value: 3 },
+  { label: 'Kamis', value: 4 },
+  { label: 'Jumat', value: 5 },
+  { label: 'Sabtu', value: 6 },
+  { label: 'Minggu', value: 0 },
+];
 
 type ScheduleFormScreenProps = {
   classId: string;
@@ -40,6 +61,12 @@ export function ScheduleFormScreen({
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
   const [location, setLocation] = useState('');
+  const [radiusMeters, setRadiusMeters] = useState('');
+  const [graceMinutes, setGraceMinutes] = useState('');
+  const [courseName, setCourseName] = useState('');
+  const [courseSettings, setCourseSettings] = useState<CourseLabSettings | null>(null);
+  const [courseSettingsLoaded, setCourseSettingsLoaded] = useState(false);
+  const [configuredLabId, setConfiguredLabId] = useState<string | null>(null);
   const [originalLocation, setOriginalLocation] = useState('');
   const [originalLabId, setOriginalLabId] = useState<string>();
   const [labOptions, setLabOptions] = useState<LabLocation[]>([]);
@@ -74,9 +101,12 @@ export function ScheduleFormScreen({
       if (!course) return fail();
       let items: LabLocation[] | undefined;
       let settings: CourseLabSettings | null | undefined;
+      setCourseName(course.courseName);
       const refresh = () => {
         if (!active || failed || !items || settings === undefined) return;
         setLabOptions(resolveCourseLabs(items, course.courseName, settings?.labIds));
+        setCourseSettings(settings);
+        setCourseSettingsLoaded(true);
         setLabLoadError('');
       };
       stopSettings = watchCourseLabSettings(course.courseName, (value) => { settings = value; refresh(); }, fail);
@@ -89,29 +119,34 @@ export function ScheduleFormScreen({
     };
   }, [classId]);
 
+  const selectedLab = labOptions.find((lab) =>
+    originalLabId && location === originalLocation && lab.id === originalLabId
+      ? true
+      : lab.name === location,
+  );
+
+  useEffect(() => {
+    if (!selectedLab || !courseSettingsLoaded || configuredLabId === selectedLab.id) return;
+    setConfiguredLabId(selectedLab.id);
+    setRadiusMeters(String(selectedLab.radiusMeters));
+    setGraceMinutes(String(courseSettings?.graceMinutes ?? selectedLab.legacyGraceMinutes ?? 0));
+  }, [selectedLab, courseSettingsLoaded, courseSettings, configuredLabId]);
+
   const minSelectableDate = getMinScheduleDate(now);
+  const selectedWeekday = weekdayForDate(date);
+  const duration = getScheduleDuration(startTime, endTime);
   const availableStartTimes = getAvailableStartTimes(date, now);
   const availableEndTimes = getAvailableEndTimes(date, startTime, now);
+  const validTimeInputs =
+    Boolean(parseDateTime('2000-01-01', startTime)) &&
+    Boolean(parseDateTime('2000-01-01', endTime));
 
   function handleDateChange(nextDate: string) {
     setDate(nextDate);
+    const nextStartTimes = getAvailableStartTimes(nextDate, now);
+    setStartTime((current) => nextStartTimes.includes(current) ? current : '');
+    setEndTime('');
     setError('');
-    const currentNow = new Date();
-    setNow(currentNow);
-    const nextStarts = getAvailableStartTimes(nextDate, currentNow);
-    const validStart = nextStarts.includes(startTime) ? startTime : '';
-    if (validStart !== startTime) setStartTime(validStart);
-    const nextEnds = getAvailableEndTimes(nextDate, validStart, currentNow);
-    if (endTime && !nextEnds.includes(endTime)) setEndTime('');
-  }
-
-  function handleStartTimeChange(nextStartTime: string) {
-    setStartTime(nextStartTime);
-    setError('');
-    const currentNow = new Date();
-    setNow(currentNow);
-    const nextEnds = getAvailableEndTimes(date, nextStartTime, currentNow);
-    if (endTime && !nextEnds.includes(endTime)) setEndTime('');
   }
 
   useEffect(() => {
@@ -162,11 +197,25 @@ export function ScheduleFormScreen({
   async function submit() {
     if (submitting) return;
     const preservingLocation = mode === 'edit' && location && location === originalLocation;
-    const selectedLab = preservingLocation && originalLabId
+    const activeLab = preservingLocation && originalLabId
       ? labOptions.find((lab) => lab.id === originalLabId)
       : labOptions.find((lab) => lab.name === location);
-    if (!selectedLab && !preservingLocation) {
+    if (!activeLab) {
       setError('Pilih lab aktif untuk mata kuliah ini.');
+      return;
+    }
+    if (!courseSettingsLoaded) {
+      setError('Pengaturan jadwal belum selesai dimuat. Coba lagi sebentar.');
+      return;
+    }
+    const radiusValue = Number(radiusMeters);
+    const graceValue = Number(graceMinutes);
+    if (!radiusMeters.trim() || !Number.isFinite(radiusValue) || radiusValue < 1 || radiusValue > 5000) {
+      setError('Radius presensi harus antara 1 dan 5000 meter.');
+      return;
+    }
+    if (!graceMinutes.trim() || !Number.isSafeInteger(graceValue) || graceValue < 0) {
+      setError('Batas keterlambatan harus berupa menit bulat, minimal 0.');
       return;
     }
     const startAt = parseDateTime(date, startTime);
@@ -177,6 +226,7 @@ export function ScheduleFormScreen({
     }
     setSubmitting(true);
     setError('');
+    let saved = false;
     try {
       const clean = validateScheduleInput({
         classId,
@@ -184,7 +234,7 @@ export function ScheduleFormScreen({
         startAt,
         endAt,
         location,
-        labId: selectedLab?.id ?? (preservingLocation ? originalLabId : undefined),
+        labId: activeLab.id,
       });
       validateScheduleNotInPast(clean.startAt, new Date());
       if (mode === 'create') {
@@ -194,11 +244,37 @@ export function ScheduleFormScreen({
       } else {
         throw new Error('Jadwal tidak ditemukan.');
       }
-      router.dismissTo(`/kelas/${classId}/jadwal`);
+      try {
+        await saveLabLocation({
+          name: activeLab.name,
+          latitude: activeLab.latitude,
+          longitude: activeLab.longitude,
+          radiusMeters: radiusValue,
+          building: activeLab.building,
+          floor: activeLab.floor,
+          plusCode: activeLab.plusCode,
+        }, courseName, activeLab.id);
+        await saveCourseLabSettings(courseName, { graceMinutes: graceValue });
+      } catch (cause) {
+        throw new Error(`Jadwal tersimpan, tetapi pengaturan presensi gagal disimpan: ${practicumErrorMessage(cause)}`);
+      }
+      saved = true;
     } catch (cause) {
       setError(practicumErrorMessage(cause));
     } finally {
       setSubmitting(false);
+    }
+
+    if (saved) {
+      try {
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace(`/kelas/${classId}/jadwal`);
+        }
+      } catch {
+        router.replace(`/kelas/${classId}/jadwal`);
+      }
     }
   }
 
@@ -241,47 +317,110 @@ export function ScheduleFormScreen({
               onChange={handleDateChange}
               disabled={submitting}
             />
+            <View style={styles.field}>
+              <Text style={styles.fieldLabel}>Hari</Text>
+              <View style={styles.weekdayOptions}>
+                {weekdays.map((weekday) => {
+                  const selected = selectedWeekday === weekday.value;
+                  return (
+                    <Pressable
+                      key={weekday.value}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Pilih hari ${weekday.label}`}
+                      accessibilityState={{ selected, disabled: submitting }}
+                      disabled={submitting}
+                      onPress={() => {
+                        setDate(nextDateForWeekday(date, weekday.value, minSelectableDate));
+                        setError('');
+                      }}
+                      style={[styles.weekdayOption, selected && styles.selectedWeekdayOption]}
+                    >
+                      <Text style={[styles.weekdayText, selected && styles.selectedWeekdayText]}>
+                        {weekday.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text style={styles.dayNote}>
+                Pilih hari untuk menetapkan tanggal pertemuan berikutnya; tanggal juga bisa dipilih
+                langsung di kalender.
+              </Text>
+            </View>
             <View style={styles.timeRow}>
               <View style={styles.timeField}>
-                <OptionPickerField
+                <TimePickerField
                   label="Mulai"
                   value={startTime}
                   options={availableStartTimes}
-                  placeholder="Pilih jam"
-                  onChange={handleStartTimeChange}
-                  disabled={submitting}
-                  includeCurrentValue={false}
-                  emptyMessage="Tidak ada jam mulai tersisa untuk tanggal ini. Pilih tanggal berikutnya."
+                  onChange={(value) => {
+                    setStartTime(value);
+                    setEndTime((current) => current > value ? current : '');
+                    setError('');
+                  }}
+                  disabled={submitting || availableStartTimes.length === 0}
                 />
               </View>
               <View style={styles.timeField}>
-                <OptionPickerField
+                <TimePickerField
                   label="Selesai"
                   value={endTime}
                   options={availableEndTimes}
-                  placeholder="Pilih jam"
-                  onChange={(nextEndTime) => {
-                    setEndTime(nextEndTime);
+                  onChange={(value) => {
+                    setEndTime(value);
                     setError('');
                   }}
                   disabled={submitting}
-                  includeCurrentValue={false}
-                  emptyMessage="Pilih jam mulai terlebih dahulu agar pilihan jam selesai tersedia."
                 />
               </View>
             </View>
+            {duration ? (
+              <Text style={styles.duration}>Durasi kegiatan: {duration}</Text>
+            ) : validTimeInputs ? (
+              <Text accessibilityRole="alert" style={styles.error}>
+                Jam selesai harus lebih besar daripada jam mulai.
+              </Text>
+            ) : null}
             <OptionPickerField
               label="Lokasi"
               value={location}
               options={labOptions.map((lab) => lab.name)}
               placeholder="Pilih lab"
-              onChange={setLocation}
+              onChange={(value) => {
+                setLocation(value);
+                const lab = labOptions.find((option) => option.name === value);
+                if (lab) {
+                  setConfiguredLabId(lab.id);
+                  setRadiusMeters(String(lab.radiusMeters));
+                  setGraceMinutes(String(courseSettings?.graceMinutes ?? lab.legacyGraceMinutes ?? 0));
+                }
+              }}
               disabled={submitting}
               emptyMessage={labLoadError || 'Belum ada lokasi di koleksi labLocations. Tambahkan lokasi terlebih dahulu.'}
             />
             {labLoadError ? <Text accessibilityRole="alert" style={styles.error}>{labLoadError}</Text> : null}
+            {selectedLab && <View style={styles.attendanceSettings}>
+              <Text style={styles.settingsTitle}>Pengaturan presensi jadwal</Text>
+              <Text style={styles.note}>Radius berlaku untuk lab terpilih. Batas keterlambatan berlaku untuk mata kuliah ini.</Text>
+              <PracticumField
+                label="Cakupan lokasi presensi (meter)"
+                value={radiusMeters}
+                onChangeText={setRadiusMeters}
+                keyboardType="decimal-pad"
+                placeholder="100"
+                editable={!submitting}
+              />
+              <PracticumField
+                label="Batas keterlambatan (menit)"
+                value={graceMinutes}
+                onChangeText={setGraceMinutes}
+                keyboardType="number-pad"
+                placeholder="0"
+                editable={!submitting}
+              />
+            </View>}
             <Text style={styles.note}>
-              Tanggal dan jam hanya dapat dipilih mulai dari waktu sekarang ke depan.
+              Jadwal hanya dapat disimpan mulai dari waktu sekarang ke depan.
             </Text>
             {error ? (
               <Text accessibilityRole="alert" style={styles.error}>
@@ -323,8 +462,57 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     gap: spacing.lg,
   },
+  attendanceSettings: {
+    backgroundColor: colors.background,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    gap: spacing.md,
+  },
+  settingsTitle: { color: colors.text, fontSize: typography.bodyLarge, fontWeight: fontWeights.bold },
   timeRow: { flexDirection: 'row', gap: spacing.md },
   timeField: { flex: 1 },
+  field: { gap: spacing.sm },
+  fieldLabel: {
+    color: colors.text,
+    fontSize: typography.secondary,
+    fontWeight: fontWeights.bold,
+  },
+  weekdayOptions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  weekdayOption: {
+    minHeight: 40,
+    width: '30%',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+  },
+  selectedWeekdayOption: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
+  weekdayText: {
+    color: colors.text,
+    fontSize: typography.secondary,
+    fontWeight: fontWeights.semibold,
+  },
+  selectedWeekdayText: { color: colors.primary },
+  dayNote: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
+    lineHeight: lineHeights.body,
+  },
+  duration: {
+    color: colors.primary,
+    fontSize: typography.secondary,
+    fontWeight: fontWeights.bold,
+  },
   note: {
     color: colors.textMuted,
     fontSize: typography.secondary,

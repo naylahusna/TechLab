@@ -26,6 +26,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   const [className, setClassName] = useState('');
   const [courseName, setCourseName] = useState('');
   const [scopedCourses, setScopedCourses] = useState<string[] | null>(null);
+  const [rosterLabId, setRosterLabId] = useState<string>();
   const [loading, setLoading] = useState(mode === 'edit');
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -64,6 +65,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
         }
         setClassName(item.className);
         setCourseName(item.courseName);
+        setRosterLabId(item.labId);
       })
       .catch((cause) => {
         if (!active) return;
@@ -96,16 +98,15 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
     if (!auth.profile || submitting) return;
     setSubmitting(true);
     setError('');
+    let targetPath = '';
     try {
       const clean = validateClassInput({ className, courseName });
       if (mode === 'create') {
         await getPracticumRepository().createClass(clean);
-        if (router.canGoBack()) router.back();
-        else router.replace('/kelas');
+        targetPath = '/kelas';
       } else if (classId) {
         await getPracticumRepository().updateClass(classId, clean);
-        if (router.canGoBack()) router.back();
-        else router.replace(`/kelas/${classId}`);
+        targetPath = `/kelas/${classId}`;
       } else {
         throw new Error('Kelas tidak ditemukan.');
       }
@@ -113,6 +114,18 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
       setError(practicumErrorMessage(cause));
     } finally {
       setSubmitting(false);
+    }
+
+    if (targetPath) {
+      try {
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace(targetPath);
+        }
+      } catch {
+        router.replace(targetPath);
+      }
     }
   }
 
@@ -160,13 +173,18 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                   ? 'Memuat daftar mata kuliah…'
                   : 'Pilih mata kuliah praktikum'
               }
-              onChange={setCourseName}
-              disabled={submitting || scopedCourses === null}
+              onChange={(value) => {
+                setCourseName(value);
+                setError('');
+              }}
+              disabled={submitting || scopedCourses === null || !!rosterLabId}
               emptyMessage="Belum ada mata kuliah dalam cakupan akun Aslab ini."
               includeCurrentValue={mode === 'edit'}
             />
             <Text style={styles.note}>
-              Pilihan mata kuliah otomatis mengikuti cakupan penugasan akun Aslabmu.
+              {rosterLabId
+                ? 'Mata kuliah terkunci karena kelas sudah terhubung ke lab roster.'
+                : 'Pilihan mata kuliah otomatis mengikuti cakupan penugasan akun Aslabmu.'}
             </Text>
             {error ? (
               <Text accessibilityRole="alert" style={styles.error}>

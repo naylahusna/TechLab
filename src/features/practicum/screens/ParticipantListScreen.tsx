@@ -51,8 +51,9 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
 
   const courseName = classState.item?.courseName;
   const labId = classState.item?.labId;
-  const courseLabs = courseName ? resolveCourseLabs(labs, courseName, settings?.courseName === courseName ? settings.labIds : undefined)
-    .filter((lab) => settings?.courseName === courseName || lab.legacyCourseName === courseName) : [];
+  const courseLabs = courseName
+    ? resolveCourseLabs(labs, courseName, settings?.courseName === courseName ? settings.labIds : undefined)
+    : [];
   const rosterLab = courseLabs.find((lab) => lab.id === labId);
   useEffect(() => watchLabLocations(setLabs, (cause) => showErrorNotice(cause, 'Gagal Memuat Lab')), []);
   useEffect(() => {
@@ -70,8 +71,11 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
   }
 
   function goBack() {
-    if (router.canGoBack()) router.back();
-    else router.replace(`/kelas/${classId}`);
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(`/kelas/${classId}`);
+    }
   }
 
   const search = useCallback(async () => {
