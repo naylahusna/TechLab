@@ -196,6 +196,13 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          {actionError ? (
+            <View style={styles.errorBanner}>
+              <Text accessibilityRole="alert" style={styles.error}>
+                {actionError}
+              </Text>
+            </View>
+          ) : null}
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Lab roster</Text>
             {rosterLab ? <Text>{rosterLab.name} · {courseName}</Text> : labId ? (
@@ -385,6 +392,13 @@ const styles = StyleSheet.create({
   meta: {
     color: colors.textMuted,
     fontSize: typography.caption,
+  },
+  errorBanner: {
+    backgroundColor: '#FEF2F2',
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    padding: spacing.md,
   },
   error: {
     color: colors.danger,

@@ -228,7 +228,7 @@ export function createPermissionRepository(db: Firestore) {
         fail(error);
       };
       const stopClasses = onSnapshot(
-        query(collection(db, 'classes'), where('memberIds', 'array-contains', actor.uid)),
+        query(collection(db, 'classes'), where('assistantIds', 'array-contains', actor.uid)),
         { includeMetadataChanges: true },
         (snapshot) => {
           if (disposed) return;

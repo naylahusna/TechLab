@@ -54,9 +54,8 @@ service cloud.firestore {
     }
 
     function userRole() {
-      return isAuthenticated() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', null)
-        : null;
+      let u = isAuthenticated() ? get(/databases/$(database)/documents/users/$(request.auth.uid)) : null;
+      return u != null ? u.data.get('role', null) : null;
     }
     function isAdmin() { return userRole() == 'admin'; }
     function isAssistant() { return userRole() in ['asisten', 'admin']; }
@@ -71,18 +70,15 @@ service cloud.firestore {
     }
 
     function hasCourseScope(courseName) {
-      let scopePath = /databases/$(database)/documents/aslabScopes/$(request.auth.uid);
-      return isAdmin()
-        && exists(scopePath)
-        && get(scopePath).data.courseNames is list
-        && courseName in get(scopePath).data.courseNames;
+      let scope = isAdmin() ? get(/databases/$(database)/documents/aslabScopes/$(request.auth.uid)) : null;
+      return scope != null
+        && scope.data.courseNames is list
+        && courseName in scope.data.courseNames;
     }
 
     function managesClass(classId) {
-      let classPath = /databases/$(database)/documents/classes/$(classId);
-      return isAdmin()
-        && exists(classPath)
-        && hasCourseScope(get(classPath).data.courseName);
+      let cls = isAdmin() ? get(/databases/$(database)/documents/classes/$(classId)) : null;
+      return cls != null && hasCourseScope(cls.data.courseName);
     }
 
     function canOverseeClass(classId) {
@@ -90,15 +86,13 @@ service cloud.firestore {
     }
 
     function isAssignedAssistant(classId) {
-      return userRole() == 'asisten'
-        && exists(/databases/$(database)/documents/classes/$(classId))
-        && request.auth.uid in get(/databases/$(database)/documents/classes/$(classId)).data.assistantIds;
+      let cls = userRole() == 'asisten' ? get(/databases/$(database)/documents/classes/$(classId)) : null;
+      return cls != null && request.auth.uid in cls.data.assistantIds;
     }
 
     function isActiveParticipant(classId) {
-      return isPractitioner()
-        && exists(/databases/$(database)/documents/classes/$(classId))
-        && request.auth.uid in get(/databases/$(database)/documents/classes/$(classId)).data.studentIds;
+      let cls = isPractitioner() ? get(/databases/$(database)/documents/classes/$(classId)) : null;
+      return cls != null && request.auth.uid in cls.data.studentIds;
     }
 
     function isValidClass(data) {
@@ -296,16 +290,25 @@ service cloud.firestore {
 
     function rosterLabAllowed(data) {
       let key = courseLabKey(data.courseName);
-      let lab = get(/databases/$(database)/documents/labLocations/$(data.labId)).data;
-      let settings = /databases/$(database)/documents/courseLabSettings/$(key);
-      return lab.get('archivedAt', null) == null
-        && (exists(settings) ? data.labId in get(settings).data.labIds
-          : lab.get('courseName', '') == data.courseName);
+      let lab = get(/databases/$(database)/documents/labLocations/$(data.labId));
+      let settings = get(/databases/$(database)/documents/courseLabSettings/$(key));
+      return lab != null
+        && lab.data.get('archivedAt', null) == null
+        && (settings != null ? data.labId in settings.data.labIds
+          : lab.data.get('courseName', '') == data.courseName);
     }
 
     function validClassIdList(ids) {
       return ids is list && ids.size() <= 100 && ids.size() == ids.toSet().size()
         && (ids.size() == 0 || ids.join(',').matches('([A-Za-z0-9_-]{1,64},)*[A-Za-z0-9_-]{1,64}'));
+    }
+
+    function validAddedAssistant(uid, studentIds) {
+      let addedUser = getAfter(/databases/$(database)/documents/users/$(uid));
+      return addedUser != null
+        && addedUser.data.role == 'asisten'
+        && !(uid in studentIds)
+        && !('practitionerUid' in addedUser.data && addedUser.data.practitionerUid in studentIds);
     }
 
     function validAssistantIdsUpdate() {
@@ -317,8 +320,7 @@ service cloud.firestore {
           && added.size() == 1
           && after.size() == before.size() + 1
           && (before.size() == 0 || after[0:before.size()] == before)
-          && existsAfter(/databases/$(database)/documents/users/$(after[before.size()]))
-          && getAfter(/databases/$(database)/documents/users/$(after[before.size()])).data.role == 'asisten');
+          && validAddedAssistant(after[before.size()], request.resource.data.studentIds));
     }
 
     // Active class assignment index for Asprak accounts, updated atomically with class/profile writes.
@@ -385,8 +387,21 @@ service cloud.firestore {
     }
 
     function rosterAcceptsParticipants(classId) {
-      let classData = get(/databases/$(database)/documents/classes/$(classId)).data;
-      return classData.archivedAt == null && (!('labId' in classData) || rosterLabAllowed(classData));
+      let cls = get(/databases/$(database)/documents/classes/$(classId));
+      return cls != null && cls.data.archivedAt == null && (!('labId' in cls.data) || rosterLabAllowed(cls.data));
+    }
+
+    function validParticipantCreate(data) {
+      let cls = isAdmin() ? get(/databases/$(database)/documents/classes/$(data.classId)) : null;
+      let student = get(/databases/$(database)/documents/users/$(data.userId));
+      return cls != null
+        && hasCourseScope(cls.data.courseName)
+        && cls.data.archivedAt == null
+        && (!('labId' in cls.data) || rosterLabAllowed(cls.data))
+        && !(data.userId in cls.data.assistantIds)
+        && student != null
+        && student.data.role == 'praktikan'
+        && student.data.number == data.studentNumber;
     }
 
     match /participants/{participantId} {
@@ -394,17 +409,14 @@ service cloud.firestore {
         && ((resource != null && (resource.data.userId == request.auth.uid
               || canOverseeClass(resource.data.classId)))
           || (resource == null && (participantId.matches('.*_' + request.auth.uid)
-              || canOverseeClass(participantId.split('_')[0]))));
+              || canOverseeClass(participantId.split('_')[0])
+              || canOverseeClass(participantId.replace('_[^_]+$', '')))));
       allow list: if canOverseeClass(resource.data.classId);
-      allow create: if managesClass(request.resource.data.classId)
-        && rosterAcceptsParticipants(request.resource.data.classId)
-        && isValidParticipant(request.resource.data)
+      allow create: if isValidParticipant(request.resource.data)
         && participantId == request.resource.data.classId + '_' + request.resource.data.userId
         && request.resource.data.joinedAt == request.time
         && request.resource.data.leftAt == null
-        && exists(/databases/$(database)/documents/users/$(request.resource.data.userId))
-        && get(/databases/$(database)/documents/users/$(request.resource.data.userId)).data.role == 'praktikan'
-        && get(/databases/$(database)/documents/users/$(request.resource.data.userId)).data.number == request.resource.data.studentNumber;
+        && validParticipantCreate(request.resource.data);
       allow update: if managesClass(resource.data.classId)
         && isValidParticipant(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leftAt', 'studentName', 'studentNumber'])

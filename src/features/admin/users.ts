@@ -42,11 +42,53 @@ async function listScopedClassesForActor(actorUid: string) {
   return getPracticumRepository().listClassesForAslab(courses);
 }
 
+export type AssignmentClassOption = {
+  id: string;
+  className: string;
+  courseName: string;
+  label: string;
+  conflictReason?: string;
+};
+
+async function findPractitionerUidsByNumber(number: string): Promise<string[]> {
+  const db = getFirebaseFirestore();
+  const matches = await getDocsFromServer(query(
+    collection(db, 'userDirectory'),
+    where('role', '==', 'praktikan'),
+    where('number', '==', number),
+  ));
+  return matches.docs.map((entry) => entry.id);
+}
+
 export async function listAssignmentClasses(user: UserProfile, nextRole: 'asisten' | 'asprak_dicabut') {
   const actor = getFirebaseAuth().currentUser;
   if (!actor) throw new Error('Silakan masuk kembali.');
   const classes = await listScopedClassesForActor(actor.uid);
   return nextRole === 'asisten' ? classes : classes.filter((item) => item.assistantIds.includes(user.uid));
+}
+
+export async function listAssignmentOptions(
+  user: UserProfile,
+  nextRole: 'asisten' | 'asprak_dicabut',
+): Promise<AssignmentClassOption[]> {
+  const classes = await listAssignmentClasses(user, nextRole);
+  const practitionerUids = nextRole === 'asisten'
+    ? await findPractitionerUidsByNumber(user.number)
+    : [];
+  const conflictUids = new Set([user.uid, ...practitionerUids]);
+  return classes.map((item) => {
+    const isPractitionerInClass =
+      nextRole === 'asisten' && item.studentIds.some((studentId) => conflictUids.has(studentId));
+    return {
+      id: item.id,
+      className: item.className,
+      courseName: item.courseName,
+      label: `${item.courseName} · ${item.className}`,
+      ...(isPractitionerInClass
+        ? { conflictReason: 'Sudah terdaftar sebagai Praktikan di kelas ini' }
+        : {}),
+    };
+  });
 }
 
 export async function getTrackedAsprakClassIds(uid: string): Promise<string[]> {
@@ -118,6 +160,9 @@ async function approveAsprak(user: UserProfile, classId?: string): Promise<'asis
     }
     const selectedAssistants = selected ? asStringList(selected.assistantIds) : [];
     const selectedStudents = selected ? asStringList(selected.studentIds) : [];
+    if (selectedRef && (selectedStudents.includes(practitionerUid) || selectedStudents.includes(user.uid))) {
+      throw new Error('Asprak ini sudah terdaftar sebagai Praktikan di kelas tersebut. Pilih kelas lain.');
+    }
     if (selectedRef && !selectedAssistants.includes(user.uid) && selectedAssistants.length >= 20) {
       throw new Error('Kelas sudah memiliki 20 Asprak.');
     }
@@ -283,6 +328,13 @@ export async function assignActiveAsprak(uid: string, classId: string): Promise<
   const assignmentRef = doc(db, 'asprakAssignments', uid);
   const historyRef = doc(collection(db, 'asprakAssignmentHistory'));
 
+  const initialDirectory = (await getDocFromServer(directoryRef)).data();
+  const practitionerUids =
+    typeof initialDirectory?.number === 'string' && initialDirectory.number
+      ? await findPractitionerUidsByNumber(initialDirectory.number)
+      : [];
+  const conflictUids = new Set([uid, ...practitionerUids]);
+
   await runTransaction(db, async (transaction) => {
     const [directorySnap, classSnap, assignmentSnap] = await Promise.all([
       transaction.get(directoryRef),
@@ -319,6 +371,9 @@ export async function assignActiveAsprak(uid: string, classId: string): Promise<
 
     const currentAssistants = asStringList(selected.assistantIds);
     const currentStudents = asStringList(selected.studentIds);
+    if (currentStudents.some((studentId) => conflictUids.has(studentId))) {
+      throw new Error('Asprak ini sudah terdaftar sebagai Praktikan di kelas tersebut dan tidak dapat ditugaskan di kelas yang sama.');
+    }
     const tracked = assignmentSnap.exists() ? asStringList(assignmentSnap.data().classIds) : [];
     const stamp = serverTimestamp();
 

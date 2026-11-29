@@ -158,12 +158,28 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
         initials={initialsFor(profileName)}
       />
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => router.push('/kelas')}>
-          <Text style={styles.secondaryText}>Kelola kelas</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Kelola kelas, jadwal, peserta, dan Asprak"
+          style={({ pressed }) => [styles.classNavCard, pressed && styles.pressed]}
+          onPress={() => router.push('/kelas')}
+        >
+          <View style={styles.classNavCopy}>
+            <Text style={styles.sectionEyebrow}>KELAS, JADWAL & ROSTER</Text>
+            <Text style={styles.classNavTitle}>Kelola Kelas & Peserta</Text>
+            <Text style={styles.classNavDesc}>
+              Buat kelas praktikum, atur jadwal, masukkan praktikan, dan tugaskan Asprak.
+            </Text>
+          </View>
+          <View style={styles.classNavPill}>
+            <Text style={styles.classNavPillText}>Buka ›</Text>
+          </View>
         </Pressable>
+
+        <Text style={styles.sectionLabel}>PENGATURAN MATA KULIAH & TOLERANSI</Text>
         <View style={styles.card}>
           <Text style={styles.heading}>Mata kuliah</Text>
-          <View style={styles.field}>
+          <View style={styles.courseRow}>
               {courses.length === 0 && <Text style={styles.muted}>Belum ada cakupan mata kuliah.</Text>}
               {courses.map((course) => (
                 <Pressable key={course} disabled={busy || importBusy} onPress={() => changeCourse(course)}
@@ -179,6 +195,8 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
             <Text style={styles.secondaryText}>Simpan toleransi</Text>
           </Pressable>
         </View>
+
+        <Text style={styles.sectionLabel}>KELOLA LOKASI LAB FISIK</Text>
         <View style={styles.card}>
           <Text style={styles.heading}>{editing ? 'Ubah lokasi fisik' : 'Tambah lokasi fisik'}</Text>
           <Field label="Nama lab" value={name} onChangeText={setName} placeholder="Lab Informatika B" />
@@ -214,6 +232,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
               return 'Lab tersimpan atau sudah tertaut ke mata kuliah ini.';
             }} />
         </View>}
+        <Text style={styles.sectionLabel}>DAFTAR LOKASI LAB TERSIMPAN</Text>
         {locations.map((item) => {
           const linked = activeSettings ? activeSettings.labIds.includes(item.id) : item.legacyCourseName === selectedCourse;
           const canManage = courses.includes(managers[item.id] || item.legacyCourseName);
@@ -299,6 +318,58 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   scroll: { flex: 1 },
   content: { padding: 20, paddingBottom: 40, gap: 12 },
+  classNavCard: {
+    backgroundColor: colors.navy,
+    borderRadius: 20,
+    padding: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 14,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  classNavCopy: { flex: 1, gap: 4 },
+  sectionEyebrow: {
+    color: colors.lime,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  classNavTitle: {
+    color: colors.white,
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  classNavDesc: {
+    color: '#D5E1FF',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  classNavPill: {
+    backgroundColor: colors.lime,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  classNavPillText: {
+    color: colors.navy,
+    fontWeight: '800',
+    fontSize: 13,
+  },
+  pressed: { opacity: 0.85 },
+  sectionLabel: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginTop: 6,
+    marginLeft: 2,
+  },
+  courseRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   muted: { color: colors.muted, lineHeight: 20 },
   card: { backgroundColor: colors.white, padding: 16, borderRadius: 16, gap: 10 },
   heading: { color: colors.navy, fontWeight: '800', fontSize: 17 },

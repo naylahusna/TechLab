@@ -13,6 +13,7 @@ import {
   getDocs,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -505,4 +506,97 @@ test('attendance is one record per session and only for enrolled practitioners i
   assert.equal(saved.exists(), true);
   assert.equal(saved.data().userId, 'praktikan-1');
 });
+
+test('scoped Aslab creates class, sets roster lab, and adds participant via transaction', async () => {
+  await seedAslab('admin-1', ['Basis Data']);
+  await seedUser('praktikan-1', 'praktikan', '240101001');
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'userDirectory', 'praktikan-1'), {
+      uid: 'praktikan-1',
+      name: 'Praktikan Demo',
+      number: '240101001',
+      role: 'praktikan',
+      updatedAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'labLocations', 'lab-1'), {
+      name: 'Lab Informatika B',
+      catalogVersion: 2,
+      archivedAt: null,
+    });
+    await setDoc(doc(db, 'courseLabSettings', 'course-Basis Data'), {
+      courseName: 'Basis Data',
+      labIds: ['lab-1'],
+    });
+  });
+
+  const admin = env.authenticatedContext('admin-1').firestore();
+  for (const classId of ['autoClassId123', 'class_with_underscore']) {
+    await assertSucceeds(
+      setDoc(doc(admin, 'classes', classId), {
+        className: 'IF-A',
+        courseName: 'Basis Data',
+        assistantIds: [],
+        studentIds: [],
+        memberIds: [],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        archivedAt: null,
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(admin, 'classes', classId), {
+        labId: 'lab-1',
+        courseId: 'course-Basis Data',
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertSucceeds(
+      getDocs(query(collection(admin, 'participants'), where('classId', '==', classId))),
+    );
+    await assertSucceeds(
+      runTransaction(admin, async (tx) => {
+        await tx.get(doc(admin, 'classes', classId));
+        await tx.get(doc(admin, 'participants', `${classId}_praktikan-1`));
+        tx.set(doc(admin, 'participants', `${classId}_praktikan-1`), {
+          classId,
+          userId: 'praktikan-1',
+          studentName: 'Praktikan Demo',
+          studentNumber: '240101001',
+          joinedAt: serverTimestamp(),
+          leftAt: null,
+        });
+        tx.update(doc(admin, 'classes', classId), {
+          studentIds: ['praktikan-1'],
+          memberIds: ['praktikan-1'],
+          updatedAt: serverTimestamp(),
+        });
+      }),
+    );
+    await assertSucceeds(
+      getDocs(query(collection(admin, 'sessions'), where('classId', '==', classId))),
+    );
+  }
+
+  // An Asprak whose practitionerUid is already enrolled as Praktikan in a class cannot be assigned to that same class.
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'users', 'asisten-conflict'), {
+      uid: 'asisten-conflict',
+      name: 'Praktikan Demo',
+      number: '240101001',
+      role: 'asisten',
+      practitionerUid: 'praktikan-1',
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    });
+  });
+  await assertFails(
+    updateDoc(doc(admin, 'classes', 'autoClassId123'), {
+      assistantIds: ['asisten-conflict'],
+      memberIds: ['asisten-conflict', 'praktikan-1'],
+      updatedAt: serverTimestamp(),
+    }),
+  );
+});
+
 
