@@ -70,6 +70,15 @@ export type PracticumSession = Readonly<{
   createdBy: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
+  /** Frozen when the assigned assistant first opens the session. */
+  locationSnapshot?: Readonly<{
+    labId: string;
+    name: string;
+    latitude: number;
+    longitude: number;
+    radiusMeters: number;
+  }> | null;
+  policySnapshot?: Readonly<{ graceMinutes: number | null }> | null;
 }>;
 
 /**

@@ -221,6 +221,8 @@ function toSchedule(snapshot: DocumentSnapshot<DocumentData>): PracticumSchedule
 
 function toSession(snapshot: DocumentSnapshot<DocumentData>): PracticumSession {
   const data = snapshot.data() ?? {};
+  const location = data.locationSnapshot;
+  const policy = data.policySnapshot;
   return {
     id: snapshot.id,
     scheduleId: asString(data.scheduleId),
@@ -238,6 +240,13 @@ function toSession(snapshot: DocumentSnapshot<DocumentData>): PracticumSession {
     createdBy: asString(data.createdBy),
     createdAt: asTimestamp(data.createdAt),
     updatedAt: asTimestamp(data.updatedAt),
+    ...(location && typeof location === 'object' ? { locationSnapshot: {
+      labId: asString(location.labId), name: asString(location.name),
+      latitude: Number(location.latitude), longitude: Number(location.longitude), radiusMeters: Number(location.radiusMeters),
+    } } : { locationSnapshot: null }),
+    ...(policy && typeof policy === 'object' ? { policySnapshot: {
+      graceMinutes: typeof policy.graceMinutes === 'number' ? policy.graceMinutes : null,
+    } } : { policySnapshot: null }),
   };
 }
 
@@ -403,6 +412,16 @@ export function createPracticumRepository(db: Firestore) {
     return snapshot.docs.map(toSchedule);
   }
 
+  async function schedulesForConflictCheck(classId: string, labId?: string): Promise<PracticumSchedule[]> {
+    const [classSnapshot, labSnapshot] = await Promise.all([
+      getDocs(query(schedules, where('classId', '==', classId))),
+      labId ? getDocs(query(schedules, where('labId', '==', labId))) : Promise.resolve(null),
+    ]);
+    return Array.from(new Map(
+      [...classSnapshot.docs, ...(labSnapshot?.docs ?? [])].map((item) => [item.id, toSchedule(item)]),
+    ).values());
+  }
+
   function scheduleConflictMessage(conflict: PracticumSchedule): string {
     return `Jadwal bentrok dengan "${conflict.title}". Pilih waktu lain.`;
   }
@@ -547,10 +566,35 @@ export function createPracticumRepository(db: Firestore) {
         updatedAt: serverTimestamp(),
       };
       if (next === 'open') {
-        const classSnapshot = await transaction.get(doc(classes, session.classId));
-        if (classSnapshot.exists()) {
-          patch.studentIds = toClass(classSnapshot).studentIds;
-        }
+        const [classSnapshot, scheduleSnapshot] = await Promise.all([
+          transaction.get(doc(classes, session.classId)),
+          transaction.get(doc(schedules, session.scheduleId)),
+        ]);
+        if (!classSnapshot.exists()) throw new PracticumError('NOT_FOUND', 'Kelas penugasan tidak ditemukan.');
+        if (!scheduleSnapshot.exists()) throw new PracticumError('NOT_FOUND', 'Jadwal penugasan tidak ditemukan.');
+        const classItem = toClass(classSnapshot);
+        const schedule = toSchedule(scheduleSnapshot);
+        if (!schedule.labId) throw new PracticumError('INVALID_INPUT', 'Jadwal belum terhubung ke ID lab. Perbarui lokasi jadwal terlebih dahulu.');
+        const [labSnapshot, settingsSnapshot] = await Promise.all([
+          transaction.get(doc(db, 'labLocations', schedule.labId)),
+          transaction.get(doc(db, 'courseLabSettings', courseLabKey(classItem.courseName))),
+        ]);
+        if (!labSnapshot.exists() || labSnapshot.data().archivedAt != null)
+          throw new PracticumError('NOT_FOUND', 'Lab penugasan sudah tidak tersedia.');
+        const lab = labSnapshot.data();
+        if (typeof lab.latitude !== 'number' || typeof lab.longitude !== 'number' || typeof lab.radiusMeters !== 'number')
+          throw new PracticumError('INVALID_INPUT', 'Koordinat atau radius lab penugasan tidak valid.');
+        if (typeof lab.name !== 'string' || lab.name.trim().toLowerCase() !== schedule.location.trim().toLowerCase())
+          throw new PracticumError('INVALID_INPUT', 'Nama lab pada jadwal tidak cocok dengan katalog lokasi. Perbarui jadwal sebelum membuka sesi.');
+        const graceMinutes = settingsSnapshot.exists()
+          ? (typeof settingsSnapshot.data().graceMinutes === 'number' ? settingsSnapshot.data().graceMinutes : null)
+          : (typeof lab.graceMinutes === 'number' ? lab.graceMinutes : null);
+        patch.studentIds = classItem.studentIds;
+        patch.locationSnapshot = {
+          labId: schedule.labId, name: lab.name,
+          latitude: lab.latitude, longitude: lab.longitude, radiusMeters: lab.radiusMeters,
+        };
+        patch.policySnapshot = { graceMinutes };
         patch.openedAt = serverTimestamp();
         patch.openedBy = actorId;
       }
@@ -880,32 +924,22 @@ export function createPracticumRepository(db: Firestore) {
 
     async createSchedule(input: PracticumScheduleInput, createdBy?: string): Promise<string> {
       const clean = validateScheduleInput(input);
+      const conflict = findScheduleConflict(await schedulesForConflictCheck(clean.classId, clean.labId), {
+        classId: clean.classId, labId: clean.labId, startAt: clean.startAt, endAt: clean.endAt,
+      });
+      if (conflict) throw new PracticumError('SCHEDULE_CONFLICT', scheduleConflictMessage(conflict));
+
       const ref = doc(schedules);
-      await runTransaction(db, async (transaction) => {
-        const classQuery = query(schedules, where('classId', '==', clean.classId));
-        const labQuery = clean.labId ? query(schedules, where('labId', '==', clean.labId)) : undefined;
-        const [classSnapshot, labSnapshot] = await Promise.all([
-          transaction.get(classQuery),
-          labQuery ? transaction.get(labQuery) : Promise.resolve(undefined),
-        ]);
-        const candidates = Array.from(new Map(
-          [...classSnapshot.docs, ...(labSnapshot?.docs ?? [])].map((item) => [item.id, toSchedule(item)]),
-        ).values());
-        const conflict = findScheduleConflict(candidates, {
-          classId: clean.classId, labId: clean.labId, startAt: clean.startAt, endAt: clean.endAt,
-        });
-        if (conflict) throw new PracticumError('SCHEDULE_CONFLICT', scheduleConflictMessage(conflict));
-        transaction.set(ref, {
-          classId: clean.classId,
-          title: clean.title,
-          startAt: Timestamp.fromDate(clean.startAt),
-          endAt: Timestamp.fromDate(clean.endAt),
-          location: clean.location,
-          ...(clean.labId ? { labId: clean.labId } : {}),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-          archivedAt: null,
-        });
+      await setDoc(ref, {
+        classId: clean.classId,
+        title: clean.title,
+        startAt: Timestamp.fromDate(clean.startAt),
+        endAt: Timestamp.fromDate(clean.endAt),
+        location: clean.location,
+        ...(clean.labId ? { labId: clean.labId } : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        archivedAt: null,
       });
       await ensureSessionForSchedule(ref.id, createdBy);
       return ref.id;
@@ -916,38 +950,27 @@ export function createPracticumRepository(db: Firestore) {
       const ref = doc(schedules, scheduleId);
       const nextStartAt = Timestamp.fromDate(clean.startAt);
       const nextEndAt = Timestamp.fromDate(clean.endAt);
-      await runTransaction(db, async (transaction) => {
-        const classQuery = query(schedules, where('classId', '==', clean.classId));
-        const labQuery = clean.labId ? query(schedules, where('labId', '==', clean.labId)) : undefined;
-        const [snapshot, classSnapshot, labSnapshot] = await Promise.all([
-          transaction.get(ref),
-          transaction.get(classQuery),
-          labQuery ? transaction.get(labQuery) : Promise.resolve(undefined),
-        ]);
-        if (!snapshot.exists()) throw new PracticumError('NOT_FOUND', 'Jadwal praktikum tidak ditemukan.');
-        const current = toSchedule(snapshot);
-        if (clean.classId !== current.classId)
-          throw new PracticumError('INVALID_INPUT', 'Kelas jadwal tidak dapat diubah.');
-        if (current.labId && !clean.labId && clean.location !== current.location)
-          throw new PracticumError('INVALID_INPUT', 'Pilih ID lab saat mengganti lokasi jadwal.');
+      const snapshot = await getDoc(ref);
+      if (!snapshot.exists()) throw new PracticumError('NOT_FOUND', 'Jadwal praktikum tidak ditemukan.');
+      const current = toSchedule(snapshot);
+      if (clean.classId !== current.classId)
+        throw new PracticumError('INVALID_INPUT', 'Kelas jadwal tidak dapat diubah.');
+      if (current.labId && !clean.labId && clean.location !== current.location)
+        throw new PracticumError('INVALID_INPUT', 'Pilih ID lab saat mengganti lokasi jadwal.');
 
-        const candidates = Array.from(new Map(
-          [...classSnapshot.docs, ...(labSnapshot?.docs ?? [])].map((item) => [item.id, toSchedule(item)]),
-        ).values());
-        const conflict = findScheduleConflict(candidates, {
-          classId: current.classId, labId: clean.labId, startAt: clean.startAt, endAt: clean.endAt,
-          excludeScheduleId: scheduleId,
-        });
-        if (conflict) throw new PracticumError('SCHEDULE_CONFLICT', scheduleConflictMessage(conflict));
+      const conflict = findScheduleConflict(await schedulesForConflictCheck(current.classId, clean.labId), {
+        classId: current.classId, labId: clean.labId, startAt: clean.startAt, endAt: clean.endAt,
+        excludeScheduleId: scheduleId,
+      });
+      if (conflict) throw new PracticumError('SCHEDULE_CONFLICT', scheduleConflictMessage(conflict));
 
-        transaction.update(ref, {
-          title: clean.title,
-          startAt: nextStartAt,
-          endAt: nextEndAt,
-          location: clean.location,
-          ...(clean.labId ? { labId: clean.labId } : {}),
-          updatedAt: serverTimestamp(),
-        });
+      await updateDoc(ref, {
+        title: clean.title,
+        startAt: nextStartAt,
+        endAt: nextEndAt,
+        location: clean.location,
+        ...(clean.labId ? { labId: clean.labId } : {}),
+        updatedAt: serverTimestamp(),
       });
 
       const sessionRef = doc(sessions, sessionIdForSchedule(scheduleId));
@@ -1552,32 +1575,37 @@ export function createPracticumRepository(db: Firestore) {
       if (!sessionSnapshotForLocation.exists())
         throw new PracticumError('NOT_FOUND', 'Sesi praktikum tidak ditemukan.');
       const sessionForLocation = toSession(sessionSnapshotForLocation);
-      const scheduleSnapshot = await getDoc(doc(schedules, sessionForLocation.scheduleId));
-      if (!scheduleSnapshot.exists())
-        throw new PracticumError('NOT_FOUND', 'Lokasi laboratorium sesi tidak ditemukan.');
-      const schedule = toSchedule(scheduleSnapshot);
+      const locationSnapshot = sessionForLocation.locationSnapshot;
       const cleanLabLocationId = labLocationId?.trim();
       const cleanAttendanceCode = attendanceCode?.trim().toUpperCase();
-      if (!cleanLabLocationId) {
-        throw new PracticumError(
-          'INVALID_INPUT',
-          'Lokasi laboratorium sesi belum tersedia. Presensi tidak dapat dicatat.',
-        );
+      if (!cleanLabLocationId)
+        throw new PracticumError('INVALID_INPUT', 'Lokasi laboratorium sesi belum tersedia. Presensi tidak dapat dicatat.');
+      let scheduleLocation = '';
+      let labData: DocumentData;
+      if (locationSnapshot) {
+        scheduleLocation = locationSnapshot.name;
+        labData = locationSnapshot;
+      } else {
+        // Compatibility for sessions opened before location snapshots were introduced.
+        const scheduleSnapshot = await getDoc(doc(schedules, sessionForLocation.scheduleId));
+        if (!scheduleSnapshot.exists())
+          throw new PracticumError('NOT_FOUND', 'Lokasi laboratorium sesi tidak ditemukan.');
+        const schedule = toSchedule(scheduleSnapshot);
+        scheduleLocation = schedule.location;
+        const labSnapshot = await getDoc(doc(db, 'labLocations', cleanLabLocationId));
+        if (!labSnapshot.exists())
+          throw new PracticumError('INVALID_INPUT', 'Lokasi laboratorium sesi belum tersedia. Presensi tidak dapat dicatat.');
+        labData = labSnapshot.data();
       }
-      const labSnapshot = await getDoc(doc(db, 'labLocations', cleanLabLocationId));
-      if (!labSnapshot.exists())
-        throw new PracticumError(
-          'INVALID_INPUT',
-          'Lokasi laboratorium sesi belum tersedia. Presensi tidak dapat dicatat.',
-        );
-      const labData = labSnapshot.data();
+      if (locationSnapshot && cleanLabLocationId !== locationSnapshot.labId)
+        throw new PracticumError('INVALID_INPUT', 'QR lokasi tidak sesuai dengan snapshot lab sesi ini.');
       if (
         typeof labData.name !== 'string'
-        || labData.name.trim().toLowerCase() !== schedule.location.trim().toLowerCase()
+        || labData.name.trim().toLowerCase() !== scheduleLocation.trim().toLowerCase()
       ) {
         throw new PracticumError(
           'INVALID_INPUT',
-          `Lokasi lab "${labData.name}" tidak cocok dengan lokasi sesi "${schedule.location}".`,
+          `Lokasi lab "${labData.name}" tidak cocok dengan lokasi sesi "${scheduleLocation}".`,
         );
       }
       if (
@@ -1666,7 +1694,7 @@ export function createPracticumRepository(db: Firestore) {
           distanceMeters: Math.round(distanceMeters * 10) / 10,
           allowedRadiusMeters: labData.radiusMeters,
           locationValidated: true,
-          labName: schedule.location,
+          labName: scheduleLocation,
         });
         return ref.id;
       });

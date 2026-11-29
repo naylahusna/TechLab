@@ -146,7 +146,7 @@ service cloud.firestore {
 
     function isValidSession(data) {
       return data.keys().hasAll(['scheduleId', 'classId', 'studentIds', 'startAt', 'endAt', 'status', 'openedAt', 'closedAt', 'cancelledAt', 'openedBy', 'closedBy', 'cancelledBy', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['scheduleId', 'classId', 'studentIds', 'startAt', 'endAt', 'status', 'openedAt', 'closedAt', 'cancelledAt', 'openedBy', 'closedBy', 'cancelledBy', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['scheduleId', 'classId', 'studentIds', 'startAt', 'endAt', 'status', 'openedAt', 'closedAt', 'cancelledAt', 'openedBy', 'closedBy', 'cancelledBy', 'createdBy', 'createdAt', 'updatedAt', 'locationSnapshot', 'policySnapshot'])
         && data.scheduleId is string && data.scheduleId.size() >= 1 && data.scheduleId.size() <= 64
         && data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 64
         && data.studentIds is list && data.studentIds.size() <= (data.status == 'closed' ? 400 : 200)
@@ -160,6 +160,20 @@ service cloud.firestore {
         && (data.cancelledBy == null || (data.cancelledBy is string && data.cancelledBy.size() >= 1 && data.cancelledBy.size() <= 128))
         && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
         && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidSessionSnapshots(data) {
+      return data.locationSnapshot is map
+        && data.locationSnapshot.keys().hasOnly(['labId', 'name', 'latitude', 'longitude', 'radiusMeters'])
+        && data.locationSnapshot.labId is string && data.locationSnapshot.labId.size() >= 1 && data.locationSnapshot.labId.size() <= 64
+        && data.locationSnapshot.name is string && data.locationSnapshot.name.size() >= 1 && data.locationSnapshot.name.size() <= 120
+        && data.locationSnapshot.latitude is number && data.locationSnapshot.latitude >= -90 && data.locationSnapshot.latitude <= 90
+        && data.locationSnapshot.longitude is number && data.locationSnapshot.longitude >= -180 && data.locationSnapshot.longitude <= 180
+        && data.locationSnapshot.radiusMeters is number && data.locationSnapshot.radiusMeters >= 1 && data.locationSnapshot.radiusMeters <= 5000
+        && data.policySnapshot is map
+        && data.policySnapshot.keys().hasOnly(['graceMinutes'])
+        && (data.policySnapshot.graceMinutes == null
+          || (data.policySnapshot.graceMinutes is int && data.policySnapshot.graceMinutes >= 0 && data.policySnapshot.graceMinutes <= 9007199254740991));
     }
 
     function isValidAttendance(data) {
@@ -414,20 +428,23 @@ service cloud.firestore {
     }
 
     function isSessionStatusTransition() {
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'studentIds', 'openedAt', 'closedAt', 'cancelledAt', 'openedBy', 'closedBy', 'cancelledBy', 'updatedAt'])
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'studentIds', 'openedAt', 'closedAt', 'cancelledAt', 'openedBy', 'closedBy', 'cancelledBy', 'updatedAt', 'locationSnapshot', 'policySnapshot'])
         && (request.resource.data.studentIds == resource.data.studentIds
           || request.resource.data.studentIds == get(/databases/$(database)/documents/classes/$(resource.data.classId)).data.studentIds
           || (request.resource.data.status == 'closed' && request.resource.data.studentIds.toSet() ==
             resource.data.studentIds.toSet().union(get(/databases/$(database)/documents/classes/$(resource.data.classId)).data.studentIds.toSet())))
         && ((resource.data.status == 'scheduled' && request.resource.data.status in ['open', 'cancelled'])
           || (resource.data.status == 'open' && request.resource.data.status in ['closed', 'cancelled']))
-        && (request.resource.data.status != 'open' || (request.resource.data.openedAt == request.time && request.resource.data.openedBy == request.auth.uid))
+        && (request.resource.data.status != 'open' || (request.resource.data.openedAt == request.time && request.resource.data.openedBy == request.auth.uid && isValidSessionSnapshots(request.resource.data)))
         && (request.resource.data.status != 'closed' || (request.resource.data.closedAt == request.time && request.resource.data.closedBy == request.auth.uid))
         && (request.resource.data.status != 'cancelled' || (request.resource.data.cancelledAt == request.time && request.resource.data.cancelledBy == request.auth.uid))
         && (request.resource.data.status == 'open' || request.resource.data.openedAt == resource.data.openedAt)
         && (request.resource.data.status == 'closed' || request.resource.data.closedAt == resource.data.closedAt)
         && (request.resource.data.status == 'cancelled' || request.resource.data.cancelledAt == resource.data.cancelledAt)
         && (request.resource.data.status == 'open' || request.resource.data.openedBy == resource.data.openedBy)
+        && (request.resource.data.status == 'open'
+          || (request.resource.data.get('locationSnapshot', null) == resource.data.get('locationSnapshot', null)
+            && request.resource.data.get('policySnapshot', null) == resource.data.get('policySnapshot', null)))
         && (request.resource.data.status == 'closed' || request.resource.data.closedBy == resource.data.closedBy)
         && (request.resource.data.status == 'cancelled' || request.resource.data.cancelledBy == resource.data.cancelledBy);
     }
