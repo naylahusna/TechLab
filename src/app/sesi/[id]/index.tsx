@@ -2,6 +2,7 @@ import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { routeRedirectForRole } from '../../../core/navigation';
 import { useAuth } from '../../../features/auth/AuthProvider';
 import { AssistantSessionDetailScreen } from '../../../features/assistant';
 import {
@@ -39,6 +40,8 @@ export default function SesiRoute() {
   const detail = useSessionDetail(sessionId);
   const permissionResource = usePermissions();
 
+  const redirect = routeRedirectForRole(auth.profile?.role, 'participant-or-assistant');
+  if (redirect) return <Redirect href={redirect} />;
   if (!auth.profile) return <Redirect href="/" />;
   if (!sessionId) return <Redirect href="/jadwal" />;
 

@@ -4,6 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react
 import { AppPage } from '../../components/AppPage';
 import { ActionButton } from '../../components/ActionButton';
 import { Text } from '../../components/Text';
+import { routeRedirectForRole } from '../../core/navigation';
 import { useAuth } from '../auth/AuthProvider';
 import { EmptyState, ErrorState, LoadingState } from '../practicum/components/StateViews';
 import { filterPermissions, permissionLabels, permissionStatusExplanation } from './model';
@@ -15,6 +16,8 @@ type PickerTarget = 'class' | 'session' | null;
 
 export function PermissionListScreen() {
   const { profile } = useAuth();
+  const redirect = routeRedirectForRole(profile?.role, 'participant-or-assistant');
+  if (redirect) return <Redirect href={redirect} />;
   if (!profile) return <Redirect href="/" />;
   return <PermissionListContent key={`${profile.uid}:${profile.role}`} />;
 }

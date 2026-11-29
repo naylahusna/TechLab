@@ -1,6 +1,7 @@
 import { Redirect, useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { routeRedirectForRole } from '../../core/navigation';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { AssistantRekapScreen } from '../../features/assistant';
 import { NavigationLandingScreen } from '../../features/navigation/NavigationLandingScreen';
@@ -14,6 +15,8 @@ import { SyncStatusBanner } from '../../features/practicum/components/SyncStatus
 export default function RecordsRoute() {
   const auth = useAuth();
 
+  const redirect = routeRedirectForRole(auth.profile?.role, 'participant-or-assistant');
+  if (redirect) return <Redirect href={redirect} />;
   if (!auth.profile) return <Redirect href="/" />;
   if (auth.profile.role === 'asisten') return <AssistantRecords />;
   if (auth.profile.role === 'praktikan') return <PractitionerRecords />;

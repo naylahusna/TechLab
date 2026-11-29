@@ -1,8 +1,9 @@
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from '../../components/Text';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
+import { routeRedirectForRole } from '../../core/navigation';
 import { useAuth } from '../../features/auth/AuthProvider';
 import {
   type CourseLabSettings, type LabLocation, archiveLabLocation, listLabCourses, saveCourseLabSettings,
@@ -18,9 +19,9 @@ import { colors } from '../../theme/tokens';
 
 export default function LabLocationsRoute() {
   const { profile } = useAuth();
-  if (profile?.role !== 'admin') {
-    return <View style={styles.page}><Text>Halaman ini hanya untuk Aslab.</Text></View>;
-  }
+  const redirect = routeRedirectForRole(profile?.role, 'aslab');
+  if (redirect) return <Redirect href={redirect} />;
+  if (!profile) return <Redirect href="/" />;
   return <LabLocations key={profile.uid} uid={profile.uid} name={profile.name} />;
 }
 

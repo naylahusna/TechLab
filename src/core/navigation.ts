@@ -1,5 +1,40 @@
 import type { Role } from './roles';
 
+export type ActiveRole = 'praktikan' | 'asisten' | 'admin';
+export type RouteAccess =
+  | 'practitioner'
+  | 'assistant'
+  | 'aslab'
+  | 'staff'
+  | 'participant-or-assistant'
+  | 'active';
+
+export function isActiveRole(role: Role | undefined | null): role is ActiveRole {
+  return role === 'praktikan' || role === 'asisten' || role === 'admin';
+}
+
+export function homeRouteForRole(role: Role | undefined | null): '/' | '/kelola-pengguna' | '/jadwal' {
+  if (!isActiveRole(role)) return '/';
+  return role === 'admin' ? '/kelola-pengguna' : '/jadwal';
+}
+
+export function routeRedirectForRole(
+  role: Role | undefined | null,
+  access: RouteAccess,
+): '/' | '/kelola-pengguna' | '/lokasi' | '/jadwal' | null {
+  if (!isActiveRole(role)) return '/';
+  const allowed =
+    access === 'active' ||
+    (access === 'practitioner' && role === 'praktikan') ||
+    (access === 'assistant' && role === 'asisten') ||
+    (access === 'aslab' && role === 'admin') ||
+    (access === 'staff' && (role === 'asisten' || role === 'admin')) ||
+    (access === 'participant-or-assistant' && (role === 'praktikan' || role === 'asisten'));
+  if (allowed) return null;
+  if (role === 'admin') return access === 'assistant' ? '/lokasi' : '/kelola-pengguna';
+  return '/jadwal';
+}
+
 /** Public routes stay shared; their labels and content follow the active role. */
 export const navigationFor = (role: Role) => ({
   jadwal: {

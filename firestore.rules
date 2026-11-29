@@ -75,14 +75,18 @@ service cloud.firestore {
     }
 
     function hasCourseScope(courseName) {
-      return isAdmin() && courseName in get(
-        /databases/$(database)/documents/aslabScopes/$(request.auth.uid)
-      ).data.courseNames;
+      let scopePath = /databases/$(database)/documents/aslabScopes/$(request.auth.uid);
+      return isAdmin()
+        && exists(scopePath)
+        && get(scopePath).data.courseNames is list
+        && courseName in get(scopePath).data.courseNames;
     }
 
     function managesClass(classId) {
-      return isAdmin() &&
-        hasCourseScope(get(/databases/$(database)/documents/classes/$(classId)).data.courseName);
+      let classPath = /databases/$(database)/documents/classes/$(classId);
+      return isAdmin()
+        && exists(classPath)
+        && hasCourseScope(get(classPath).data.courseName);
     }
 
     function canOverseeClass(classId) {

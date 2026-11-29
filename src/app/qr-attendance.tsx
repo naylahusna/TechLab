@@ -11,8 +11,9 @@ import {
   View,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Text } from '../components/Text';
+import { routeRedirectForRole } from '../core/navigation';
 import { useAuth } from '../features/auth/AuthProvider';
 import { extractAttendanceCode, getQrSessionByCode } from '../features/attendance-qr/service';
 import { practicumErrorMessage } from '../features/practicum';
@@ -80,13 +81,8 @@ export default function QrAttendanceRoute() {
     }
   }
 
-  if (!auth.profile) {
-    return (
-      <View style={styles.screen}>
-        <Text style={styles.message}>Silakan login terlebih dahulu.</Text>
-      </View>
-    );
-  }
+  const redirect = routeRedirectForRole(auth.profile?.role, 'practitioner');
+  if (redirect) return <Redirect href={redirect} />;
 
   return (
     <KeyboardAvoidingView

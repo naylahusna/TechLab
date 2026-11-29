@@ -1,6 +1,7 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { routeRedirectForRole } from '../../../core/navigation';
 import { useAuth } from '../../../features/auth/AuthProvider';
 import { usePermissions } from '../../../features/permission/hooks';
 import { AttendanceScreen } from '../../../features/practitioner/screens/AttendanceScreen';
@@ -29,6 +30,8 @@ export default function AttendanceRoute() {
   if (auth.profile.role === 'asisten') {
     return <Redirect href={{ pathname: '/sesi/[id]', params: { id: sessionId } }} />;
   }
+  const redirect = routeRedirectForRole(auth.profile.role, 'practitioner');
+  if (redirect) return <Redirect href={redirect} />;
 
   const goBack = () => {
     if (router.canGoBack()) router.back();

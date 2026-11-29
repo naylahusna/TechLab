@@ -4,6 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react
 import { Text } from '../../components/Text';
 import { ActionButton } from '../../components/ActionButton';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
+import { routeRedirectForRole } from '../../core/navigation';
 import { useAuth } from '../auth/AuthProvider';
 import { useScheduleOverview } from '../practicum';
 import { PracticumHeader } from '../practicum/components/PracticumHeader';
@@ -25,7 +26,9 @@ type SubmissionPreview = {
 export function PermissionFormScreen({ initialSessionId }: { initialSessionId?: string }) {
   const auth = useAuth();
   if (!auth.profile) return <Redirect href="/" />;
-  if (auth.profile.role !== 'praktikan') return <Redirect href="/izin" />;
+  if (auth.profile.role === 'asisten') return <Redirect href="/izin" />;
+  const redirect = routeRedirectForRole(auth.profile.role, 'practitioner');
+  if (redirect) return <Redirect href={redirect} />;
   return (
     <FormContent
       key={`${auth.profile.uid}:${initialSessionId ?? ''}`}
