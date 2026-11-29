@@ -266,14 +266,14 @@ test('practitioners cannot write the catalog or course settings', async () => {
   await assertFails(saveCourseSettings(student, 'course-Basis Data', 'Basis Data', 10));
 });
 
-test('new schedule labId must reference an active lab linked to the class course', async () => {
+test('new schedule labId must reference an active lab with a matching location', async () => {
   await seed('admin', 'admin');
   await seed('assistant', 'asisten');
   await seedLabScope('admin');
-  const admin = env.authenticatedContext('admin').firestore();
-  const db = env.authenticatedContext('assistant').firestore();
-  await assertSucceeds(createLab(admin, 'lab-b', 'Basis Data', locationFields('admin')));
-  await assertSucceeds(saveCourseSettings(admin, 'course-Basis Data', 'Basis Data', 5));
+  const adminDb = env.authenticatedContext('admin').firestore();
+  const assistantDb = env.authenticatedContext('assistant').firestore();
+  await assertSucceeds(createLab(adminDb, 'lab-b', 'Basis Data', locationFields('admin')));
+  await assertSucceeds(saveCourseSettings(adminDb, 'course-Basis Data', 'Basis Data', 5));
   await env.withSecurityRulesDisabled(async (context) => {
     const seedDb = context.firestore();
     for (const [id, courseName] of [['class-bd', 'Basis Data'], ['class-ppk', 'Praktikum']]) {
@@ -285,15 +285,54 @@ test('new schedule labId must reference an active lab linked to the class course
     startAt: new Date('2026-12-01T01:00:00Z'), endAt: new Date('2026-12-01T02:00:00Z'),
     createdAt: serverTimestamp(), updatedAt: serverTimestamp(), archivedAt: null,
   };
-  await assertSucceeds(setDoc(doc(db, 'schedules', 'bd'), fields));
-  await assertFails(setDoc(doc(db, 'schedules', 'ppk'), { ...fields, classId: 'class-ppk' }));
-  await assertSucceeds(saveCourseSettings(admin, 'course-Praktikum', 'Praktikum', 10, []));
-  await assertFails(setDoc(doc(db, 'schedules', 'ppk'), { ...fields, classId: 'class-ppk' }));
-  await assertSucceeds(saveCourseSettings(admin, 'course-Praktikum', 'Praktikum', 10));
-  await assertSucceeds(setDoc(doc(db, 'schedules', 'ppk'), { ...fields, classId: 'class-ppk' }));
-  await assertSucceeds(updateLab(admin, 'lab-b', { archivedAt: serverTimestamp() }));
-  await assertFails(setDoc(doc(db, 'schedules', 'archived'), fields));
-  await assertSucceeds(updateDoc(doc(db, 'schedules', 'bd'), { title: 'Judul baru', updatedAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(assistantDb, 'schedules', 'asprak'), fields));
+  await assertSucceeds(setDoc(doc(adminDb, 'schedules', 'bd'), fields));
+  await assertSucceeds(setDoc(doc(adminDb, 'schedules', 'ppk'), { ...fields, classId: 'class-ppk' }));
+  await assertSucceeds(updateLab(adminDb, 'lab-b', { archivedAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(adminDb, 'schedules', 'archived'), fields));
+  await assertSucceeds(updateDoc(doc(adminDb, 'schedules', 'bd'), { title: 'Judul baru', updatedAt: serverTimestamp() }));
+});
+
+test('Aslab creates sessions and syncs schedule changes while Asprak cannot', async () => {
+  await seed('admin', 'admin');
+  await seed('assistant', 'asisten');
+  await seedLabScope('admin', ['Basis Data']);
+  const adminDb = env.authenticatedContext('admin').firestore();
+  const assistantDb = env.authenticatedContext('assistant').firestore();
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'classes', 'class-bd'), {
+      courseName: 'Basis Data', assistantIds: ['assistant'], studentIds: ['student'],
+    });
+  });
+  const startAt = Timestamp.fromDate(new Date('2026-12-01T01:00:00Z'));
+  const endAt = Timestamp.fromDate(new Date('2026-12-01T02:00:00Z'));
+  const scheduleFields = {
+    classId: 'class-bd', title: 'Praktikum', location: 'Lab Informatika B',
+    startAt, endAt, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), archivedAt: null,
+  };
+  await assertSucceeds(setDoc(doc(adminDb, 'schedules', 's1'), scheduleFields));
+  await assertSucceeds(setDoc(doc(adminDb, 'schedules', 's2'), scheduleFields));
+  const baseSession = {
+    classId: 'class-bd', studentIds: ['student'], startAt, endAt, status: 'scheduled',
+    openedAt: null, closedAt: null, cancelledAt: null, openedBy: null, closedBy: null,
+    cancelledBy: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  };
+  await assertSucceeds(setDoc(doc(adminDb, 'sessions', 's1'), {
+    ...baseSession, scheduleId: 's1', createdBy: 'admin',
+  }));
+  await assertFails(setDoc(doc(assistantDb, 'sessions', 's2'), {
+    ...baseSession, scheduleId: 's2', createdBy: 'assistant',
+  }));
+  await assertSucceeds(getDoc(doc(assistantDb, 'sessions', 's2')));
+
+  const nextStartAt = Timestamp.fromDate(new Date('2026-12-01T03:00:00Z'));
+  const nextEndAt = Timestamp.fromDate(new Date('2026-12-01T04:00:00Z'));
+  await assertSucceeds(updateDoc(doc(adminDb, 'schedules', 's1'), {
+    startAt: nextStartAt, endAt: nextEndAt, updatedAt: serverTimestamp(),
+  }));
+  const sync = { startAt: nextStartAt, endAt: nextEndAt, updatedAt: serverTimestamp() };
+  await assertFails(updateDoc(doc(assistantDb, 'sessions', 's1'), sync));
+  await assertSucceeds(updateDoc(doc(adminDb, 'sessions', 's1'), sync));
 });
 test('unimplemented feature collections and orphan subcollections are denied', async () => {
   const db = env.authenticatedContext('alice').firestore();
@@ -336,7 +375,7 @@ test('attendance QR codes are assistant-only, tied to an open assigned session, 
   await assertFails(getDocs(collection(assistantDb, 'attendanceQrSessions')));
 });
 
-test('approval and revocation require the backend, and the same account can reapply', async () => {
+test('approval and revocation require Aslab, and the same account can reapply', async () => {
   await seed('admin', 'admin');
   await seed('assistant', 'asisten');
   await seed('alice');
@@ -382,14 +421,7 @@ test('approval and revocation require the backend, and the same account can reap
   await assertFails(updateDoc(profile, { role: 'asisten', practitionerUid: 'alice', updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(directory, { role: 'asisten', updatedAt: serverTimestamp() }));
 
-  await assertFails(assign(adminDb, 'candidate', 'asisten', { practitionerUid: 'alice' }));
-  await env.withSecurityRulesDisabled(async (context) => {
-    const control = context.firestore();
-    const batch = writeBatch(control);
-    batch.update(doc(control, 'users', 'candidate'), { role: 'asisten', practitionerUid: 'alice', updatedAt: serverTimestamp() });
-    batch.update(doc(control, 'userDirectory', 'candidate'), { role: 'asisten', updatedAt: serverTimestamp() });
-    await batch.commit();
-  });
+  await assertSucceeds(assign(adminDb, 'candidate', 'asisten', { practitionerUid: 'alice' }));
   await assertSucceeds(getDocs(collection(candidateDb, 'labLocations')));
   await assertFails(assign(adminDb, 'candidate', 'asprak_dicabut'));
   await env.withSecurityRulesDisabled(async (context) => {
@@ -405,13 +437,16 @@ test('approval and revocation require the backend, and the same account can reap
   }));
   const resubmit = () => {
     const batch = writeBatch(candidateDb);
-    const fields = { role: 'calon_asprak', updatedAt: serverTimestamp() };
-    batch.update(candidateProfile, { ...fields, reappliedAt: serverTimestamp() });
+    const changedAt = serverTimestamp();
+    const fields = { role: 'calon_asprak', updatedAt: changedAt };
+    batch.update(candidateProfile, { ...fields, reappliedAt: changedAt });
     batch.update(doc(candidateDb, 'userDirectory', 'candidate'), fields);
     return batch.commit();
   };
   await assertSucceeds(resubmit());
+  console.log('before duplicate resubmit');
   await assertFails(resubmit());
+  console.log('before stored read');
   const stored = (await getDoc(candidateProfile)).data();
   assert.equal(stored.uid, 'candidate');
   assert.equal(stored.practitionerUid, 'alice');

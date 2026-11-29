@@ -88,7 +88,7 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
   return (
     <View style={styles.screen}>
       <PracticumHeader
-        eyebrow="Asisten"
+        eyebrow="Aslab"
         title="Kelola Jadwal"
         subtitle={classState.item?.className ?? 'Jadwal praktikum kelas.'}
         onBack={goBack}

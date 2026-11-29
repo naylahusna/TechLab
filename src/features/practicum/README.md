@@ -31,7 +31,7 @@ Route yang tersedia:
 - `/sesi/[id]` — detail sesi asisten/praktikan.
 - `/sesi/[id]/rekap` — rekap kehadiran asisten.
 
-Pintu masuk kelas adalah tombol **“Kelola Kelas”** di tab Jadwal asisten.
+Pintu masuk kelas adalah tombol **“Kelola kelas”** di tab Lab Aslab.
 Tab Jadwal, tab Rekap asisten, dan tab Riwayat praktikan sekarang membaca
 Firestore.
 

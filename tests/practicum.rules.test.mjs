@@ -120,6 +120,14 @@ async function seedSession(sessionId, scheduleId, classId, status = 'scheduled',
       createdBy: 'asisten-1',
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
+      locationSnapshot: {
+        labId: 'lab-b',
+        name: 'Lab Informatika B',
+        latitude: -7.0,
+        longitude: 110.0,
+        radiusMeters: 100,
+      },
+      policySnapshot: { graceMinutes: 10 },
     });
   });
 }
