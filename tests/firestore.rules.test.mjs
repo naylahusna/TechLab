@@ -336,15 +336,23 @@ test('attendance QR codes are assistant-only, tied to an open assigned session, 
   await assertFails(getDocs(collection(assistantDb, 'attendanceQrSessions')));
 });
 
-test('approval and revocation require the backend, and the same account can reapply', async () => {
+test('Aslab approves, revokes (partial and final) via Firestore rules, and revoked account can reapply and be re-approved', async () => {
   await seed('admin', 'admin');
+  await seedLabScope('admin', ['Basis Data', 'Pemrograman Perangkat Bergerak']);
   await seed('assistant', 'asisten');
   await seed('alice');
   await env.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), 'userDirectory', 'alice'), {
+    const db = context.firestore();
+    await setDoc(doc(db, 'userDirectory', 'alice'), {
       uid: 'alice', name: 'Nama Praktikan', number: '240001', role: 'praktikan', updatedAt: serverTimestamp(),
     });
-    await setDoc(doc(context.firestore(), 'users', 'mismatch'), data('mismatch', { number: '999' }));
+    await setDoc(doc(db, 'users', 'mismatch'), data('mismatch', { number: '999' }));
+    for (const [id, courseName] of [['class-1', 'Basis Data'], ['class-2', 'Pemrograman Perangkat Bergerak']]) {
+      await setDoc(doc(db, 'classes', id), {
+        className: id, courseName, assistantIds: [], studentIds: [], memberIds: [],
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(), archivedAt: null,
+      });
+    }
   });
 
   const candidateDb = env.authenticatedContext('candidate').firestore();
@@ -363,43 +371,75 @@ test('approval and revocation require the backend, and the same account can reap
   const profile = doc(adminDb, 'users', 'candidate');
   const directory = doc(adminDb, 'userDirectory', 'candidate');
 
-  function assign(db, uid, role, extra = {}) {
+  function assign(db, uid, role, extra = {}, classIds = null) {
     const batch = writeBatch(db);
     const fields = { role, updatedAt: serverTimestamp() };
     batch.update(doc(db, 'users', uid), { ...fields, ...extra });
     batch.update(doc(db, 'userDirectory', uid), fields);
+    if (classIds !== null) {
+      batch.set(doc(db, 'asprakAssignments', uid), { uid, classIds, updatedAt: serverTimestamp() });
+    }
     return batch.commit();
   }
 
   await assertSucceeds(getDocs(collection(adminDb, 'userDirectory')));
   await assertFails(getDoc(profile));
-  await assertFails(assign(candidateDb, 'candidate', 'asisten', { practitionerUid: 'alice' }));
-  await assertFails(assign(env.authenticatedContext('assistant').firestore(), 'candidate', 'asisten', { practitionerUid: 'alice' }));
-  await assertFails(assign(adminDb, 'candidate', 'asisten', { practitionerUid: 'mismatch' }));
-  await assertFails(assign(adminDb, 'candidate', 'asisten', { practitionerUid: 'candidate' }));
-  await assertFails(assign(adminDb, 'candidate', 'admin'));
-  await assertFails(assign(adminDb, 'alice', 'asisten', { practitionerUid: 'mismatch' }));
+  await assertFails(assign(candidateDb, 'candidate', 'asisten', { practitionerUid: 'alice' }, []));
+  await assertFails(assign(env.authenticatedContext('assistant').firestore(), 'candidate', 'asisten', { practitionerUid: 'alice' }, []));
+  await assertFails(assign(adminDb, 'candidate', 'asisten', { practitionerUid: 'mismatch' }, []));
+  await assertFails(assign(adminDb, 'candidate', 'asisten', { practitionerUid: 'candidate' }, []));
+  await assertFails(assign(adminDb, 'candidate', 'admin', {}, []));
+  await assertFails(assign(adminDb, 'alice', 'asisten', { practitionerUid: 'mismatch' }, []));
   await assertFails(updateDoc(profile, { role: 'asisten', practitionerUid: 'alice', updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(directory, { role: 'asisten', updatedAt: serverTimestamp() }));
-
+  // Approval requires atomic asprakAssignments write.
   await assertFails(assign(adminDb, 'candidate', 'asisten', { practitionerUid: 'alice' }));
-  await env.withSecurityRulesDisabled(async (context) => {
-    const control = context.firestore();
-    const batch = writeBatch(control);
-    batch.update(doc(control, 'users', 'candidate'), { role: 'asisten', practitionerUid: 'alice', updatedAt: serverTimestamp() });
-    batch.update(doc(control, 'userDirectory', 'candidate'), { role: 'asisten', updatedAt: serverTimestamp() });
-    await batch.commit();
+
+  // Valid Firestore approval with class-1 assignment + audit history.
+  const approveBatch = writeBatch(adminDb);
+  approveBatch.update(profile, {
+    role: 'asisten', practitionerUid: 'alice', rejectionReason: deleteField(), reappliedAt: deleteField(), updatedAt: serverTimestamp(),
   });
+  approveBatch.update(directory, { role: 'asisten', rejectionReason: deleteField(), updatedAt: serverTimestamp() });
+  approveBatch.update(doc(adminDb, 'classes', 'class-1'), {
+    assistantIds: ['candidate'], memberIds: ['candidate'], updatedAt: serverTimestamp(),
+  });
+  approveBatch.set(doc(adminDb, 'asprakAssignments', 'candidate'), {
+    uid: 'candidate', classIds: ['class-1'], updatedAt: serverTimestamp(),
+  });
+  approveBatch.set(doc(adminDb, 'asprakAssignmentHistory', 'op-approve-1'), {
+    action: 'approve', uid: 'candidate', actorUid: 'admin', classId: 'class-1',
+    removedClassIds: [], role: 'asisten', createdAt: serverTimestamp(),
+  });
+  await assertSucceeds(approveBatch.commit());
   await assertSucceeds(getDocs(collection(candidateDb, 'labLocations')));
-  await assertFails(assign(adminDb, 'candidate', 'asprak_dicabut'));
-  await env.withSecurityRulesDisabled(async (context) => {
-    const control = context.firestore();
-    const batch = writeBatch(control);
-    batch.update(doc(control, 'users', 'candidate'), { role: 'asprak_dicabut', updatedAt: serverTimestamp() });
-    batch.update(doc(control, 'userDirectory', 'candidate'), { role: 'asprak_dicabut', updatedAt: serverTimestamp() });
-    await batch.commit();
+
+  // Assign second class (class-2), then revoke only class-1 (cannot revoke role while class-2 remains).
+  const assignSecond = writeBatch(adminDb);
+  assignSecond.update(doc(adminDb, 'classes', 'class-2'), {
+    assistantIds: ['candidate'], memberIds: ['candidate'], updatedAt: serverTimestamp(),
   });
+  assignSecond.set(doc(adminDb, 'asprakAssignments', 'candidate'), {
+    uid: 'candidate', classIds: ['class-1', 'class-2'], updatedAt: serverTimestamp(),
+  });
+  await assertSucceeds(assignSecond.commit());
+  await assertFails(assign(adminDb, 'candidate', 'asprak_dicabut', {}, ['class-2']));
+
+  // Final revocation clears classIds and immediately revokes role.
+  const revokeBatch = writeBatch(adminDb);
+  revokeBatch.update(doc(adminDb, 'classes', 'class-1'), { assistantIds: [], memberIds: [], updatedAt: serverTimestamp() });
+  revokeBatch.update(doc(adminDb, 'classes', 'class-2'), { assistantIds: [], memberIds: [], updatedAt: serverTimestamp() });
+  revokeBatch.set(doc(adminDb, 'asprakAssignments', 'candidate'), { uid: 'candidate', classIds: [], updatedAt: serverTimestamp() });
+  revokeBatch.update(profile, { role: 'asprak_dicabut', updatedAt: serverTimestamp() });
+  revokeBatch.update(directory, { role: 'asprak_dicabut', updatedAt: serverTimestamp() });
+  revokeBatch.set(doc(adminDb, 'asprakAssignmentHistory', 'op-revoke-1'), {
+    action: 'revoke', uid: 'candidate', actorUid: 'admin', classId: 'class-2',
+    removedClassIds: ['class-2'], role: 'asprak_dicabut', createdAt: serverTimestamp(),
+  });
+  await assertSucceeds(revokeBatch.commit());
   await assertFails(getDocs(collection(candidateDb, 'labLocations')));
+
+  // Revoked account cannot reapply without syncing directory; valid reapply succeeds once.
   await assertFails(updateDoc(candidateProfile, {
     role: 'calon_asprak', reappliedAt: serverTimestamp(), updatedAt: serverTimestamp(),
   }));
@@ -418,8 +458,24 @@ test('approval and revocation require the backend, and the same account can reap
   assert.equal(stored.number, '240001');
   assert.equal(stored.role, 'calon_asprak');
   await assertFails(getDocs(collection(candidateDb, 'labLocations')));
-  await assertFails(assign(candidateDb, 'candidate', 'asisten', { practitionerUid: 'alice' }));
+  await assertFails(assign(candidateDb, 'candidate', 'asisten', { practitionerUid: 'alice' }, []));
   await assertFails(updateDoc(doc(adminDb, 'users', 'admin'), { role: 'praktikan', updatedAt: serverTimestamp() }));
+
+  // Re-approval clears reappliedAt and restores active Asprak access with new class assignment.
+  const reapprove = writeBatch(adminDb);
+  reapprove.update(profile, {
+    role: 'asisten', practitionerUid: 'alice', rejectionReason: deleteField(), reappliedAt: deleteField(), updatedAt: serverTimestamp(),
+  });
+  reapprove.update(directory, { role: 'asisten', rejectionReason: deleteField(), updatedAt: serverTimestamp() });
+  reapprove.update(doc(adminDb, 'classes', 'class-2'), {
+    assistantIds: ['candidate'], memberIds: ['candidate'], updatedAt: serverTimestamp(),
+  });
+  reapprove.set(doc(adminDb, 'asprakAssignments', 'candidate'), {
+    uid: 'candidate', classIds: ['class-2'], updatedAt: serverTimestamp(),
+  });
+  await assertSucceeds(reapprove.commit());
+  assert.equal((await getDoc(candidateProfile)).data().reappliedAt, undefined);
+  await assertSucceeds(getDocs(collection(candidateDb, 'labLocations')));
 });
 
 test('Aslab can reject a candidate and manage a class in their course scope', async () => {

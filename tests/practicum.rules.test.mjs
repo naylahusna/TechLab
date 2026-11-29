@@ -166,9 +166,10 @@ test('schedule overview queries work for both roles and deny unrelated schedules
   }
 });
 
-test('only a scoped Aslab can create a class and clients cannot assign assistants', async () => {
+test('only a scoped Aslab can create a class and assign active Asprak accounts', async () => {
   await seedUser('asisten-1', 'asisten');
   await seedUser('asisten-2', 'asisten');
+  await seedUser('calon-1', 'calon_asprak');
   await seedUser('praktikan-1');
 
   await seedAslab('admin-1', ['Pemrograman Perangkat Bergerak']);
@@ -186,7 +187,14 @@ test('only a scoped Aslab can create a class and clients cannot assign assistant
     }),
   );
 
+  // Scoped Aslab can assign an active Asprak, but cannot assign a Praktikan or calon_asprak.
   await assertFails(updateDoc(doc(admin, 'classes', 'class-1'), {
+    assistantIds: ['praktikan-1'], memberIds: ['praktikan-1'], updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(admin, 'classes', 'class-1'), {
+    assistantIds: ['calon-1'], memberIds: ['calon-1'], updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(doc(admin, 'classes', 'class-1'), {
     assistantIds: ['asisten-1'], memberIds: ['asisten-1'], updatedAt: serverTimestamp(),
   }));
   const otherAssistant = env.authenticatedContext('asisten-2').firestore();

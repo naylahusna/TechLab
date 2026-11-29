@@ -1,17 +1,25 @@
 import {
-  collection, doc, getDocFromServer, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, where,
+  collection, deleteField, doc, getDocFromServer, getDocsFromServer, onSnapshot, query,
+  runTransaction, serverTimestamp, where,
 } from 'firebase/firestore';
 
 import { parseProfile, type RejectionReason, type UserProfile } from '../auth/model';
 import { getFirebaseFirestore } from '../../services/firebase/firestore';
 import { getFirebaseAuth } from '../../services/firebase/auth';
-import { developmentServiceUrl } from '../../services/firebase/app';
-import { isLocalHost } from '../../services/firebase/development-host';
+import { courseLabKey } from '../assistant/lab-location-policy';
 import { getPracticumRepository } from '../practicum/client';
 
 const managedRoles = ['calon_asprak', 'asisten', 'asprak_ditolak', 'asprak_dicabut'];
 type NextRole = 'asisten' | 'asprak_ditolak' | 'asprak_dicabut';
 export type RoleChange = { user: UserProfile; nextRole: NextRole; rejectionReason?: RejectionReason; classId?: string; classLabel?: string };
+
+function normalizeName(value: string) {
+  return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('id');
+}
+
+function asStringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
 
 export function watchUsers(onData: (users: UserProfile[], fromCache: boolean) => void, onError: (error: Error) => void) {
   const directory = query(collection(getFirebaseFirestore(), 'userDirectory'), where('role', 'in', managedRoles));
@@ -26,47 +34,25 @@ export function watchUsers(onData: (users: UserProfile[], fromCache: boolean) =>
   }, onError);
 }
 
+async function listScopedClassesForActor(actorUid: string) {
+  const db = getFirebaseFirestore();
+  const scope = (await getDocFromServer(doc(db, 'aslabScopes', actorUid))).data();
+  const courses = asStringList(scope?.courseNames);
+  if (courses.length === 0) return [];
+  return getPracticumRepository().listClassesForAslab(courses);
+}
+
 export async function listAssignmentClasses(user: UserProfile, nextRole: 'asisten' | 'asprak_dicabut') {
   const actor = getFirebaseAuth().currentUser;
   if (!actor) throw new Error('Silakan masuk kembali.');
-  const db = getFirebaseFirestore();
-  const scope = (await getDocFromServer(doc(db, 'aslabScopes', actor.uid))).data();
-  const courses = scope?.courseNames;
-  if (!Array.isArray(courses) || courses.length === 0) return [];
-  const classes = await getPracticumRepository().listClassesForAslab(courses);
+  const classes = await listScopedClassesForActor(actor.uid);
   return nextRole === 'asisten' ? classes : classes.filter((item) => item.assistantIds.includes(user.uid));
 }
 
-async function sendAssignment(uid: string, action: 'approve' | 'revoke' | 'assign', classId?: string) {
-  if (!classId) throw new Error('Pilih penugasan kelas terlebih dahulu.');
-  const account = getFirebaseAuth().currentUser;
-  if (!account) throw new Error('Silakan masuk kembali.');
-  const configured = developmentServiceUrl(process.env.EXPO_PUBLIC_ATTENDANCE_API_URL || (__DEV__ ? 'http://127.0.0.1:8788' : undefined));
-  if (!configured) throw new Error('Server penugasan belum dikonfigurasi. Hubungi pengelola.');
-  const url = new URL('/api/asprak-assignments', configured);
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && __DEV__ && isLocalHost(url.hostname))) {
-    throw new Error('Alamat server penugasan harus menggunakan HTTPS.');
-  }
-  if (url.username || url.password) throw new Error('Alamat server penugasan tidak valid.');
-
-  const token = await account.getIdToken();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
-  try {
-    const response = await fetch(url.toString(), {
-      method: 'POST', signal: controller.signal, redirect: 'error',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, uid, classId }),
-    });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(typeof data?.message === 'string' ? data.message : 'Penugasan gagal diproses.');
-    if (data?.role !== 'asisten' && data?.role !== 'asprak_dicabut') {
-      throw new Error('Respons penugasan tidak valid. Muat ulang daftar pengguna.');
-    }
-    return data.role as 'asisten' | 'asprak_dicabut';
-  } finally {
-    clearTimeout(timeout);
-  }
+export async function getTrackedAsprakClassIds(uid: string): Promise<string[]> {
+  const db = getFirebaseFirestore();
+  const snap = await getDocFromServer(doc(db, 'asprakAssignments', uid));
+  return snap.exists() ? asStringList(snap.data().classIds) : [];
 }
 
 export async function resolveActiveAsprakByNumber(number: string) {
@@ -80,14 +66,306 @@ export async function resolveActiveAsprakByNumber(number: string) {
   return parseProfile(matches.docs[0].id, matches.docs[0].data());
 }
 
-export function assignActiveAsprak(uid: string, classId: string) {
-  return sendAssignment(uid, 'assign', classId);
+async function resolvePractitionerUidForApplicant(user: UserProfile): Promise<string> {
+  const db = getFirebaseFirestore();
+  const matches = await getDocsFromServer(query(
+    collection(db, 'userDirectory'),
+    where('role', '==', 'praktikan'),
+    where('number', '==', user.number),
+  ));
+  if (matches.empty) {
+    throw new Error('Pastikan ada akun Praktikan dengan NIM yang sama sebelum menyetujui pengajuan.');
+  }
+  if (matches.size === 1) return matches.docs[0].id;
+  const byName = matches.docs.filter((entry) => normalizeName(String(entry.data().name ?? '')) === normalizeName(user.name));
+  if (byName.length === 1) return byName[0].id;
+  throw new Error('Ada beberapa akun Praktikan dengan NIM yang sama. Hubungi pengelola.');
+}
+
+async function approveAsprak(user: UserProfile, classId?: string): Promise<'asisten'> {
+  const actor = getFirebaseAuth().currentUser;
+  if (!actor) throw new Error('Silakan masuk kembali.');
+  if (actor.uid === user.uid) throw new Error('Aslab tidak dapat mengubah penugasannya sendiri.');
+
+  const db = getFirebaseFirestore();
+  const practitionerUid = await resolvePractitionerUidForApplicant(user);
+  const scopedClasses = await listScopedClassesForActor(actor.uid);
+  const staleClassIds = scopedClasses
+    .filter((item) => item.id !== classId && item.assistantIds.includes(user.uid))
+    .map((item) => item.id);
+
+  const profileRef = doc(db, 'users', user.uid);
+  const directoryRef = doc(db, 'userDirectory', user.uid);
+  const assignmentRef = doc(db, 'asprakAssignments', user.uid);
+  const selectedRef = classId ? doc(db, 'classes', classId) : null;
+  const historyRef = doc(collection(db, 'asprakAssignmentHistory'));
+
+  await runTransaction(db, async (transaction) => {
+    const [directorySnap, selectedSnap, ...staleSnaps] = await Promise.all([
+      transaction.get(directoryRef),
+      selectedRef ? transaction.get(selectedRef) : Promise.resolve(null),
+      ...staleClassIds.map((id) => transaction.get(doc(db, 'classes', id))),
+    ]);
+
+    const listed = directorySnap.data();
+    if (!listed || listed.role !== 'calon_asprak' || listed.name !== user.name || listed.number !== user.number) {
+      throw new Error('Data pengajuan sudah berubah. Muat ulang daftar pengguna.');
+    }
+
+    const selected = selectedSnap?.data();
+    if (selectedRef && (!selected || selected.archivedAt != null)) {
+      throw new Error('Kelas berada di luar cakupan Aslab atau sudah diarsipkan.');
+    }
+    const selectedAssistants = selected ? asStringList(selected.assistantIds) : [];
+    const selectedStudents = selected ? asStringList(selected.studentIds) : [];
+    if (selectedRef && !selectedAssistants.includes(user.uid) && selectedAssistants.length >= 20) {
+      throw new Error('Kelas sudah memiliki 20 Asprak.');
+    }
+
+    const stamp = serverTimestamp();
+    const removedClassIds: string[] = [];
+    for (const snap of staleSnaps) {
+      if (!snap.exists()) continue;
+      const data = snap.data();
+      const currentAssistants = asStringList(data.assistantIds);
+      if (!currentAssistants.includes(user.uid)) continue;
+      const nextAssistants = currentAssistants.filter((id) => id !== user.uid);
+      const nextStudents = asStringList(data.studentIds);
+      transaction.update(snap.ref, {
+        assistantIds: nextAssistants,
+        memberIds: Array.from(new Set([...nextAssistants, ...nextStudents])),
+        updatedAt: stamp,
+      });
+      removedClassIds.push(snap.id);
+    }
+
+    if (selectedRef && !selectedAssistants.includes(user.uid)) {
+      const nextAssistants = [...selectedAssistants, user.uid];
+      transaction.update(selectedRef, {
+        assistantIds: nextAssistants,
+        memberIds: Array.from(new Set([...nextAssistants, ...selectedStudents])),
+        updatedAt: stamp,
+      });
+    }
+
+    transaction.update(profileRef, {
+      role: 'asisten',
+      practitionerUid,
+      rejectionReason: deleteField(),
+      reappliedAt: deleteField(),
+      updatedAt: stamp,
+    });
+    transaction.update(directoryRef, {
+      role: 'asisten',
+      rejectionReason: deleteField(),
+      updatedAt: stamp,
+    });
+    transaction.set(assignmentRef, {
+      uid: user.uid,
+      classIds: classId ? [classId] : [],
+      updatedAt: stamp,
+    });
+    transaction.set(historyRef, {
+      action: 'approve',
+      uid: user.uid,
+      actorUid: actor.uid,
+      classId: classId ?? null,
+      removedClassIds,
+      role: 'asisten',
+      createdAt: stamp,
+    });
+  });
+
+  return 'asisten';
+}
+
+async function revokeAsprak(user: UserProfile, classId?: string): Promise<'asisten' | 'asprak_dicabut'> {
+  const actor = getFirebaseAuth().currentUser;
+  if (!actor) throw new Error('Silakan masuk kembali.');
+  if (actor.uid === user.uid) throw new Error('Aslab tidak dapat mengubah penugasannya sendiri.');
+
+  const db = getFirebaseFirestore();
+  const scopedClasses = await listScopedClassesForActor(actor.uid);
+  const scopedAssignedIds = scopedClasses
+    .filter((item) => item.assistantIds.includes(user.uid))
+    .map((item) => item.id);
+  const readClassIds = Array.from(new Set([...scopedAssignedIds, ...(classId ? [classId] : [])]));
+
+  const profileRef = doc(db, 'users', user.uid);
+  const directoryRef = doc(db, 'userDirectory', user.uid);
+  const assignmentRef = doc(db, 'asprakAssignments', user.uid);
+  const historyRef = doc(collection(db, 'asprakAssignmentHistory'));
+
+  return runTransaction(db, async (transaction) => {
+    const [directorySnap, assignmentSnap, ...classSnaps] = await Promise.all([
+      transaction.get(directoryRef),
+      transaction.get(assignmentRef),
+      ...readClassIds.map((id) => transaction.get(doc(db, 'classes', id))),
+    ]);
+
+    const listed = directorySnap.data();
+    if (!listed || listed.role !== 'asisten') {
+      throw new Error('Status pengajuan atau penugasan sudah berubah.');
+    }
+
+    const classById = new Map(classSnaps.map((snap) => [snap.id, snap]));
+    const selectedSnap = classId ? classById.get(classId) : undefined;
+    const selected = selectedSnap?.data();
+    if (classId && (!selected || !asStringList(selected.assistantIds).includes(user.uid))) {
+      throw new Error('Asprak sudah tidak ditugaskan pada kelas tersebut.');
+    }
+
+    const trackedIds = assignmentSnap.exists() ? asStringList(assignmentSnap.data().classIds) : [];
+    const activeScopedIds: string[] = [];
+    const inactiveReadIds = new Set<string>();
+    for (const snap of classSnaps) {
+      const data = snap.data();
+      if (!snap.exists() || !data || data.archivedAt != null || !asStringList(data.assistantIds).includes(user.uid)) {
+        inactiveReadIds.add(snap.id);
+      } else {
+        activeScopedIds.push(snap.id);
+      }
+    }
+
+    const remaining = Array.from(new Set([...trackedIds, ...activeScopedIds]))
+      .filter((id) => id !== classId && !inactiveReadIds.has(id));
+
+    if (!classId && remaining.length > 0) {
+      throw new Error('Asprak ini masih memiliki penugasan kelas aktif lain. Cabut penugasan kelas terlebih dahulu.');
+    }
+
+    const stamp = serverTimestamp();
+    const nextRole: 'asisten' | 'asprak_dicabut' = remaining.length > 0 ? 'asisten' : 'asprak_dicabut';
+
+    if (classId && selectedSnap && selected) {
+      const nextAssistants = asStringList(selected.assistantIds).filter((id) => id !== user.uid);
+      const nextStudents = asStringList(selected.studentIds);
+      transaction.update(selectedSnap.ref, {
+        assistantIds: nextAssistants,
+        memberIds: Array.from(new Set([...nextAssistants, ...nextStudents])),
+        updatedAt: stamp,
+      });
+    }
+
+    transaction.set(assignmentRef, {
+      uid: user.uid,
+      classIds: remaining,
+      updatedAt: stamp,
+    });
+
+    if (nextRole === 'asprak_dicabut') {
+      transaction.update(profileRef, { role: 'asprak_dicabut', updatedAt: stamp });
+      transaction.update(directoryRef, { role: 'asprak_dicabut', updatedAt: stamp });
+    }
+
+    transaction.set(historyRef, {
+      action: 'revoke',
+      uid: user.uid,
+      actorUid: actor.uid,
+      classId: classId ?? null,
+      removedClassIds: classId ? [classId] : [],
+      role: nextRole,
+      createdAt: stamp,
+    });
+
+    return nextRole;
+  });
+}
+
+export async function assignActiveAsprak(uid: string, classId: string): Promise<'asisten'> {
+  const actor = getFirebaseAuth().currentUser;
+  if (!actor) throw new Error('Silakan masuk kembali.');
+  if (actor.uid === uid) throw new Error('Aslab tidak dapat mengubah penugasannya sendiri.');
+
+  const db = getFirebaseFirestore();
+  const directoryRef = doc(db, 'userDirectory', uid);
+  const classRef = doc(db, 'classes', classId);
+  const assignmentRef = doc(db, 'asprakAssignments', uid);
+  const historyRef = doc(collection(db, 'asprakAssignmentHistory'));
+
+  await runTransaction(db, async (transaction) => {
+    const [directorySnap, classSnap, assignmentSnap] = await Promise.all([
+      transaction.get(directoryRef),
+      transaction.get(classRef),
+      transaction.get(assignmentRef),
+    ]);
+
+    const listed = directorySnap.data();
+    if (!listed || listed.role !== 'asisten') {
+      throw new Error('Akun Asprak aktif tidak ditemukan. Periksa status pengajuan.');
+    }
+    const selected = classSnap.data();
+    if (!selected || selected.archivedAt != null) {
+      throw new Error('Kelas berada di luar cakupan Aslab atau sudah diarsipkan.');
+    }
+
+    const rosterLab = selected.labId;
+    if (typeof rosterLab !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(rosterLab)) {
+      throw new Error('Tetapkan lab roster kelas terlebih dahulu.');
+    }
+    const key = courseLabKey(String(selected.courseName ?? ''));
+    const [labSnap, settingsSnap] = await Promise.all([
+      transaction.get(doc(db, 'labLocations', rosterLab)),
+      transaction.get(doc(db, 'courseLabSettings', key)),
+    ]);
+    const labData = labSnap.data();
+    const settingsData = settingsSnap.data();
+    const linked = settingsSnap.exists()
+      ? asStringList(settingsData?.labIds).includes(rosterLab)
+      : labData?.courseName === selected.courseName;
+    if (!labSnap.exists() || labData?.archivedAt != null || selected.courseId !== key || !linked) {
+      throw new Error('Lab roster tidak aktif untuk mata kuliah ini.');
+    }
+
+    const currentAssistants = asStringList(selected.assistantIds);
+    const currentStudents = asStringList(selected.studentIds);
+    const tracked = assignmentSnap.exists() ? asStringList(assignmentSnap.data().classIds) : [];
+    const stamp = serverTimestamp();
+
+    if (currentAssistants.includes(uid)) {
+      if (!tracked.includes(classId)) {
+        transaction.set(assignmentRef, {
+          uid,
+          classIds: Array.from(new Set([...tracked, classId])),
+          updatedAt: stamp,
+        });
+      }
+      return;
+    }
+
+    if (currentAssistants.length >= 20) {
+      throw new Error('Kelas sudah memiliki 20 Asprak.');
+    }
+
+    const nextAssistants = [...currentAssistants, uid];
+    transaction.update(classRef, {
+      assistantIds: nextAssistants,
+      memberIds: Array.from(new Set([...nextAssistants, ...currentStudents])),
+      updatedAt: stamp,
+    });
+    transaction.set(assignmentRef, {
+      uid,
+      classIds: Array.from(new Set([...tracked, classId])),
+      updatedAt: stamp,
+    });
+    transaction.set(historyRef, {
+      action: 'assign',
+      uid,
+      actorUid: actor.uid,
+      classId,
+      removedClassIds: [],
+      role: 'asisten',
+      createdAt: stamp,
+    });
+  });
+
+  return 'asisten';
 }
 
 export async function changeUserRole({ user, nextRole, rejectionReason, classId }: RoleChange) {
-  if (nextRole === 'asisten' || nextRole === 'asprak_dicabut') {
-    return sendAssignment(user.uid, nextRole === 'asisten' ? 'approve' : 'revoke', classId);
-  }
+  if (nextRole === 'asisten') return approveAsprak(user, classId);
+  if (nextRole === 'asprak_dicabut') return revokeAsprak(user, classId);
+
   const db = getFirebaseFirestore();
   const profile = doc(db, 'users', user.uid);
   const directory = doc(db, 'userDirectory', user.uid);
@@ -97,9 +375,8 @@ export async function changeUserRole({ user, nextRole, rejectionReason, classId 
       where('role', '==', 'praktikan'),
       where('number', '==', user.number),
     ));
-    const matches = candidates.docs.filter((entry) => entry.data().name === user.name);
-    if (matches.length > 0) {
-      throw new Error('Akun Praktikan yang cocok sudah ada. Pilih alasan penolakan lain jika diperlukan.');
+    if (candidates.size > 0) {
+      throw new Error('Akun Praktikan dengan NIM yang cocok sudah ada. Pilih alasan penolakan lain jika diperlukan.');
     }
   }
 
