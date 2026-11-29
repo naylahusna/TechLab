@@ -43,7 +43,7 @@ export function AssistantJadwalScreen({
         greeting={assistantName}
         initials={assistantInitials}
         summary={summary}
-        actionLabel="Kelola kelas & peserta"
+        actionLabel="Kelas & jadwal saya"
         onAction={onManageClasses}
       />
 

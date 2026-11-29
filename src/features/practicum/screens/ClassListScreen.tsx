@@ -21,6 +21,7 @@ export function ClassListScreen() {
     reload,
     syncError,
     fromCache,
+    aslabScopeEmpty,
     retrySync,
   } = useAssistantClasses();
 
@@ -40,8 +41,12 @@ export function ClassListScreen() {
     <View style={styles.screen}>
       <PracticumHeader
         eyebrow={isAslab ? 'Aslab' : 'Asprak'}
-        title="Kelola Kelas"
-        subtitle="Kelola kelas praktikum yang kamu ampu."
+        title={isAslab ? 'Kelola Kelas' : 'Kelas Penugasan'}
+        subtitle={
+          isAslab
+            ? 'Kelola kelas praktikum dalam cakupan mata kuliahmu.'
+            : 'Lihat kelas dan kelola jadwal sesi penugasanmu.'
+        }
         onBack={goBack}
       />
 
@@ -66,10 +71,16 @@ export function ClassListScreen() {
           )}
           ListEmptyComponent={
             <EmptyState
-              title="Belum ada kelas"
-              message="Belum ada kelas dalam cakupan penugasanmu."
-              actionLabel={isAslab ? 'Tambah Kelas' : undefined}
-              onAction={isAslab ? openCreate : undefined}
+              title={aslabScopeEmpty ? 'Cakupan mata kuliah belum diatur' : 'Belum ada kelas'}
+              message={
+                aslabScopeEmpty
+                  ? 'Akun Aslab ini belum memiliki dokumen aslabScopes di Firestore. Minta pengelola menetapkan courseNames agar kelas dalam cakupan tampil.'
+                  : isAslab
+                    ? 'Belum ada kelas dalam cakupan mata kuliahmu.'
+                    : 'Belum ada kelas yang ditugaskan kepadamu.'
+              }
+              actionLabel={isAslab && !aslabScopeEmpty ? 'Tambah Kelas' : undefined}
+              onAction={isAslab && !aslabScopeEmpty ? openCreate : undefined}
             />
           }
           ListFooterComponent={

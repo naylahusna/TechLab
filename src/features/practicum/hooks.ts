@@ -36,7 +36,10 @@ export function useAssistantClasses() {
   const auth = useAuth();
   const assistantId = auth.profile?.uid;
   const isAslab = auth.profile?.role === 'admin';
-  const [aslabCourses, setAslabCourses] = useState<string[]>([]);
+  const [aslabScope, setAslabScope] = useState<{ uid: string; courses: string[] } | null>(null);
+  const aslabCourses = isAslab && aslabScope !== null && aslabScope.uid === assistantId
+    ? aslabScope.courses
+    : null;
   const [state, setState] = useState<ClassesState>({
     status: 'loading',
     classes: [],
@@ -47,9 +50,17 @@ export function useAssistantClasses() {
   const [fromCache, setFromCache] = useState(false);
   const [subscriptionEpoch, setSubscriptionEpoch] = useState(0);
 
-  const load = useCallback(async () => {
+  const loadForScope = useCallback(async (coursesOverride: string[] | null) => {
     if (!assistantId) {
       setState({ status: 'ready', classes: [], error: null, refreshing: false });
+      return;
+    }
+    if (isAslab && coursesOverride === null) {
+      setState((previous) => ({
+        ...previous,
+        status: previous.classes.length > 0 ? 'ready' : 'loading',
+        error: null,
+      }));
       return;
     }
     setState((previous) => ({
@@ -60,7 +71,7 @@ export function useAssistantClasses() {
     }));
     try {
       const repo = getPracticumRepository();
-      const classes = isAslab ? await repo.listClassesForAslab(aslabCourses)
+      const classes = isAslab ? await repo.listClassesForAslab(coursesOverride ?? [])
         : await repo.listClassesForAssistant(assistantId);
       setState({ status: 'ready', classes, error: null, refreshing: false });
     } catch (error) {
@@ -71,14 +82,25 @@ export function useAssistantClasses() {
         refreshing: false,
       });
     }
-  }, [assistantId, isAslab, aslabCourses]);
+  }, [assistantId, isAslab]);
+
+  const load = useCallback(() => loadForScope(aslabCourses), [loadForScope, aslabCourses]);
 
   useEffect(() => {
-    if (isAslab && assistantId) return watchAslabCourses(assistantId, setAslabCourses, (error) => {
-      setAslabCourses([]);
-      setSyncError(practicumErrorMessage(error));
-    });
-  }, [isAslab, assistantId, subscriptionEpoch]);
+    if (!isAslab || !assistantId) return;
+    return watchAslabCourses(
+      assistantId,
+      (courses) => {
+        setAslabScope({ uid: assistantId, courses });
+        setSyncError(null);
+        void loadForScope(courses);
+      },
+      (error) => {
+        setAslabScope({ uid: assistantId, courses: [] });
+        setSyncError(practicumErrorMessage(error));
+      },
+    );
+  }, [isAslab, assistantId, subscriptionEpoch, loadForScope]);
 
   useFocusEffect(
     useCallback(() => {
@@ -107,7 +129,14 @@ export function useAssistantClasses() {
     void load();
   }, [load]);
 
-  return { ...state, syncError, fromCache, reload: load, retrySync };
+  return {
+    ...state,
+    syncError,
+    fromCache,
+    aslabScopeEmpty: isAslab && aslabCourses !== null && aslabCourses.length === 0,
+    reload: load,
+    retrySync,
+  };
 }
 
 type ListState<T> = {

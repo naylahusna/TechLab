@@ -122,9 +122,9 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
 
           {!item.archivedAt ? (
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Kelola kelas</Text>
+              <Text style={styles.cardTitle}>{isAslab ? 'Kelola kelas' : 'Jadwal kelas'}</Text>
               <Text style={styles.cardDescription}>
-                {isAslab ? 'Atur peserta kelas praktikum ini.' : 'Lihat dan kelola jadwal kelas penugasanmu.'}
+                {isAslab ? 'Atur Asprak dan peserta kelas praktikum ini.' : 'Lihat dan kelola jadwal kelas penugasanmu.'}
               </Text>
               <View style={styles.linkRow}>
                 {isAslab && <InlineAction label="Kelola Asprak" variant="primary" large
