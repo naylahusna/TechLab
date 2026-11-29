@@ -206,7 +206,6 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(practitionerUid))
         && get(/databases/$(database)/documents/users/$(practitionerUid)).data.uid == practitionerUid
         && get(/databases/$(database)/documents/users/$(practitionerUid)).data.role == 'praktikan'
-        && get(/databases/$(database)/documents/users/$(practitionerUid)).data.name == request.resource.data.name
         && get(/databases/$(database)/documents/users/$(practitionerUid)).data.number == request.resource.data.number;
     }
 

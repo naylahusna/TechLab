@@ -92,22 +92,18 @@ export async function changeUserRole({ user, nextRole, rejectionReason, classId 
     const matches = await getDocsFromServer(query(
       collection(db, 'userDirectory'), where('role', '==', 'praktikan'), where('number', '==', user.number),
     ));
-    const practitioners = matches.docs.filter((entry) => entry.data().name === user.name);
+    const practitioners = matches.docs;
     if (practitioners.length !== 1) {
       throw new Error(practitioners.length
-        ? 'Ada beberapa akun Praktikan dengan nama dan NIM yang cocok. Hubungi pengelola.'
-        : 'Pastikan ada akun Praktikan dengan nama dan NIM yang cocok.');
+        ? 'Ada beberapa akun Praktikan dengan NIM yang sama. Hubungi pengelola.'
+        : 'Pastikan ada akun Praktikan dengan NIM yang sama.');
     }
     const profile = doc(db, 'users', user.uid);
     const directory = doc(db, 'userDirectory', user.uid);
     await runTransaction(db, async (transaction) => {
-      const [currentProfile, currentDirectory] = await Promise.all([
-        transaction.get(profile), transaction.get(directory),
-      ]);
-      const current = currentProfile.data();
+      const currentDirectory = await transaction.get(directory);
       const listed = currentDirectory.data();
-      if (!current || current.role !== 'calon_asprak' || current.name !== user.name || current.number !== user.number
-        || !listed || listed.role !== user.role || listed.name !== user.name || listed.number !== user.number) {
+      if (!listed || listed.role !== user.role || listed.name !== user.name || listed.number !== user.number) {
         throw new Error('Data pengajuan sudah berubah. Muat ulang daftar pengguna.');
       }
       const updatedAt = serverTimestamp();

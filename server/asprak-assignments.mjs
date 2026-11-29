@@ -87,7 +87,7 @@ export async function changeAsprakAssignment({ db, FieldValue }, actorUid, { act
         && current.practitionerUid !== '.' && current.practitionerUid !== '..') {
         const original = (await tx.get(db.doc(`users/${documentId(current.practitionerUid)}`))).data();
         if (original?.role === 'praktikan' && original.uid === current.practitionerUid
-          && original.name === current.name && original.number === current.number) {
+          && original.number === current.number) {
           practitionerUid = original.uid;
         }
       }
@@ -95,12 +95,12 @@ export async function changeAsprakAssignment({ db, FieldValue }, actorUid, { act
         const matches = await tx.get(db.collection('users').where('number', '==', current.number));
         const practitioners = matches.docs.filter((snapshot) => {
           const data = snapshot.data();
-          return data.uid === snapshot.id && data.role === 'praktikan' && data.name === current.name;
+          return data.uid === snapshot.id && data.role === 'praktikan';
         });
         if (practitioners.length !== 1) {
           reject(409, 'assignment-original-account', practitioners.length
-            ? 'Ada beberapa akun Praktikan dengan nama dan NIM yang cocok. Hubungi pengelola.'
-            : 'Pastikan ada akun Praktikan dengan nama dan NIM yang cocok.');
+            ? 'Ada beberapa akun Praktikan dengan NIM yang sama. Hubungi pengelola.'
+            : 'Pastikan ada akun Praktikan dengan NIM yang sama.');
         }
         practitionerUid = practitioners[0].id;
       }
