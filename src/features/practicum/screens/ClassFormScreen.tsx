@@ -87,14 +87,15 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
     if (!auth.profile || submitting) return;
     setSubmitting(true);
     setError('');
+    let targetPath = '';
     try {
       const clean = validateClassInput({ className, courseName });
       if (mode === 'create') {
         await getPracticumRepository().createClass(clean);
-        router.dismissTo('/kelas');
+        targetPath = '/kelas';
       } else if (classId) {
         await getPracticumRepository().updateClass(classId, clean);
-        router.dismissTo(`/kelas/${classId}`);
+        targetPath = `/kelas/${classId}`;
       } else {
         throw new Error('Kelas tidak ditemukan.');
       }
@@ -102,6 +103,18 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
       setError(practicumErrorMessage(cause));
     } finally {
       setSubmitting(false);
+    }
+
+    if (targetPath) {
+      try {
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace(targetPath);
+        }
+      } catch {
+        router.replace(targetPath);
+      }
     }
   }
 

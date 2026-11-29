@@ -25,7 +25,11 @@ export function ClassListScreen() {
   } = useAssistantClasses();
 
   function goBack() {
-    router.dismissTo(isAslab ? '/lokasi' : '/jadwal');
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(isAslab ? '/lokasi' : '/jadwal');
+    }
   }
 
   function openCreate() {

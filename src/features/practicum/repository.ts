@@ -1,4 +1,5 @@
 import { courseLabKey, resolveCourseLabs } from '../assistant/lab-location-policy';
+import { toLabLocation, toSettings } from '../assistant/lab-locations';
 import { getAuth } from 'firebase/auth';
 import {
   collection,
@@ -678,7 +679,7 @@ export function createPracticumRepository(db: Firestore) {
       const ref = doc(classes, classId);
       await runTransaction(db, async (transaction) => {
         const [snapshot, labSnapshot] = await Promise.all([
-          transaction.get(ref), transaction.get(doc(labs, labId)),
+          transaction.get(ref), transaction.get(doc(db, 'labLocations', labId)),
         ]);
         if (!snapshot.exists()) throw new PracticumError('NOT_FOUND', 'Kelas tidak ditemukan.');
         if (!labSnapshot.exists()) throw new PracticumError('NOT_FOUND', 'Lab tidak ditemukan.');

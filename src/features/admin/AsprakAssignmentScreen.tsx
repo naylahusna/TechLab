@@ -37,7 +37,13 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
 
   return (
     <AppPage title="Kelola Asprak" subtitle={item ? item.courseName + ' · ' + item.className : 'Penugasan kelas'}
-      onBack={() => router.dismissTo(`/kelas/${classId}`)}>
+      onBack={() => {
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace(`/kelas/${classId}`);
+        }
+      }}>
       {status === 'loading' && <Text>Memuat kelas…</Text>}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
       {item && !item.labId && <Text>Tetapkan lab roster dari layar Kelola peserta terlebih dahulu.</Text>}

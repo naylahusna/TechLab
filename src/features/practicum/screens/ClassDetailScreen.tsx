@@ -26,7 +26,11 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
   const [archiveError, setArchiveError] = useState('');
 
   function goBack() {
-    router.dismissTo('/kelas');
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/kelas');
+    }
   }
 
   function goEdit() {
@@ -48,7 +52,11 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
     try {
       await getPracticumRepository().archiveClass(classId);
       setConfirmVisible(false);
-      router.dismissTo('/kelas');
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/kelas');
+      }
     } catch (cause) {
       setArchiveError(practicumErrorMessage(cause));
       setConfirmVisible(false);

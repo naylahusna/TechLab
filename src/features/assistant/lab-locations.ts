@@ -29,7 +29,7 @@ export type CourseLabSettings = {
 export const LOCATION_SOURCE = 'Google Maps business listing Plus Codes, converted to grid cell centers; UNDIP UTBK 2026 for lab floor';
 export const LOCATION_CAUTION = 'Building-level map reference points only; NOT independently surveyed room coordinates and NOT adequate to distinguish nearby labs with GPS geofencing.';
 
-function toLabLocation(id: string, data: Record<string, unknown>): LabLocation {
+export function toLabLocation(id: string, data: Record<string, unknown>): LabLocation {
   return {
     ...(data as Omit<LabLocation, 'id'>),
     id,
@@ -42,7 +42,7 @@ function toLabLocation(id: string, data: Record<string, unknown>): LabLocation {
   };
 }
 
-function toSettings(data: Record<string, unknown>): CourseLabSettings {
+export function toSettings(data: Record<string, unknown>): CourseLabSettings {
   return {
     courseName: String(data.courseName),
     labIds: Array.isArray(data.labIds) ? data.labIds.filter((id): id is string => typeof id === 'string') : [],

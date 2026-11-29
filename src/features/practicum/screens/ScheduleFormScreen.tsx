@@ -187,6 +187,7 @@ export function ScheduleFormScreen({
     }
     setSubmitting(true);
     setError('');
+    let saved = false;
     try {
       const clean = validateScheduleInput({
         classId,
@@ -204,11 +205,23 @@ export function ScheduleFormScreen({
       } else {
         throw new Error('Jadwal tidak ditemukan.');
       }
-      router.dismissTo(`/kelas/${classId}/jadwal`);
+      saved = true;
     } catch (cause) {
       setError(practicumErrorMessage(cause));
     } finally {
       setSubmitting(false);
+    }
+
+    if (saved) {
+      try {
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace(`/kelas/${classId}/jadwal`);
+        }
+      } catch {
+        router.replace(`/kelas/${classId}/jadwal`);
+      }
     }
   }
 

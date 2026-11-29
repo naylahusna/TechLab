@@ -98,7 +98,9 @@ service cloud.firestore {
     function isActiveParticipant(classId) {
       return isPractitioner()
         && exists(/databases/$(database)/documents/classes/$(classId))
-        && request.auth.uid in get(/databases/$(database)/documents/classes/$(classId)).data.studentIds;
+        && (request.auth.uid in get(/databases/$(database)/documents/classes/$(classId)).data.studentIds
+          || (exists(/databases/$(database)/documents/participants/$(classId + '_' + request.auth.uid))
+            && get(/databases/$(database)/documents/participants/$(classId + '_' + request.auth.uid)).data.leftAt == null));
     }
 
     function isHistoricalParticipant(classId) {
@@ -540,12 +542,7 @@ service cloud.firestore {
         || (resource != null
         && resource.data.attendanceCode == attendanceCode
         && ((isAssistant() && resource.data.assistantId == request.auth.uid && isAssignedAssistant(resource.data.classId))
-          || (isActiveParticipant(resource.data.classId)
-            && resource.data.status == 'active'
-            && request.time < resource.data.expiresAt
-            && exists(/databases/$(database)/documents/sessions/$(resource.data.sessionId))
-            && get(/databases/$(database)/documents/sessions/$(resource.data.sessionId)).data.classId == resource.data.classId
-            && get(/databases/$(database)/documents/sessions/$(resource.data.sessionId)).data.status == 'open')));
+          || (isActiveAccount() && resource.data.status == 'active')));
       allow list: if false;
       allow create: if isAssistant()
         && request.resource.data.keys().hasAll(['sessionId', 'classId', 'assistantId', 'attendanceCode', 'status', 'expiresAt', 'updatedAt'])
