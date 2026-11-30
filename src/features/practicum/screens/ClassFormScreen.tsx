@@ -161,9 +161,13 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
               label="Nama Kelas"
               value={className}
               onChangeText={setClassName}
-              placeholder="Contoh: Informatika A"
+              placeholder="Contoh: Informatika A-1"
               editable={!submitting}
             />
+            <Text style={styles.note}>
+              Gunakan format kelompok lab seperti Informatika A-1 atau Informatika A-2 agar mudah
+              dipilih saat pindah lab praktikan.
+            </Text>
             <OptionPickerField
               label="Mata Kuliah"
               value={courseName}
@@ -215,6 +219,9 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
     padding: spacing.lg,
     paddingBottom: spacing.xxxl,
   },

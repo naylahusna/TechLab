@@ -62,7 +62,7 @@ export default function TabsLayout() {
           href: isAdmin ? undefined : null,
           tabBarButtonTestID: 'tab-kelola-kelas',
           tabBarIcon: ({ color, focused }) => (
-            <TabIcon kind="users" color={color} selected={focused} />
+            <TabIcon kind="kelas" color={color} selected={focused} />
           ),
         }}
       />

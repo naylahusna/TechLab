@@ -297,6 +297,31 @@ test('legacy lab stays readable and an in-scope Aslab can edit it using its exis
   );
   await assertSucceeds(updateLab(db, 'legacy-bare-archive', { archivedAt: serverTimestamp(), updatedBy: 'admin' }));
   assert.ok((await getDoc(doc(db, 'labLocations', 'legacy-bare-archive'))).data().archivedAt);
+
+  // Legacy shared lab with extra unknown fields, string createdAt, and boolean archivedAt can still edit radius and archive.
+  await env.withSecurityRulesDisabled((context) =>
+    setDoc(doc(context.firestore(), 'labLocations', 'legacy-extra-fields'), {
+      name: 'Lab Extra Legacy',
+      building: 'Gedung E',
+      latitude: -7.048,
+      longitude: 110.44,
+      radiusMeters: 100,
+      floor: 2,
+      plusCode: '',
+      legacyNote: 'field lama tidak dikenal',
+      createdAt: '2026-01-01T00:00:00Z',
+      archivedAt: false,
+    }),
+  );
+  await assertSucceeds(updateLab(db, 'legacy-extra-fields', {
+    radiusMeters: 145,
+    createdAt: serverTimestamp(),
+    updatedBy: 'admin',
+  }));
+  assert.equal((await getDoc(doc(db, 'labLocations', 'legacy-extra-fields'))).data().radiusMeters, 145);
+  await assertFails(updateLab(db, 'legacy-extra-fields', { courseName: 'Basis Data', updatedBy: 'admin' }));
+  await assertSucceeds(updateLab(db, 'legacy-extra-fields', { archivedAt: serverTimestamp(), updatedBy: 'admin' }));
+  assert.ok((await getDoc(doc(db, 'labLocations', 'legacy-extra-fields'))).data().archivedAt);
 });
 
 test('practitioners cannot write the catalog or course settings', async () => {

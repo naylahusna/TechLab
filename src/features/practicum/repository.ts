@@ -854,9 +854,8 @@ export function createPracticumRepository(db: Firestore) {
         const targetAssistantDirSnaps = await Promise.all(
           to.assistantIds.map((id) => transaction.get(doc(userDirectory, id))),
         );
-        if (!from.labId || !to.labId || from.labId === to.labId || from.courseId !== to.courseId
-          || from.archivedAt || to.archivedAt) {
-          throw new PracticumError('INVALID_INPUT', 'Pilih dua lab aktif dalam mata kuliah yang sama.');
+        if (from.courseName !== to.courseName || from.archivedAt || to.archivedAt) {
+          throw new PracticumError('INVALID_INPUT', 'Pilih kelas tujuan aktif dalam mata kuliah yang sama.');
         }
         if (old?.leftAt != null && !from.studentIds.includes(uid) && existing?.leftAt === null && to.studentIds.includes(uid)) return;
         if (!old || old.leftAt != null || !from.studentIds.includes(uid) || person?.role !== 'praktikan') {
