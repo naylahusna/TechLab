@@ -1,6 +1,6 @@
 import {
-  collection, doc, getDocsFromServer, onSnapshot, orderBy, query, runTransaction,
-  serverTimestamp, where, type Timestamp, type Unsubscribe,
+  Timestamp, collection, doc, getDocsFromServer, onSnapshot, orderBy, query, runTransaction,
+  serverTimestamp, where, type Unsubscribe,
 } from 'firebase/firestore';
 import { getFirebaseFirestore } from '../../services/firebase/firestore';
 import { getFirebaseAuth } from '../../services/firebase/auth';
@@ -36,7 +36,7 @@ export function toLabLocation(id: string, data: Record<string, unknown>): LabLoc
     legacyCourseName: typeof data.courseName === 'string' ? data.courseName : '',
     legacyGraceMinutes: typeof data.graceMinutes === 'number' && Number.isSafeInteger(data.graceMinutes)
       && data.graceMinutes >= 0 ? data.graceMinutes : null,
-    archivedAt: (data.archivedAt as Timestamp | undefined) ?? null,
+    archivedAt: data.archivedAt instanceof Timestamp ? data.archivedAt : null,
     previousNames: Array.isArray(data.previousNames)
       ? data.previousNames.filter((name): name is string => typeof name === 'string') : [],
   };
@@ -129,7 +129,7 @@ export async function saveLabLocation(input: LabLocationInput, courseName: strin
       if (!scope.data()?.courseNames?.includes(courseName)) throw new Error('Mata kuliah di luar cakupan Aslab.');
     }
     const current = id ? (await transaction.get(ref)).data() : undefined;
-    if (id && (!current || current.archivedAt != null)) throw new Error('Lab tidak tersedia atau sudah diarsipkan.');
+    if (id && (!current || current.archivedAt instanceof Timestamp)) throw new Error('Lab tidak tersedia atau sudah diarsipkan.');
     const savedSettings = !id ? await transaction.get(settingsRef) : undefined;
     // The shared revision makes concurrent saves retry their name check.
     const catalog = (await getDocsFromServer(labs)).docs.map((item) => toLabLocation(item.id, item.data()));
@@ -157,7 +157,23 @@ export async function saveLabLocation(input: LabLocationInput, courseName: strin
     if (previousNames.length > 30) throw new Error('Lab ini sudah mencapai batas nama riwayat.');
     const payload = { ...clean, previousNames, updatedAt: serverTimestamp(), updatedBy: uid };
     if (current) {
-      transaction.update(ref, payload);
+      const legacyBackfill: Record<string, unknown> = {};
+      if (typeof current.pointType !== 'string' || !current.pointType.trim()) {
+        legacyBackfill.pointType = 'building_map_reference';
+      }
+      if (typeof current.roomCenterVerified !== 'boolean') {
+        legacyBackfill.roomCenterVerified = false;
+      }
+      if (typeof current.source !== 'string') {
+        legacyBackfill.source = LOCATION_SOURCE;
+      }
+      if (typeof current.caution !== 'string') {
+        legacyBackfill.caution = LOCATION_CAUTION;
+      }
+      if (!(current.createdAt instanceof Timestamp)) {
+        legacyBackfill.createdAt = serverTimestamp();
+      }
+      transaction.update(ref, { ...legacyBackfill, ...payload });
     } else {
       const settings = savedSettings?.exists() ? toSettings(savedSettings.data()) : initialSettings(courseName, catalog);
       transaction.set(ref, {
@@ -198,7 +214,7 @@ export async function archiveLabLocation(id: string) {
     await transaction.get(lock);
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists()) throw new Error('Lab tidak ditemukan.');
-    if (snapshot.data().archivedAt != null) return;
+    if (snapshot.data().archivedAt instanceof Timestamp) return;
     const scope = await transaction.get(doc(db, 'aslabScopes', uid));
     const courses = await listLabCourses(toLabLocation(id, snapshot.data()));
     if (courses.some((course) => !scope.data()?.courseNames?.includes(course))) {

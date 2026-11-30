@@ -76,6 +76,14 @@ service cloud.firestore {
         && courseName in scope.data.courseNames;
     }
 
+    function hasAnyCourseScope() {
+      let scopePath = /databases/$(database)/documents/aslabScopes/$(request.auth.uid);
+      return isAdmin()
+        && exists(scopePath)
+        && get(scopePath).data.courseNames is list
+        && get(scopePath).data.courseNames.size() > 0;
+    }
+
     function managesClass(classId) {
       let cls = isAdmin() ? get(/databases/$(database)/documents/classes/$(classId)) : null;
       return cls != null && hasCourseScope(cls.data.courseName);
@@ -456,17 +464,17 @@ service cloud.firestore {
       let lab = get(/databases/$(database)/documents/labLocations/$(data.labId)).data;
       // Lab harus aktif (tidak diarsipkan) dan nama lokasi di jadwal harus cocok dengan nama lab.
       // Aslab dapat memilih lab aktif manapun yang sesuai.
-      return lab.get('archivedAt', null) == null && data.location == lab.name;
+      return !(lab.get('archivedAt', null) is timestamp) && data.location == lab.name;
     }
 
     match /schedules/{scheduleId} {
       allow get: if isActiveAccount() && resource != null
-        && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId)
+        && (isAdmin() || canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId)
           || (isPractitioner() && exists(/databases/$(database)/documents/sessions/$(scheduleId))
             && get(/databases/$(database)/documents/sessions/$(scheduleId)).data.classId == resource.data.classId
             && request.auth.uid in get(/databases/$(database)/documents/sessions/$(scheduleId)).data.studentIds));
       allow list: if isActiveAccount()
-        && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId));
+        && (isAdmin() || canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId));
       allow create: if managesClass(request.resource.data.classId)
         && isValidSchedule(request.resource.data)
         && (!('labId' in request.resource.data) || scheduleLabAllowed(request.resource.data))
@@ -863,10 +871,11 @@ service cloud.firestore {
         && d.latitude is number && d.latitude >= -90 && d.latitude <= 90
         && d.longitude is number && d.longitude >= -180 && d.longitude <= 180
         && d.radiusMeters is number && d.radiusMeters >= 1 && d.radiusMeters <= 5000
-        && d.get('catalogVersion', 1) in [1, 2]
-        && d.get('graceMinutes', 0) is int && d.get('graceMinutes', 0) >= 0
-        && d.get('graceMinutes', 0) <= 9007199254740991
-        && d.get('previousNames', []) is list && d.get('previousNames', []).size() <= 30
+        && (d.get('catalogVersion', 1) == null || d.get('catalogVersion', 1) in [1, 2])
+        && (d.get('graceMinutes', null) == null
+          || (d.get('graceMinutes', 0) is int && d.get('graceMinutes', 0) >= 0 && d.get('graceMinutes', 0) <= 9007199254740991))
+        && (d.get('previousNames', null) == null
+          || (d.get('previousNames', []) is list && d.get('previousNames', []).size() <= 30))
         && (d.get('archivedAt', null) == null || d.archivedAt is timestamp)
         && d.building is string && d.building.size() <= 120
         && (d.floor == null || d.floor is int)
@@ -879,6 +888,37 @@ service cloud.firestore {
         && d.updatedBy is string && d.updatedBy == request.auth.uid;
     }
 
+    function validLabLocationEdit(d) {
+      let changed = d.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['name', 'latitude', 'longitude', 'radiusMeters', 'building', 'floor', 'plusCode', 'previousNames', 'pointType', 'roomCenterVerified', 'source', 'caution', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 100 && d.name == d.name.trim()
+        && d.latitude is number && d.latitude >= -90 && d.latitude <= 90
+        && d.longitude is number && d.longitude >= -180 && d.longitude <= 180
+        && d.radiusMeters is number && d.radiusMeters >= 1 && d.radiusMeters <= 5000
+        && d.building is string && d.building.size() <= 120
+        && (d.floor == null || d.floor is int)
+        && d.plusCode is string && d.plusCode.size() <= 20
+        && (d.get('previousNames', null) == null
+          || (d.previousNames is list && d.previousNames.size() <= 30))
+        && (!('pointType' in changed) || (d.pointType is string && d.pointType.size() >= 1 && d.pointType.size() <= 64))
+        && (!('roomCenterVerified' in changed) || d.roomCenterVerified is bool)
+        && (!('source' in changed) || (d.source is string && d.source.size() <= 300))
+        && (!('caution' in changed) || (d.caution is string && d.caution.size() <= 500))
+        && (!('createdAt' in changed)
+          || (!(resource.data.get('createdAt', null) is timestamp) && d.createdAt == request.time))
+        && d.updatedAt == request.time
+        && d.updatedBy is string && d.updatedBy == request.auth.uid;
+    }
+
+    function canManageLab(locationId) {
+      let mgrPath = labManagerPath(locationId);
+      let legacyCourse = resource.data.get('courseName', null);
+      return isAdmin()
+        && (exists(mgrPath)
+          ? hasCourseScope(get(mgrPath).data.courseName)
+          : (legacyCourse == null || legacyCourse == '' ? hasAnyCourseScope() : hasCourseScope(legacyCourse)));
+    }
+
     match /labLocations/{locationId} {
       allow get, list: if isActiveAccount();
       allow create: if hasCourseScope(getAfter(labManagerPath(locationId)).data.courseName)
@@ -889,19 +929,17 @@ service cloud.firestore {
         && request.resource.data.get('archivedAt', null) == null
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
-      allow update: if isAdmin()
-        && (exists(labManagerPath(locationId))
-          ? hasCourseScope(get(labManagerPath(locationId)).data.courseName)
-          : hasCourseScope(resource.data.get('courseName', '')))
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['courseName', 'graceMinutes', 'catalogVersion'])
-        && validLabLocation(request.resource.data)
-        && request.resource.data.createdAt == resource.data.createdAt
+      allow update: if canManageLab(locationId)
+        && !(resource.data.get('archivedAt', null) is timestamp)
+        && validLabLocationEdit(request.resource.data)
+        && labCatalogUpdated();
+      allow update: if canManageLab(locationId)
+        && !(resource.data.get('archivedAt', null) is timestamp)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['archivedAt', 'updatedAt', 'updatedBy'])
+        && request.resource.data.archivedAt == request.time
         && request.resource.data.updatedAt == request.time
-        && resource.data.get('archivedAt', null) == null
-        && labCatalogUpdated()
-        && (request.resource.data.get('archivedAt', null) == null
-          || (request.resource.data.archivedAt == request.time
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['archivedAt', 'updatedAt', 'updatedBy'])));
+        && request.resource.data.updatedBy == request.auth.uid
+        && labCatalogUpdated();
       allow delete: if false;
     }
 

@@ -2,7 +2,7 @@ import { StyleSheet, View, type ViewStyle } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { colors } from '../theme/tokens';
 
-export type TabIconKind = 'jadwal' | 'catatan' | 'profil' | 'lokasi' | 'izin' | 'users' | 'lab' | 'maps';
+export type TabIconKind = 'jadwal' | 'catatan' | 'profil' | 'lokasi' | 'izin' | 'users' | 'kelas' | 'lab' | 'maps';
 
 export function TabIcon({
   kind,
@@ -33,6 +33,10 @@ export function TabIcon({
         {kind === 'users' ? <>
           <Circle cx="9" cy="8" r="3" stroke={stroke} strokeWidth="1.8" />
           <Path d="M3.5 20v-1.5A4.5 4.5 0 0 1 8 14h2a4.5 4.5 0 0 1 4.5 4.5V20M16 5.5a3 3 0 0 1 0 5.8M17 14h.5a3 3 0 0 1 3 3V20" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" />
+        </> : null}
+        {kind === 'kelas' ? <>
+          <Rect x="3.5" y="4.5" width="17" height="11.5" rx="2" stroke={stroke} strokeWidth="1.8" />
+          <Path d="M8 9.2h8M8 12.6h5M12 16v4M8.5 20h7" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         </> : null}
         {kind === 'lab' ? <>
           <Path d="M9 3.5h6M10 3.5v6l-5.3 9.1A1.9 1.9 0 0 0 6.3 21h11.4a1.9 1.9 0 0 0 1.6-2.4L14 9.5v-6" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />

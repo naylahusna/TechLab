@@ -2,8 +2,23 @@ export const MAX_IMPORT_BYTES = 512 * 1024;
 
 type RecordLine = { line: number; cells: string[] };
 
+function detectDelimiter(text: string): ',' | ';' {
+  const firstLine = text.split('\n', 1)[0] ?? '';
+  let inQuotes = false;
+  let commas = 0;
+  let semicolons = 0;
+  for (let i = 0; i < firstLine.length; i++) {
+    const ch = firstLine[i];
+    if (ch === '"') inQuotes = !inQuotes;
+    else if (!inQuotes && ch === ',') commas++;
+    else if (!inQuotes && ch === ';') semicolons++;
+  }
+  return semicolons > 0 && commas === 0 ? ';' : ',';
+}
+
 function readRecords(input: string): RecordLine[] {
   const text = input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const delimiter = detectDelimiter(text);
   const records: RecordLine[] = [];
   let line = 1;
   let start = 1;
@@ -30,7 +45,7 @@ function readRecords(input: string): RecordLine[] {
         value += char;
         if (char === '\n') line++;
       }
-    } else if (char === ',') {
+    } else if (char === delimiter) {
       cells.push(value);
       value = '';
       state = 'value';

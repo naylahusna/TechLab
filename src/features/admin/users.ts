@@ -436,6 +436,108 @@ export async function assignActiveAsprak(uid: string, classId: string): Promise<
   return 'asisten';
 }
 
+export async function moveActiveAsprak(
+  uid: string,
+  fromClassId: string,
+  toClassId: string,
+): Promise<'asisten'> {
+  const actor = getFirebaseAuth().currentUser;
+  if (!actor) throw new Error('Silakan masuk kembali.');
+  if (actor.uid === uid) throw new Error('Aslab tidak dapat mengubah penugasannya sendiri.');
+  if (fromClassId === toClassId) throw new Error('Pilih kelas tujuan yang berbeda.');
+
+  const db = getFirebaseFirestore();
+  const directoryRef = doc(db, 'userDirectory', uid);
+  const fromRef = doc(db, 'classes', fromClassId);
+  const toRef = doc(db, 'classes', toClassId);
+  const assignmentRef = doc(db, 'asprakAssignments', uid);
+  const historyRef = doc(collection(db, 'asprakAssignmentHistory'));
+
+  const initialDirectory = (await getDocFromServer(directoryRef)).data();
+  const practitionerUids =
+    typeof initialDirectory?.number === 'string' && initialDirectory.number
+      ? await findPractitionerUidsByNumber(initialDirectory.number)
+      : [];
+  const conflictUids = new Set([uid, ...practitionerUids]);
+
+  await runTransaction(db, async (transaction) => {
+    const [directorySnap, fromSnap, toSnap, assignmentSnap] = await Promise.all([
+      transaction.get(directoryRef),
+      transaction.get(fromRef),
+      transaction.get(toRef),
+      transaction.get(assignmentRef),
+    ]);
+
+    const listed = directorySnap.data();
+    if (!listed || listed.role !== 'asisten') {
+      throw new Error('Akun Asprak aktif tidak ditemukan. Periksa status pengajuan.');
+    }
+    const fromData = fromSnap.data();
+    const toData = toSnap.data();
+    if (!fromData || !toData || fromData.archivedAt != null || toData.archivedAt != null) {
+      throw new Error('Kelas asal atau tujuan tidak aktif atau berada di luar cakupanmu.');
+    }
+    if (String(fromData.courseName ?? '') !== String(toData.courseName ?? '')) {
+      throw new Error('Pilih kelas tujuan dalam mata kuliah yang sama.');
+    }
+
+    const fromAssistants = asStringList(fromData.assistantIds);
+    const fromStudents = asStringList(fromData.studentIds);
+    const toAssistants = asStringList(toData.assistantIds);
+    const toStudents = asStringList(toData.studentIds);
+
+    if (!fromAssistants.includes(uid)) {
+      throw new Error('Asprak sudah tidak ditugaskan pada kelas asal.');
+    }
+    if (toAssistants.includes(uid)) {
+      throw new Error('Asprak sudah ditugaskan pada kelas tujuan.');
+    }
+    if (toStudents.some((studentId) => conflictUids.has(studentId))) {
+      throw new Error(
+        'Asprak ini sudah terdaftar sebagai Praktikan di kelas tujuan dan tidak dapat dipindahkan ke kelas tersebut.',
+      );
+    }
+    if (toAssistants.length >= 20) {
+      throw new Error('Kelas tujuan sudah memiliki 20 Asprak.');
+    }
+
+    const tracked = assignmentSnap.exists() ? asStringList(assignmentSnap.data().classIds) : [];
+    const nextTracked = Array.from(
+      new Set([...tracked.filter((id) => id !== fromClassId), toClassId]),
+    );
+    const nextFromAssistants = fromAssistants.filter((id) => id !== uid);
+    const nextToAssistants = [...toAssistants, uid];
+    const stamp = serverTimestamp();
+
+    transaction.update(fromRef, {
+      assistantIds: nextFromAssistants,
+      memberIds: Array.from(new Set([...nextFromAssistants, ...fromStudents])),
+      updatedAt: stamp,
+    });
+    transaction.update(toRef, {
+      assistantIds: nextToAssistants,
+      memberIds: Array.from(new Set([...nextToAssistants, ...toStudents])),
+      updatedAt: stamp,
+    });
+    transaction.set(assignmentRef, {
+      uid,
+      classIds: nextTracked,
+      updatedAt: stamp,
+    });
+    transaction.set(historyRef, {
+      action: 'move',
+      uid,
+      actorUid: actor.uid,
+      classId: toClassId,
+      removedClassIds: [fromClassId],
+      role: 'asisten',
+      createdAt: stamp,
+    });
+  });
+
+  return 'asisten';
+}
+
 export async function changeUserRole({ user, nextRole, rejectionReason, classId }: RoleChange) {
   if (nextRole === 'asisten') return approveAsprak(user, classId);
   if (nextRole === 'asprak_dicabut') return revokeAsprak(user, classId);

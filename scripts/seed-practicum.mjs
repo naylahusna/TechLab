@@ -22,6 +22,9 @@ const apiKey = 'demo-key';
 const password = 'TechLab123!';
 const adminEmail = 'admin.demo@techlab.test';
 const assistantEmail = 'asisten.demo@techlab.test';
+const assistant2Email = 'asisten2.demo@techlab.test';
+const applicantEmail = 'calon.asprak@techlab.test';
+const revokedEmail = 'dicabut.asprak@techlab.test';
 const studentEmails = [
   ...Array.from({ length: 13 }, (_, index) => `praktikan${index + 1}.demo@techlab.test`),
 ];
@@ -71,6 +74,9 @@ const SCHEDULE_B1 = 's4-schedule-b-1';
 
 const adminId = await ensureAuthUser(adminEmail);
 const assistantId = await ensureAuthUser(assistantEmail);
+const assistant2Id = await ensureAuthUser(assistant2Email);
+const applicantId = await ensureAuthUser(applicantEmail);
+const revokedId = await ensureAuthUser(revokedEmail);
 const studentIds = [];
 for (const email of studentEmails) studentIds.push(await ensureAuthUser(email));
 const studentNumbers = studentIds.map((_, index) => `240101${String(index + 1).padStart(3, '0')}`);
@@ -97,6 +103,9 @@ try {
     const users = [
       { uid: adminId, name: 'Admin Lab Demo', number: 'ADM-001', role: 'admin' },
       { uid: assistantId, name: 'Dimas Aditya', number: 'AS-001', role: 'asisten' },
+      { uid: assistant2Id, name: 'Rina Kusuma', number: 'AS-002', role: 'asisten' },
+      { uid: applicantId, name: 'Praktikan Demo 12', number: studentNumbers[11], role: 'calon_asprak' },
+      { uid: revokedId, name: 'Praktikan Demo 13', number: studentNumbers[12], role: 'asprak_dicabut' },
       ...studentIds.map((uid, index) => ({
         uid,
         name: `Praktikan Demo ${index + 1}`,
@@ -131,12 +140,12 @@ try {
     );
 
     await setDemoDoc(doc(db, 'aslabScopes', adminId), {
-      courseNames: ['Pemrograman Perangkat Bergerak', 'Basis Data'],
+      courseNames: ['Pengembangan Platform Khusus', 'Pembelajaran Mesin'],
     });
 
     const courseLabs = [
-      { courseName: 'Pemrograman Perangkat Bergerak', labIds: ['lab-informatika-b', 'lab-informatika-c'], graceMinutes: 10 },
-      { courseName: 'Basis Data', labIds: ['lab-informatika-b', 'lab-informatika-d'], graceMinutes: 5 },
+      { courseName: 'Pengembangan Platform Khusus', labIds: ['lab-informatika-b', 'lab-informatika-c'], graceMinutes: 10 },
+      { courseName: 'Pembelajaran Mesin', labIds: ['lab-informatika-b', 'lab-informatika-d'], graceMinutes: 5 },
     ];
     await Promise.all(courseLabs.map((course) =>
       setDemoDoc(doc(db, 'courseLabSettings', 'course-' + course.courseName), { ...course, updatedAt: now }),
@@ -160,33 +169,58 @@ try {
     })));
 
     await Promise.all(labLocations.map((item) => setDemoDoc(doc(db, 'labManagers', item.id), {
-      courseName: ['lab-informatika-b', 'lab-informatika-c'].includes(item.id) ? 'Pemrograman Perangkat Bergerak' : 'Basis Data',
+      courseName: ['lab-informatika-b', 'lab-informatika-c'].includes(item.id) ? 'Pengembangan Platform Khusus' : 'Pembelajaran Mesin',
     })));
 
     await Promise.all(users.map((user) =>
       setDemoDoc(doc(db, 'userDirectory', user.uid), { ...user, updatedAt: now }),
     ));
 
+    await Promise.all([
+      setDemoDoc(doc(db, 'asprakAssignments', assistantId), {
+        uid: assistantId,
+        classIds: [CLASS_A, CLASS_B, CLASS_C],
+        updatedAt: now,
+      }),
+      setDemoDoc(doc(db, 'asprakAssignments', assistant2Id), {
+        uid: assistant2Id,
+        classIds: [CLASS_A, CLASS_C],
+        updatedAt: now,
+      }),
+      setDemoDoc(doc(db, 'asprakAssignments', revokedId), {
+        uid: revokedId,
+        classIds: [],
+        updatedAt: now,
+      }),
+    ]);
+
     const classes = [
       {
         id: CLASS_A,
-        className: 'Informatika A Sprint 4',
+        className: 'Informatika A-1',
         labId: 'lab-informatika-b',
-        courseName: 'Pemrograman Perangkat Bergerak',
+        courseName: 'Pengembangan Platform Khusus',
+        assistantIds: [assistantId, assistant2Id],
         studentIds: classAStudents,
         createdAt: at('2026-11-01T00:00:00+07:00'),
       },
       {
         id: CLASS_B,
-        className: 'Informatika B Sprint 4',
+        className: 'Informatika B-1',
         labId: 'lab-informatika-d',
-        courseName: 'Basis Data',
+        courseName: 'Pembelajaran Mesin',
+        assistantIds: [assistantId],
         studentIds: classBStudents,
         createdAt: at('2026-11-02T00:00:00+07:00'),
       },
       {
-        id: CLASS_C, className: 'Informatika C Sprint 4', courseName: 'Pemrograman Perangkat Bergerak',
-        labId: 'lab-informatika-c', studentIds: [], createdAt: at('2026-11-01T00:00:00+07:00'),
+        id: CLASS_C,
+        className: 'Informatika A-2',
+        courseName: 'Pengembangan Platform Khusus',
+        labId: 'lab-informatika-c',
+        assistantIds: [assistantId, assistant2Id],
+        studentIds: [],
+        createdAt: at('2026-11-01T00:00:00+07:00'),
       },
     ];
     await Promise.all(
@@ -196,9 +230,9 @@ try {
           courseName: item.courseName,
           courseId: 'course-' + item.courseName,
           labId: item.labId,
-          assistantIds: [assistantId],
+          assistantIds: item.assistantIds,
           studentIds: item.studentIds,
-          memberIds: [assistantId, ...item.studentIds],
+          memberIds: [...item.assistantIds, ...item.studentIds],
           createdAt: item.createdAt,
           updatedAt: item.createdAt,
           archivedAt: null,
@@ -246,7 +280,7 @@ try {
       {
         id: SCHEDULE_B1,
         classId: CLASS_B,
-        title: 'Pertemuan 4 — Relasi Data',
+        title: 'Pertemuan 4 — Klasifikasi & Evaluasi Model',
         startAt: at('2026-11-24T08:00:00+07:00'),
         endAt: at('2026-11-24T10:00:00+07:00'),
         location: 'Lab Informatika D', labId: 'lab-informatika-d',
@@ -372,7 +406,7 @@ try {
       kind: 'lainnya',
       studentName: studentNames[student],
       studentNumber: studentNumbers[student],
-      className: 'Informatika A',
+      className: 'Informatika A-1',
       sessionTitle: schedules[schedule].title,
       sessionStartAt: schedules[schedule].startAt,
       decisionReason: schedule === 1 ? 'Kegiatan tidak memenuhi ketentuan izin kelas.' : null,
@@ -449,7 +483,7 @@ try {
         userId: studentIds[item.student],
         reason: item.session === SCHEDULE_B1 && item.student === 0 ? 'Demam dan perlu beristirahat.' : 'Keperluan keluarga yang perlu ditangani.',
         ...permissionFields(item.student, item.scheduleIndex),
-        className: item.classId === CLASS_B ? 'Informatika B' : 'Informatika A',
+        className: item.classId === CLASS_B ? 'Informatika B-1' : 'Informatika A-1',
         aiConsent: item.aiConsent,
         aiError: item.aiConsent ? 'Seed uji: klasifikasi belum dijalankan.' : 'Pemohon tidak memilih analisis AI.',
         status: item.status,
@@ -482,9 +516,12 @@ try {
 }
 
 console.log('\nAkun demo (Firebase Auth emulator):');
-console.log(`Admin Lab    : ${adminEmail} / ${password}`);
-console.log(`Asisten      : ${assistantEmail} / ${password}`);
+console.log(`Admin Lab      : ${adminEmail} / ${password}`);
+console.log(`Asisten 1      : ${assistantEmail} / ${password}`);
+console.log(`Asisten 2      : ${assistant2Email} / ${password}`);
+console.log(`Calon Asprak   : ${applicantEmail} / ${password}`);
+console.log(`Asprak Dicabut : ${revokedEmail} / ${password}`);
 studentEmails.forEach((email, index) =>
-  console.log(`Praktikan ${index + 1} : ${email} / ${password}`),
+  console.log(`Praktikan ${index + 1}   : ${email} / ${password}`),
 );
 console.log('\nAktifkan EXPO_PUBLIC_USE_FIREBASE_EMULATORS=true di .env sebelum menjalankan app.');
