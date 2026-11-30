@@ -90,7 +90,7 @@ function resolveFirebaseCredential(env) {
   return applicationDefault();
 }
 
-export function startPaymentServer(env = process.env) {
+export function buildPaymentAppFromEnv(env = process.env, { requireMidtransKey = true } = {}) {
   for (const candidate of [env.PAYMENT_ENV_FILE, resolve(here, '.env'), resolve(rootDir, '.env.payment.local')]) {
     if (candidate && existsSync(candidate)) dotenv.config({ path: candidate, processEnv: env });
   }
@@ -99,26 +99,32 @@ export function startPaymentServer(env = process.env) {
   const firebaseApp = getApps().length ? getApp() : initializeApp({ credential, projectId });
 
   const serverKey = env.MIDTRANS_SERVER_KEY?.trim();
-  if (!serverKey) {
+  if (!serverKey && requireMidtransKey) {
     throw new Error(
       'Isi MIDTRANS_SERVER_KEY (Sandbox) di server/.env atau .env.payment.local sebelum menjalankan server pembayaran.',
     );
   }
-  const midtrans = createMidtransClient({
-    serverKey,
-    signatureSecretKey: env.MIDTRANS_SIGNATURE_SECRET_KEY?.trim() || undefined,
-    snapUrl: env.MIDTRANS_SNAP_URL || MIDTRANS_SANDBOX_SNAP_URL,
-    apiBaseUrl: env.MIDTRANS_API_BASE_URL || MIDTRANS_SANDBOX_API_URL,
-  });
+  const midtrans = serverKey
+    ? createMidtransClient({
+        serverKey,
+        signatureSecretKey: env.MIDTRANS_SIGNATURE_SECRET_KEY?.trim() || undefined,
+        snapUrl: env.MIDTRANS_SNAP_URL || MIDTRANS_SANDBOX_SNAP_URL,
+        apiBaseUrl: env.MIDTRANS_API_BASE_URL || MIDTRANS_SANDBOX_API_URL,
+      })
+    : null;
 
   const origins = [env.FRONTEND_URL, ...(env.CORS_ALLOWED_ORIGINS ?? '').split(',')].filter(Boolean);
-  const app = createPaymentApp({
+  return createPaymentApp({
     db: getFirestore(firebaseApp),
     auth: getAuth(firebaseApp),
     midtrans,
     allowedOrigins: origins,
     finishUrl: env.MIDTRANS_FINISH_URL || undefined,
   });
+}
+
+export function startPaymentServer(env = process.env) {
+  const app = buildPaymentAppFromEnv(env, { requireMidtransKey: true });
 
   const port = Number(env.PAYMENT_PORT || env.PORT || 8789);
   const host = env.PAYMENT_HOST || env.HOST || '0.0.0.0';
