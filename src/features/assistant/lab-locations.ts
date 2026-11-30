@@ -157,7 +157,23 @@ export async function saveLabLocation(input: LabLocationInput, courseName: strin
     if (previousNames.length > 30) throw new Error('Lab ini sudah mencapai batas nama riwayat.');
     const payload = { ...clean, previousNames, updatedAt: serverTimestamp(), updatedBy: uid };
     if (current) {
-      transaction.update(ref, payload);
+      const legacyBackfill: Record<string, unknown> = {};
+      if (typeof current.pointType !== 'string' || !current.pointType.trim()) {
+        legacyBackfill.pointType = 'building_map_reference';
+      }
+      if (typeof current.roomCenterVerified !== 'boolean') {
+        legacyBackfill.roomCenterVerified = false;
+      }
+      if (typeof current.source !== 'string') {
+        legacyBackfill.source = LOCATION_SOURCE;
+      }
+      if (typeof current.caution !== 'string') {
+        legacyBackfill.caution = LOCATION_CAUTION;
+      }
+      if (!current.createdAt) {
+        legacyBackfill.createdAt = serverTimestamp();
+      }
+      transaction.update(ref, { ...legacyBackfill, ...payload });
     } else {
       const settings = savedSettings?.exists() ? toSettings(savedSettings.data()) : initialSettings(courseName, catalog);
       transaction.set(ref, {

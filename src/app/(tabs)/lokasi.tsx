@@ -191,11 +191,11 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
 
   function openEditModal(item: LabLocation) {
     setEditing(item);
-    setName(item.name);
-    setLatitude(String(item.latitude));
-    setLongitude(String(item.longitude));
-    setRadiusMeters(String(item.radiusMeters));
-    setBuilding(item.building);
+    setName(item.name ?? '');
+    setLatitude(item.latitude == null ? '' : String(item.latitude));
+    setLongitude(item.longitude == null ? '' : String(item.longitude));
+    setRadiusMeters(item.radiusMeters == null ? '100' : String(item.radiusMeters));
+    setBuilding(item.building ?? '');
     setFloor(item.floor == null ? '' : String(item.floor));
     setFormError('');
     setFormOpen(true);

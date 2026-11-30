@@ -258,14 +258,45 @@ test('legacy lab stays readable and an in-scope Aslab can edit it using its exis
   assert.equal(existing.graceMinutes, 15);
   assert.equal(existing.radiusMeters, 130);
 
-  // Legacy shared lab (no labManagers doc and empty/missing courseName) can be updated by any scoped Aslab.
+  // Legacy shared lab (no labManagers doc, null/missing courseName & metadata) can be edited and archived by a scoped Aslab.
   await env.withSecurityRulesDisabled((context) =>
     setDoc(doc(context.firestore(), 'labLocations', 'legacy-shared'), {
-      ...locationFields('admin'), name: 'Lab Bersama Lama',
+      name: 'Lab Bersama Lama',
+      building: 'Gedung E',
+      latitude: -7.048,
+      longitude: 110.44,
+      radiusMeters: 100,
+      courseName: null,
+      graceMinutes: null,
     }),
   );
-  await assertSucceeds(updateLab(db, 'legacy-shared', { radiusMeters: 160 }));
+  await assertSucceeds(updateLab(db, 'legacy-shared', {
+    radiusMeters: 160,
+    floor: null,
+    plusCode: '',
+    pointType: 'building_map_reference',
+    roomCenterVerified: false,
+    source: 'Test',
+    caution: '',
+    createdAt: serverTimestamp(),
+    updatedBy: 'admin',
+  }));
   assert.equal((await getDoc(doc(db, 'labLocations', 'legacy-shared'))).data().radiusMeters, 160);
+  await assertSucceeds(updateLab(db, 'legacy-shared', { archivedAt: serverTimestamp(), updatedBy: 'admin' }));
+  assert.ok((await getDoc(doc(db, 'labLocations', 'legacy-shared'))).data().archivedAt);
+
+  // Archiving a bare legacy lab directly (without editing metadata first) also succeeds.
+  await env.withSecurityRulesDisabled((context) =>
+    setDoc(doc(context.firestore(), 'labLocations', 'legacy-bare-archive'), {
+      name: 'Lab Bare Lama',
+      building: 'Gedung E',
+      latitude: -7.048,
+      longitude: 110.44,
+      radiusMeters: 100,
+    }),
+  );
+  await assertSucceeds(updateLab(db, 'legacy-bare-archive', { archivedAt: serverTimestamp(), updatedBy: 'admin' }));
+  assert.ok((await getDoc(doc(db, 'labLocations', 'legacy-bare-archive'))).data().archivedAt);
 });
 
 test('practitioners cannot write the catalog or course settings', async () => {
