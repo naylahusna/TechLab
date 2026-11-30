@@ -7,6 +7,7 @@ export type RouteAccess =
   | 'aslab'
   | 'staff'
   | 'participant-or-assistant'
+  | 'practitioner-or-aslab'
   | 'active';
 
 export function isActiveRole(role: Role | undefined | null): role is ActiveRole {
@@ -29,7 +30,8 @@ export function routeRedirectForRole(
     (access === 'assistant' && role === 'asisten') ||
     (access === 'aslab' && role === 'admin') ||
     (access === 'staff' && (role === 'asisten' || role === 'admin')) ||
-    (access === 'participant-or-assistant' && (role === 'praktikan' || role === 'asisten'));
+    (access === 'participant-or-assistant' && (role === 'praktikan' || role === 'asisten')) ||
+    (access === 'practitioner-or-aslab' && (role === 'praktikan' || role === 'admin'));
   if (allowed) return null;
   if (role === 'admin') return access === 'assistant' ? '/lokasi' : '/kelola-pengguna';
   return '/jadwal';

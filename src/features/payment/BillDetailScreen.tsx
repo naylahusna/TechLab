@@ -3,8 +3,9 @@ import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { ActionButton } from '../../components/ActionButton';
+import { StatusChip } from '../../components/StatusChip';
 import { Text } from '../../components/Text';
-import { colors } from '../../theme/tokens';
+import { colors, radius, spacing } from '../../theme/tokens';
 import { useAuth } from '../auth/AuthProvider';
 import { PracticumHeader } from '../practicum/components/PracticumHeader';
 import { EmptyState, ErrorState, LoadingState } from '../practicum/components/StateViews';
@@ -12,45 +13,20 @@ import { paymentErrorMessage } from './api';
 import { CheckoutModal } from './CheckoutModal';
 import { paymentApi, paymentApiConfigured } from './client';
 import { useBillDetail } from './hooks';
-import { billArchiveNotice, resolveBillCheckoutAction } from './summary';
+import {
+  attemptStatusTone,
+  billArchiveNotice,
+  billStatusTone,
+  resolveBillCheckoutAction,
+} from './summary';
 import {
   attemptStatusLabels,
   billStatusExplanation,
   billStatusLabels,
   formatIdr,
   formatPaymentDateTime,
-  type AttemptStatus,
-  type BillStatus,
   type CheckoutSession,
 } from './types';
-
-function badgeStyleForStatus(status: BillStatus) {
-  switch (status) {
-    case 'paid':
-      return { backgroundColor: colors.lime, color: colors.success };
-    case 'pending':
-      return { backgroundColor: colors.paleBlue, color: colors.blue };
-    case 'unpaid':
-      return { backgroundColor: colors.peach, color: colors.navy };
-    case 'void':
-    case 'cancelled':
-    case 'expired':
-    case 'failed':
-      return { backgroundColor: colors.line, color: colors.danger };
-  }
-}
-
-function attemptBadgeTone(status: AttemptStatus) {
-  switch (status) {
-    case 'paid':
-      return { backgroundColor: colors.lime, color: colors.success };
-    case 'pending':
-    case 'created':
-      return { backgroundColor: colors.paleBlue, color: colors.blue };
-    default:
-      return { backgroundColor: '#FDECEC', color: colors.danger };
-  }
-}
 
 export function BillDetailScreen({ billId }: { billId: string }) {
   const router = useRouter();
@@ -217,18 +193,10 @@ export function BillDetailScreen({ billId }: { billId: string }) {
             <View style={styles.card}>
               <View style={styles.rowBetween}>
                 <Text style={styles.eyebrow}>INFORMASI TAGIHAN</Text>
-                <View
-                  style={[
-                    styles.badge,
-                    { backgroundColor: badgeStyleForStatus(bill.status).backgroundColor },
-                  ]}
-                >
-                  <Text
-                    style={[styles.badgeText, { color: badgeStyleForStatus(bill.status).color }]}
-                  >
-                    {billStatusLabels[bill.status]}
-                  </Text>
-                </View>
+                <StatusChip
+                  label={billStatusLabels[bill.status]}
+                  tone={billStatusTone(bill.status)}
+                />
               </View>
               <Text style={styles.amount}>{formatIdr(bill.amountIdr)}</Text>
               <Text style={styles.heading}>
@@ -346,7 +314,6 @@ export function BillDetailScreen({ billId }: { billId: string }) {
                 </Text>
               ) : (
                 resource.attempts.map((attempt) => {
-                  const tone = attemptBadgeTone(attempt.status);
                   const isSettledOrder = bill.paidOrderId === attempt.orderId;
                   return (
                     <View key={attempt.attemptId} style={styles.attemptRow}>
@@ -354,11 +321,10 @@ export function BillDetailScreen({ billId }: { billId: string }) {
                         <Text style={styles.attemptOrder} numberOfLines={1}>
                           {attempt.orderId}
                         </Text>
-                        <View style={[styles.badge, { backgroundColor: tone.backgroundColor }]}>
-                          <Text style={[styles.badgeText, { color: tone.color }]}>
-                            {attemptStatusLabels[attempt.status]}
-                          </Text>
-                        </View>
+                        <StatusChip
+                          label={attemptStatusLabels[attempt.status]}
+                          tone={attemptStatusTone(attempt.status)}
+                        />
                       </View>
                       <Text style={styles.meta}>
                         {formatIdr(attempt.amountIdr)}
@@ -401,29 +367,29 @@ export function BillDetailScreen({ billId }: { billId: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: {
-    padding: 16,
-    gap: 14,
-    paddingBottom: 32,
+    padding: spacing.lg,
+    gap: spacing.md,
+    paddingBottom: spacing.xxxl,
     maxWidth: 720,
     width: '100%',
     alignSelf: 'center',
   },
   card: {
     backgroundColor: colors.white,
-    borderRadius: 24,
+    borderRadius: radius.xl,
     borderWidth: 1,
     borderColor: colors.line,
-    padding: 20,
-    gap: 10,
+    padding: spacing.xl,
+    gap: spacing.md,
   },
   noticeCard: {
     backgroundColor: colors.lavender,
-    borderRadius: 20,
-    padding: 16,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
   },
   feedbackCard: {
-    borderRadius: 20,
-    padding: 16,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
     borderWidth: 1,
   },
   feedbackInfo: { backgroundColor: colors.paleBlue, borderColor: colors.line },
@@ -433,7 +399,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: spacing.md,
   },
   eyebrow: {
     color: colors.muted,
@@ -441,12 +407,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.9,
   },
-  badge: {
-    borderRadius: 999,
-    paddingHorizontal: 11,
-    paddingVertical: 4,
-  },
-  badgeText: { fontSize: 11, fontWeight: '800' },
   amount: {
     color: colors.navy,
     fontSize: 30,
@@ -459,26 +419,26 @@ const styles = StyleSheet.create({
   navyText: { color: colors.navy },
   errorText: { color: colors.danger, fontWeight: '600' },
   metaBlock: {
-    marginTop: 4,
-    paddingTop: 10,
+    marginTop: spacing.xs,
+    paddingTop: spacing.md,
     borderTopWidth: 1,
     borderTopColor: colors.line,
-    gap: 4,
+    gap: spacing.xs,
   },
   meta: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   auditNote: {
     backgroundColor: colors.peach,
-    borderRadius: 14,
-    padding: 12,
-    marginTop: 4,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.xs,
   },
   auditText: { color: colors.navy, fontSize: 12, lineHeight: 18, fontWeight: '600' },
-  actions: { gap: 10 },
+  actions: { gap: spacing.md },
   attemptRow: {
     borderTopWidth: 1,
     borderTopColor: colors.line,
-    paddingTop: 10,
-    gap: 4,
+    paddingTop: spacing.md,
+    gap: spacing.xs,
   },
   attemptOrder: { color: colors.navy, fontSize: 13, fontWeight: '700', flex: 1 },
   settledTag: { color: colors.success, fontSize: 12, fontWeight: '800' },

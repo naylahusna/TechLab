@@ -2,37 +2,21 @@ import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { StatusChip } from '../../components/StatusChip';
 import { Text } from '../../components/Text';
-import { colors } from '../../theme/tokens';
+import { colors, radius, spacing } from '../../theme/tokens';
 import { PracticumHeader } from '../practicum/components/PracticumHeader';
 import { EmptyState, ErrorState, LoadingState } from '../practicum/components/StateViews';
 import { useMyBills } from './hooks';
 import {
   billArchiveNotice,
   billFilterOptions,
+  billStatusTone,
   filterBills,
   summarizeBills,
   type BillFilter,
 } from './summary';
-import {
-  billStatusLabels,
-  formatIdr,
-  formatPaymentDateTime,
-  type BillStatus,
-} from './types';
-
-function badgeTone(status: BillStatus) {
-  switch (status) {
-    case 'paid':
-      return { backgroundColor: colors.lime, color: colors.success };
-    case 'pending':
-      return { backgroundColor: colors.paleBlue, color: colors.blue };
-    case 'unpaid':
-      return { backgroundColor: colors.peach, color: colors.navy };
-    default:
-      return { backgroundColor: colors.line, color: colors.danger };
-  }
-}
+import { billStatusLabels, formatIdr, formatPaymentDateTime } from './types';
 
 export function BillListScreen() {
   const router = useRouter();
@@ -133,7 +117,6 @@ export function BillListScreen() {
               />
             ) : (
               filteredBills.map((bill) => {
-                const tone = badgeTone(bill.status);
                 const archiveNote = billArchiveNotice(bill);
                 return (
                   <Pressable
@@ -145,11 +128,10 @@ export function BillListScreen() {
                   >
                     <View style={styles.rowBetween}>
                       <Text style={styles.billAmount}>{formatIdr(bill.amountIdr)}</Text>
-                      <View style={[styles.badge, { backgroundColor: tone.backgroundColor }]}>
-                        <Text style={[styles.badgeText, { color: tone.color }]}>
-                          {billStatusLabels[bill.status]}
-                        </Text>
-                      </View>
+                      <StatusChip
+                        label={billStatusLabels[bill.status]}
+                        tone={billStatusTone(bill.status)}
+                      />
                     </View>
                     <Text style={styles.billTitle}>
                       {bill.archiveLabel || 'Denda Keterlambatan Praktikum'}
@@ -186,20 +168,20 @@ export function BillListScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: {
-    padding: 16,
-    gap: 14,
-    paddingBottom: 32,
+    padding: spacing.lg,
+    gap: spacing.md,
+    paddingBottom: spacing.xxxl,
     maxWidth: 720,
     width: '100%',
     alignSelf: 'center',
   },
-  notice: { backgroundColor: colors.lavender, borderRadius: 20, padding: 16 },
+  notice: { backgroundColor: colors.lavender, borderRadius: radius.lg, padding: spacing.lg },
   copy: { color: colors.navy, fontSize: 13, lineHeight: 20 },
-  summaryGrid: { gap: 10 },
+  summaryGrid: { gap: spacing.md },
   summaryCard: {
-    borderRadius: 24,
-    padding: 18,
-    gap: 4,
+    borderRadius: radius.xl,
+    padding: spacing.xl,
+    gap: spacing.xs,
     borderWidth: 1,
   },
   summaryPrimary: {
@@ -213,14 +195,14 @@ const styles = StyleSheet.create({
   eyebrow: { color: colors.navy, fontSize: 11, fontWeight: '800', letterSpacing: 0.9 },
   totalAmount: { color: colors.navy, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
   paidAmount: { color: colors.success, fontSize: 24, fontWeight: '800', letterSpacing: -0.4 },
-  filterRow: { gap: 8, paddingVertical: 2 },
+  filterRow: { gap: spacing.sm, paddingVertical: 2 },
   chip: {
-    borderRadius: 999,
+    borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.white,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
   },
   chipSelected: {
     backgroundColor: colors.blue,
@@ -230,23 +212,21 @@ const styles = StyleSheet.create({
   chipLabelSelected: { color: colors.white },
   card: {
     backgroundColor: colors.white,
-    borderRadius: 22,
+    borderRadius: radius.xl,
     borderWidth: 1,
     borderColor: colors.line,
-    padding: 18,
-    gap: 6,
+    padding: spacing.xl,
+    gap: spacing.sm,
   },
   pressed: { opacity: 0.78 },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: spacing.md,
   },
   billAmount: { color: colors.navy, fontSize: 20, fontWeight: '800' },
   billTitle: { color: colors.navy, fontSize: 15, fontWeight: '700' },
-  badge: { borderRadius: 999, paddingHorizontal: 11, paddingVertical: 4 },
-  badgeText: { fontSize: 11, fontWeight: '800' },
   meta: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   paidMeta: { color: colors.success, fontSize: 12, fontWeight: '700', lineHeight: 18 },
   pendingMeta: { color: colors.blue, fontSize: 12, fontWeight: '700', lineHeight: 18 },
