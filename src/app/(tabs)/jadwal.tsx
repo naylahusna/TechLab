@@ -1,6 +1,7 @@
 import { Redirect, useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { routeRedirectForRole } from '../../core/navigation';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { AssistantJadwalScreen } from '../../features/assistant';
 import { JadwalScreen } from '../../features/practitioner';
@@ -19,6 +20,8 @@ export default function ScheduleRoute() {
   const router = useRouter();
   const overview = useScheduleOverview();
 
+  const redirect = routeRedirectForRole(auth.profile?.role, 'participant-or-assistant');
+  if (redirect) return <Redirect href={redirect} />;
   if (!auth.profile) return <Redirect href="/" />;
 
   if (overview.status === 'loading') {
@@ -72,6 +75,7 @@ export default function ScheduleRoute() {
           assistantName={auth.profile.name}
           assistantInitials={initialsFor(auth.profile.name)}
           onOpenSession={(sessionId) => router.push(`/sesi/${sessionId}`)}
+          onManageClasses={() => router.push('/kelas')}
         />
       </View>
     );

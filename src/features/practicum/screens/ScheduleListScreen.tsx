@@ -5,6 +5,7 @@ import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { ActionButton } from '../../../components/ActionButton';
 import { ConfirmationModal } from '../../../components/ConfirmationModal';
 import { Text } from '../../../components/Text';
+import { useAuth } from '../../auth/AuthProvider';
 import { Badge } from '../../practitioner/components/Badge';
 import { getPracticumRepository } from '../client';
 import { InlineAction } from '../components/InlineAction';
@@ -29,6 +30,7 @@ const STATUS_META: Record<
 
 export function ScheduleListScreen({ classId }: { classId: string }) {
   const router = useRouter();
+  const isAslab = useAuth().profile?.role === 'admin';
   const classState = usePracticumClass(classId);
   const schedules = useSchedules(classId);
   const sessions = useSessions(classId);
@@ -88,8 +90,8 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
   return (
     <View style={styles.screen}>
       <PracticumHeader
-        eyebrow="Aslab"
-        title="Kelola Jadwal"
+        eyebrow={isAslab ? 'Aslab' : 'Asprak'}
+        title={isAslab ? 'Kelola Jadwal' : 'Jadwal & Sesi'}
         subtitle={classState.item?.className ?? 'Jadwal praktikum kelas.'}
         onBack={goBack}
       />
@@ -129,41 +131,57 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
           renderItem={({ item }) => {
             const session = sessionByScheduleId.get(item.id);
             const meta = STATUS_META[session?.status ?? 'scheduled'];
-            const canEdit = session?.status !== 'closed' && session?.status !== 'cancelled';
+            const canEdit = isAslab && session?.status !== 'closed' && session?.status !== 'cancelled';
+            const cardHeader = (
+              <>
+                <View style={styles.topRow}>
+                  <Text style={styles.cardTitle}>{item.title}</Text>
+                  <Badge label={meta.label} tone={meta.tone} />
+                </View>
+                <Text style={styles.meta}>
+                  {timestampDateLabel(item.startAt)} · {timestampTimeLabel(item.startAt)} -{' '}
+                  {timestampTimeLabel(item.endAt)}
+                </Text>
+                <Text style={styles.meta}>{item.location}</Text>
+              </>
+            );
             return (
               <View style={styles.card}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Buka detail jadwal ${item.title}`}
-                  onPress={() => openDetail(item.id)}
-                  style={({ pressed }) => [styles.cardMain, pressed && styles.pressed]}
-                >
-                  <View style={styles.topRow}>
-                    <Text style={styles.cardTitle}>{item.title}</Text>
-                    <Badge label={meta.label} tone={meta.tone} />
-                  </View>
-                  <Text style={styles.meta}>
-                    {timestampDateLabel(item.startAt)} · {timestampTimeLabel(item.startAt)} -{' '}
-                    {timestampTimeLabel(item.endAt)}
-                  </Text>
-                  <Text style={styles.meta}>{item.location}</Text>
-                </Pressable>
-                <View style={styles.actions}>
-                  <InlineAction
-                    label="Kelola Presensi"
-                    variant="primary"
+                {isAslab ? (
+                  <View style={styles.cardMain}>{cardHeader}</View>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Buka detail sesi ${item.title}`}
                     onPress={() => openDetail(item.id)}
-                  />
-                  <InlineAction label="Rekap" onPress={() => openRecap(item.id)} />
-                  {canEdit ? (
-                    <InlineAction label="Edit" onPress={() => openEdit(item.id)} />
-                  ) : null}
-                  <InlineAction
-                    label="Arsip"
-                    variant="danger"
-                    disabled={busyId === item.id}
-                    onPress={() => setPendingArchive(item)}
-                  />
+                    style={({ pressed }) => [styles.cardMain, pressed && styles.pressed]}
+                  >
+                    {cardHeader}
+                  </Pressable>
+                )}
+                <View style={styles.actions}>
+                  {isAslab ? (
+                    <>
+                      {canEdit ? (
+                        <InlineAction label="Edit" onPress={() => openEdit(item.id)} />
+                      ) : null}
+                      <InlineAction
+                        label="Arsip"
+                        variant="danger"
+                        disabled={busyId === item.id}
+                        onPress={() => setPendingArchive(item)}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <InlineAction
+                        label="Kelola Sesi & Presensi"
+                        variant="primary"
+                        onPress={() => openDetail(item.id)}
+                      />
+                      <InlineAction label="Rekap" onPress={() => openRecap(item.id)} />
+                    </>
+                  )}
                 </View>
               </View>
             );
@@ -171,13 +189,17 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
           ListEmptyComponent={
             <EmptyState
               title="Belum ada jadwal"
-              message="Tambahkan jadwal pertemuan praktikum untuk kelas ini."
-              actionLabel="Tambah Jadwal"
-              onAction={openCreate}
+              message={
+                isAslab
+                  ? 'Tambahkan jadwal pertemuan praktikum untuk kelas ini.'
+                  : 'Belum ada jadwal pertemuan dari Aslab untuk kelas ini.'
+              }
+              actionLabel={isAslab ? 'Tambah Jadwal' : undefined}
+              onAction={isAslab ? openCreate : undefined}
             />
           }
           ListFooterComponent={
-            schedules.items.length > 0 ? (
+            isAslab && schedules.items.length > 0 ? (
               <View style={styles.footer}>
                 <ActionButton title="Tambah Jadwal" onPress={openCreate} />
               </View>

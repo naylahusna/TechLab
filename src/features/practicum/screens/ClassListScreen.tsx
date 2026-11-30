@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 
+import { useAuth } from '../../auth/AuthProvider';
 import { ActionButton } from '../../../components/ActionButton';
 import { ClassCard } from '../components/ClassCard';
 import { PracticumHeader } from '../components/PracticumHeader';
@@ -11,6 +12,7 @@ import { colors, spacing } from '../theme';
 
 export function ClassListScreen() {
   const router = useRouter();
+  const isAslab = useAuth().profile?.role === 'admin';
   const {
     status,
     classes,
@@ -19,6 +21,7 @@ export function ClassListScreen() {
     reload,
     syncError,
     fromCache,
+    aslabScopeEmpty,
     retrySync,
   } = useAssistantClasses();
 
@@ -26,7 +29,7 @@ export function ClassListScreen() {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace('/lokasi');
+      router.replace(isAslab ? '/lokasi' : '/jadwal');
     }
   }
 
@@ -41,9 +44,13 @@ export function ClassListScreen() {
   return (
     <View style={styles.screen}>
       <PracticumHeader
-        eyebrow="Aslab"
-        title="Kelola Kelas"
-        subtitle="Tambah kelas seperti biasa, lalu atur jadwal dari detail kelas."
+        eyebrow={isAslab ? 'Aslab' : 'Asprak'}
+        title={isAslab ? 'Kelola Kelas' : 'Kelas Penugasan'}
+        subtitle={
+          isAslab
+            ? 'Tambah kelas dan atur jadwal, peserta, serta Asprak dari detail kelas.'
+            : 'Lihat kelas, partner Asprak, dan jadwal sesi penugasanmu.'
+        }
         onBack={goBack}
       />
 
@@ -68,14 +75,20 @@ export function ClassListScreen() {
           )}
           ListEmptyComponent={
             <EmptyState
-              title="Belum ada kelas"
-              message="Belum ada kelas dalam cakupan penugasanmu."
-              actionLabel="Tambah Kelas"
-              onAction={openCreate}
+              title={aslabScopeEmpty ? 'Cakupan mata kuliah belum diatur' : 'Belum ada kelas'}
+              message={
+                aslabScopeEmpty
+                  ? 'Akun Aslab ini belum memiliki dokumen aslabScopes di Firestore. Minta pengelola menetapkan courseNames agar kelas dalam cakupan tampil.'
+                  : isAslab
+                    ? 'Belum ada kelas dalam cakupan mata kuliahmu.'
+                    : 'Belum ada kelas yang ditugaskan kepadamu.'
+              }
+              actionLabel={isAslab && !aslabScopeEmpty ? 'Tambah Kelas' : undefined}
+              onAction={isAslab && !aslabScopeEmpty ? openCreate : undefined}
             />
           }
           ListFooterComponent={
-            classes.length > 0 ? (
+            isAslab && classes.length > 0 ? (
               <View style={styles.footer}>
                 <ActionButton title="Tambah Kelas" onPress={openCreate} />
               </View>

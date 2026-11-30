@@ -54,13 +54,8 @@ service cloud.firestore {
     }
 
     function userRole() {
-      return isAuthenticated()
-        ? (exists(/databases/$(database)/documents/users/$(request.auth.uid))
-          ? (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.keys().hasAny(['role'])
-            ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
-            : null)
-          : null)
-        : null;
+      let u = isAuthenticated() ? get(/databases/$(database)/documents/users/$(request.auth.uid)) : null;
+      return u != null ? u.data.get('role', null) : null;
     }
     function isAdmin() { return userRole() == 'admin'; }
     function isAssistant() { return userRole() in ['asisten', 'admin']; }
@@ -75,14 +70,15 @@ service cloud.firestore {
     }
 
     function hasCourseScope(courseName) {
-      return isAdmin() && courseName in get(
-        /databases/$(database)/documents/aslabScopes/$(request.auth.uid)
-      ).data.courseNames;
+      let scope = isAdmin() ? get(/databases/$(database)/documents/aslabScopes/$(request.auth.uid)) : null;
+      return scope != null
+        && scope.data.courseNames is list
+        && courseName in scope.data.courseNames;
     }
 
     function managesClass(classId) {
-      return isAdmin() &&
-        hasCourseScope(get(/databases/$(database)/documents/classes/$(classId)).data.courseName);
+      let cls = isAdmin() ? get(/databases/$(database)/documents/classes/$(classId)) : null;
+      return cls != null && hasCourseScope(cls.data.courseName);
     }
 
     function canOverseeClass(classId) {
@@ -90,22 +86,25 @@ service cloud.firestore {
     }
 
     function isAssignedAssistant(classId) {
-      return userRole() == 'asisten'
-        && exists(/databases/$(database)/documents/classes/$(classId))
-        && request.auth.uid in get(/databases/$(database)/documents/classes/$(classId)).data.assistantIds;
+      let cls = userRole() == 'asisten' ? get(/databases/$(database)/documents/classes/$(classId)) : null;
+      return cls != null && request.auth.uid in cls.data.assistantIds;
     }
 
     function isActiveParticipant(classId) {
-      return isPractitioner()
-        && exists(/databases/$(database)/documents/classes/$(classId))
-        && (request.auth.uid in get(/databases/$(database)/documents/classes/$(classId)).data.studentIds
-          || (exists(/databases/$(database)/documents/participants/$(classId + '_' + request.auth.uid))
-            && get(/databases/$(database)/documents/participants/$(classId + '_' + request.auth.uid)).data.leftAt == null));
+      let cls = isPractitioner() ? get(/databases/$(database)/documents/classes/$(classId)) : null;
+      let part = cls != null && !(request.auth.uid in cls.data.studentIds)
+        ? get(/databases/$(database)/documents/participants/$(classId + '_' + request.auth.uid))
+        : null;
+      return cls != null
+        && (request.auth.uid in cls.data.studentIds
+          || (part != null && part.data.leftAt == null));
     }
 
     function isHistoricalParticipant(classId) {
-      let participantPath = /databases/$(database)/documents/participants/$(classId + '_' + request.auth.uid);
-      return isPractitioner() && exists(participantPath) && get(participantPath).data.leftAt is timestamp;
+      let part = isPractitioner()
+        ? get(/databases/$(database)/documents/participants/$(classId + '_' + request.auth.uid))
+        : null;
+      return part != null && part.data.leftAt is timestamp;
     }
 
     function isValidClass(data) {
@@ -211,18 +210,38 @@ service cloud.firestore {
 
     function validAsprakApprovalProfile(uid) {
       let practitionerUid = request.resource.data.get('practitionerUid', '');
-      return isAdmin() && request.auth.uid != uid
-        && resource.data.role == 'calon_asprak'
+      let assignmentPath = /databases/$(database)/documents/asprakAssignments/$(uid);
+      return resource.data.role == 'calon_asprak'
         && request.resource.data.role == 'asisten'
-        && request.resource.data.updatedAt == request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasAll(['role'])
+        && !('rejectionReason' in request.resource.data)
+        && !('reappliedAt' in request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasAll(['role', 'updatedAt'])
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'practitionerUid', 'updatedAt', 'rejectionReason', 'reappliedAt'])
         && practitionerUid is string && practitionerUid.size() > 0 && practitionerUid.size() <= 128
         && practitionerUid.matches('^[^/]+$') && practitionerUid != uid
         && exists(/databases/$(database)/documents/users/$(practitionerUid))
         && get(/databases/$(database)/documents/users/$(practitionerUid)).data.uid == practitionerUid
         && get(/databases/$(database)/documents/users/$(practitionerUid)).data.role == 'praktikan'
-        && get(/databases/$(database)/documents/users/$(practitionerUid)).data.number == request.resource.data.number;
+        && get(/databases/$(database)/documents/users/$(practitionerUid)).data.number == request.resource.data.number
+        && existsAfter(assignmentPath)
+        && getAfter(assignmentPath).data.uid == uid;
+    }
+
+    function validAsprakRevocationProfile(uid) {
+      let assignmentPath = /databases/$(database)/documents/asprakAssignments/$(uid);
+      return resource.data.role == 'asisten'
+        && request.resource.data.role == 'asprak_dicabut'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updatedAt', 'rejectionReason'])
+        && existsAfter(assignmentPath)
+        && getAfter(assignmentPath).data.uid == uid
+        && getAfter(assignmentPath).data.classIds.size() == 0;
+    }
+
+    function validAsprakDirectoryAdminUpdate(uid) {
+      return validAsprakTransition(uid)
+        || (isAdmin() && request.auth.uid != uid && request.resource.data.updatedAt == request.time
+          && ((resource.data.role == 'calon_asprak' && request.resource.data.role == 'asisten')
+            || (resource.data.role == 'asisten' && request.resource.data.role == 'asprak_dicabut')));
     }
 
     function validAsprakReapplication() {
@@ -244,17 +263,6 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
-    function validAsprakApprovalDirectory(uid) {
-      let profilePath = /databases/$(database)/documents/users/$(uid);
-      let profile = getAfter(profilePath).data;
-      return isAdmin() && request.auth.uid != uid
-        && resource.data.role == 'calon_asprak'
-        && request.resource.data.role == 'asisten'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updatedAt', 'rejectionReason'])
-        && profile.role == 'asisten' && profile.updatedAt == request.time
-        && matchesDirectoryProfile(request.resource.data, uid, profile);
-    }
-
     match /users/{userId} {
       allow get: if isOwner(userId);
       allow list: if false;
@@ -264,42 +272,40 @@ service cloud.firestore {
         && !request.resource.data.keys().hasAny(['practitionerUid', 'reappliedAt'])
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
-      allow update: if isOwner(userId) && uidUnchanged(userId)
-        && isValidUser(request.resource.data) && validAsprakReapplication()
-        && matchesDirectoryProfile(
-          getAfter(/databases/$(database)/documents/userDirectory/$(userId)).data,
-          userId,
-          request.resource.data
-        );
-      allow update: if isOwner(userId) && isActiveAccount() && uidNotModified()
-        && isValidUser(request.resource.data)
+      allow update: if isOwner(userId) && uidNotModified()
+        && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'number', 'updatedAt'])
-        && request.resource.data.updatedAt == request.time;
-      allow update: if uidUnchanged(userId)
+        && isActiveAccount()
+        && isValidUser(request.resource.data);
+      allow update: if request.auth != null && request.auth.uid != userId
+        && request.resource.data.updatedAt == request.time
+        && isAdmin() && uidUnchanged(userId)
+        && (validAsprakProfileUpdate(userId)
+          || validAsprakApprovalProfile(userId)
+          || validAsprakRevocationProfile(userId))
         && isValidUser(request.resource.data)
-        && validAsprakProfileUpdate(userId)
         && get(/databases/$(database)/documents/userDirectory/$(userId)).data.role == resource.data.role
         && matchesDirectoryProfile(
           getAfter(/databases/$(database)/documents/userDirectory/$(userId)).data,
           userId,
           request.resource.data
         );
-      allow update: if uidUnchanged(userId)
+      allow update: if isOwner(userId) && uidUnchanged(userId)
+        && resource.data.role == 'asprak_ditolak'
+        && request.resource.data.role == 'praktikan'
+        && !('reappliedAt' in resource.data)
+        && resource.data.get('rejectionReason', '') == 'no_practitioner_account'
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updatedAt', 'rejectionReason'])
         && isValidUser(request.resource.data)
-        && validAsprakApprovalProfile(userId)
         && matchesDirectoryProfile(
           getAfter(/databases/$(database)/documents/userDirectory/$(userId)).data,
           userId,
           request.resource.data
         );
       allow update: if isOwner(userId) && uidUnchanged(userId)
+        && validAsprakReapplication()
         && isValidUser(request.resource.data)
-        && resource.data.role == 'asprak_ditolak'
-        && !('reappliedAt' in resource.data)
-        && resource.data.get('rejectionReason', '') == 'no_practitioner_account'
-        && request.resource.data.role == 'praktikan'
-        && request.resource.data.updatedAt == request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updatedAt', 'rejectionReason'])
         && matchesDirectoryProfile(
           getAfter(/databases/$(database)/documents/userDirectory/$(userId)).data,
           userId,
@@ -310,33 +316,73 @@ service cloud.firestore {
 
     function rosterLabAllowed(data) {
       let key = courseLabKey(data.courseName);
-      let lab = get(/databases/$(database)/documents/labLocations/$(data.labId)).data;
-      let settings = /databases/$(database)/documents/courseLabSettings/$(key);
-      return lab.get('archivedAt', null) == null
-        && (exists(settings) ? data.labId in get(settings).data.labIds
-          : lab.get('catalogVersion', 1) == 1 && lab.get('courseName', '') in ['', data.courseName]);
+      let lab = get(/databases/$(database)/documents/labLocations/$(data.labId));
+      let settings = get(/databases/$(database)/documents/courseLabSettings/$(key));
+      return lab != null
+        && lab.data.get('archivedAt', null) == null
+        && (settings != null ? data.labId in settings.data.labIds
+          : lab.data.get('catalogVersion', 1) == 1 && lab.data.get('courseName', '') in ['', data.courseName]);
     }
 
-    // Approval, revocation, and assignment audit are written atomically by the Asprak API.
+    function validClassIdList(ids) {
+      return ids is list && ids.size() <= 100 && ids.size() == ids.toSet().size()
+        && (ids.size() == 0 || ids.join(',').matches('([A-Za-z0-9_-]{1,64},)*[A-Za-z0-9_-]{1,64}'));
+    }
+
+    function validAddedAssistant(uid, studentIds) {
+      let addedUser = getAfter(/databases/$(database)/documents/users/$(uid));
+      return addedUser != null
+        && addedUser.data.role == 'asisten'
+        && !(uid in studentIds)
+        && !('practitionerUid' in addedUser.data && addedUser.data.practitionerUid in studentIds);
+    }
+
+    function validAssistantIdsUpdate() {
+      let before = resource.data.assistantIds;
+      let after = request.resource.data.assistantIds;
+      let added = after.toSet().difference(before.toSet());
+      return added.size() == 0
+        || (resource.data.archivedAt == null
+          && added.size() == 1
+          && after.size() == before.size() + 1
+          && (before.size() == 0 || after[0:before.size()] == before)
+          && validAddedAssistant(after[before.size()], request.resource.data.studentIds));
+    }
+
+    // Active class assignment index for Asprak accounts, updated atomically with class/profile writes.
+    match /asprakAssignments/{uid} {
+      allow get: if isAdmin() || isOwner(uid);
+      allow list, delete: if false;
+      allow create, update: if isAdmin() && request.auth.uid != uid
+        && request.resource.data.keys().hasAll(['uid', 'classIds', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'classIds', 'updatedAt'])
+        && request.resource.data.uid == uid
+        && validClassIdList(request.resource.data.classIds)
+        && request.resource.data.updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(uid))
+        && (getAfter(/databases/$(database)/documents/users/$(uid)).data.role == 'asisten'
+          || (getAfter(/databases/$(database)/documents/users/$(uid)).data.role == 'asprak_dicabut'
+            && request.resource.data.classIds.size() == 0));
+    }
+
+    // Append-only audit log for Asprak approval, revocation, assignment, and transfers.
     match /asprakAssignmentHistory/{operationId} {
-      allow read, update, delete: if false;
+      allow get, list: if isAdmin();
       allow create: if isAdmin()
         && request.resource.data.keys().hasAll(['action', 'uid', 'actorUid', 'classId', 'removedClassIds', 'role', 'createdAt'])
         && request.resource.data.keys().hasOnly(['action', 'uid', 'actorUid', 'classId', 'removedClassIds', 'role', 'createdAt'])
-        && request.resource.data.action == 'approve'
+        && request.resource.data.action in ['approve', 'revoke', 'assign', 'move']
         && request.resource.data.uid is string && request.resource.data.uid.size() > 0
         && request.resource.data.uid.size() <= 128 && request.resource.data.uid.matches('^[^/]+$')
         && request.resource.data.uid != '.' && request.resource.data.uid != '..'
         && request.resource.data.uid != request.auth.uid
         && request.resource.data.actorUid == request.auth.uid
-        && request.resource.data.classId == null
-        && request.resource.data.removedClassIds is list && request.resource.data.removedClassIds.size() == 0
-        && request.resource.data.role == 'asisten'
-        && request.resource.data.createdAt == request.time
-        && get(/databases/$(database)/documents/users/$(request.resource.data.uid)).data.role == 'calon_asprak'
-        && get(/databases/$(database)/documents/userDirectory/$(request.resource.data.uid)).data.role == 'calon_asprak'
-        && getAfter(/databases/$(database)/documents/users/$(request.resource.data.uid)).data.role == 'asisten'
-        && getAfter(/databases/$(database)/documents/userDirectory/$(request.resource.data.uid)).data.role == 'asisten';
+        && (request.resource.data.classId == null
+          || (request.resource.data.classId is string && request.resource.data.classId.matches('^[A-Za-z0-9_-]{1,64}$')))
+        && validClassIdList(request.resource.data.removedClassIds)
+        && request.resource.data.role in ['asisten', 'asprak_dicabut']
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
     }
 
     match /classes/{classId} {
@@ -358,7 +404,8 @@ service cloud.firestore {
         && request.resource.data.memberIds.toSet() ==
           request.resource.data.assistantIds.toSet().union(request.resource.data.studentIds.toSet())
         && isValidClass(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['className', 'courseName', 'studentIds', 'memberIds', 'updatedAt', 'archivedAt', 'labId', 'courseId'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['className', 'courseName', 'assistantIds', 'studentIds', 'memberIds', 'updatedAt', 'archivedAt', 'labId', 'courseId'])
+        && validAssistantIdsUpdate()
         && (('labId' in resource.data)
           ? request.resource.data.labId == resource.data.labId && request.resource.data.courseId == resource.data.courseId
           : !('labId' in request.resource.data) || (resource.data.archivedAt == null && rosterLabAllowed(request.resource.data)))
@@ -367,8 +414,21 @@ service cloud.firestore {
     }
 
     function rosterAcceptsParticipants(classId) {
-      let classData = get(/databases/$(database)/documents/classes/$(classId)).data;
-      return classData.archivedAt == null && (!('labId' in classData) || rosterLabAllowed(classData));
+      let cls = get(/databases/$(database)/documents/classes/$(classId));
+      return cls != null && cls.data.archivedAt == null && (!('labId' in cls.data) || rosterLabAllowed(cls.data));
+    }
+
+    function validParticipantCreate(data) {
+      let cls = isAdmin() ? get(/databases/$(database)/documents/classes/$(data.classId)) : null;
+      let student = get(/databases/$(database)/documents/users/$(data.userId));
+      return cls != null
+        && hasCourseScope(cls.data.courseName)
+        && cls.data.archivedAt == null
+        && (!('labId' in cls.data) || rosterLabAllowed(cls.data))
+        && !(data.userId in cls.data.assistantIds)
+        && student != null
+        && student.data.role == 'praktikan'
+        && student.data.number == data.studentNumber;
     }
 
     match /participants/{participantId} {
@@ -376,17 +436,14 @@ service cloud.firestore {
         && ((resource != null && (resource.data.userId == request.auth.uid
               || canOverseeClass(resource.data.classId)))
           || (resource == null && (participantId.matches('.*_' + request.auth.uid)
-              || canOverseeClass(participantId.split('_')[0]))));
+              || canOverseeClass(participantId.split('_')[0])
+              || canOverseeClass(participantId.replace('_[^_]+$', '')))));
       allow list: if canOverseeClass(resource.data.classId);
-      allow create: if managesClass(request.resource.data.classId)
-        && rosterAcceptsParticipants(request.resource.data.classId)
-        && isValidParticipant(request.resource.data)
+      allow create: if isValidParticipant(request.resource.data)
         && participantId == request.resource.data.classId + '_' + request.resource.data.userId
         && request.resource.data.joinedAt == request.time
         && request.resource.data.leftAt == null
-        && exists(/databases/$(database)/documents/users/$(request.resource.data.userId))
-        && get(/databases/$(database)/documents/users/$(request.resource.data.userId)).data.role == 'praktikan'
-        && get(/databases/$(database)/documents/users/$(request.resource.data.userId)).data.number == request.resource.data.studentNumber;
+        && validParticipantCreate(request.resource.data);
       allow update: if managesClass(resource.data.classId)
         && isValidParticipant(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leftAt', 'studentName', 'studentNumber'])
@@ -449,11 +506,30 @@ service cloud.firestore {
     }
 
     function isSessionMetadataSync() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let cls = get(/databases/$(database)/documents/classes/$(resource.data.classId));
+      let sched = changed.hasAny(['startAt', 'endAt'])
+        ? get(/databases/$(database)/documents/schedules/$(resource.data.scheduleId))
+        : null;
       return resource.data.status in ['scheduled', 'open']
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentIds', 'startAt', 'endAt', 'updatedAt'])
-        && request.resource.data.studentIds == getAfter(/databases/$(database)/documents/classes/$(resource.data.classId)).data.studentIds
-        && request.resource.data.startAt == getAfter(/databases/$(database)/documents/schedules/$(resource.data.scheduleId)).data.startAt
-        && request.resource.data.endAt == getAfter(/databases/$(database)/documents/schedules/$(resource.data.scheduleId)).data.endAt;
+        && changed.hasOnly(['studentIds', 'startAt', 'endAt', 'updatedAt'])
+        && cls != null
+        && request.resource.data.studentIds == cls.data.studentIds
+        && (!changed.hasAny(['startAt', 'endAt'])
+          || (sched != null
+            && request.resource.data.startAt == sched.data.startAt
+            && request.resource.data.endAt == sched.data.endAt));
+    }
+
+    function isSessionRosterSync() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let cls = get(/databases/$(database)/documents/classes/$(resource.data.classId));
+      return resource.data.status in ['scheduled', 'open']
+        && changed.hasOnly(['studentIds', 'updatedAt'])
+        && cls != null
+        && request.resource.data.studentIds is list
+        && request.resource.data.studentIds.size() <= 200
+        && request.resource.data.studentIds == cls.data.studentIds;
     }
 
     match /sessions/{sessionId} {
@@ -463,9 +539,9 @@ service cloud.firestore {
               || (isPractitioner() && request.auth.uid in resource.data.studentIds)))
           || (resource == null && exists(/databases/$(database)/documents/schedules/$(sessionId))
             && canOverseeClass(get(/databases/$(database)/documents/schedules/$(sessionId)).data.classId)));
-      allow list: if isActiveAccount()
-        && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId)
-          || (isPractitioner() && request.auth.uid in resource.data.studentIds));
+      allow list: if canOverseeClass(resource.data.classId)
+        || isActiveParticipant(resource.data.classId)
+        || (isPractitioner() && request.auth.uid in resource.data.studentIds);
       allow create: if managesClass(request.resource.data.classId)
         && isValidSession(request.resource.data)
         && sessionId == request.resource.data.scheduleId
@@ -482,11 +558,14 @@ service cloud.firestore {
         && request.resource.data.openedBy == null
         && request.resource.data.closedBy == null
         && request.resource.data.cancelledBy == null;
-      allow update: if isValidSession(request.resource.data)
-        && request.resource.data.updatedAt == request.time
-        && ((isAssignedAssistant(resource.data.classId) && isSessionStatusTransition())
-          || (managesClass(resource.data.classId)
-            && (isSessionStatusTransition() || isSessionMetadataSync())));
+      allow update: if request.resource.data.updatedAt == request.time
+        && isValidSession(request.resource.data)
+        && (isAssignedAssistant(resource.data.classId) || managesClass(resource.data.classId))
+        && isSessionStatusTransition();
+      allow update: if request.resource.data.updatedAt == request.time
+        && managesClass(resource.data.classId)
+        && ((isValidSession(request.resource.data) && isSessionMetadataSync())
+          || isSessionRosterSync());
       allow delete: if false;
     }
 
@@ -621,20 +700,20 @@ service cloud.firestore {
     }
 
     match /userDirectory/{uid} {
-      allow get: if isOwner(uid) || isAdmin();
+      allow get: if isOwner(uid) || isAdmin()
+        || (userRole() == 'asisten' && resource != null && resource.data.role == 'asisten');
       allow list: if isAdmin();
       allow create, update: if isOwner(uid)
         && matchesDirectoryProfile(
           request.resource.data, uid, getAfter(/databases/$(database)/documents/users/$(uid)).data
         );
-      allow update: if validAsprakTransition(uid)
+      allow update: if validAsprakDirectoryAdminUpdate(uid)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updatedAt', 'rejectionReason'])
         && get(/databases/$(database)/documents/users/$(uid)).data.role == resource.data.role
         && getAfter(/databases/$(database)/documents/users/$(uid)).data.updatedAt == request.time
         && matchesDirectoryProfile(
           request.resource.data, uid, getAfter(/databases/$(database)/documents/users/$(uid)).data
         );
-      allow update: if validAsprakApprovalDirectory(uid);
       allow delete: if false;
     }
 

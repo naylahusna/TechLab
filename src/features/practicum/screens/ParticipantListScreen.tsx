@@ -8,6 +8,7 @@ import { resolveCourseLabs } from '../../assistant/lab-location-policy';
 import { practitionerCsvHeaders, parsePractitionerRow } from '../practitioner-csv';
 import { ActionButton } from '../../../components/ActionButton';
 import { ConfirmationModal } from '../../../components/ConfirmationModal';
+import { NoticeModal } from '../../../components/NoticeModal';
 import { Text } from '../../../components/Text';
 import { getPracticumRepository } from '../client';
 import { InlineAction } from '../components/InlineAction';
@@ -32,11 +33,21 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState('');
+  const [notice, setNotice] = useState<{ title: string; message: string; eyebrow?: string } | null>(null);
   const [pendingRemove, setPendingRemove] = useState<PracticumParticipant | null>(null);
   const [moveDraft, setMoveDraft] = useState<{ participant: PracticumParticipant; classes: PracticumClass[] } | null>(null);
   const [pendingMove, setPendingMove] = useState<{ participant: PracticumParticipant; target: PracticumClass } | null>(null);
   const searchSequence = useRef(0);
+
+  function showErrorNotice(cause: unknown, fallbackTitle = 'Tindakan Gagal') {
+    const message = practicumErrorMessage(cause);
+    const isRoleConflict = message.toLowerCase().includes('asprak');
+    setNotice({
+      eyebrow: isRoleConflict ? 'KONFLIK PERAN' : 'PERHATIAN',
+      title: isRoleConflict ? 'Tidak Dapat Ditambahkan' : fallbackTitle,
+      message,
+    });
+  }
 
   const courseName = classState.item?.courseName;
   const labId = classState.item?.labId;
@@ -44,19 +55,18 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
     ? resolveCourseLabs(labs, courseName, settings?.courseName === courseName ? settings.labIds : undefined)
     : [];
   const rosterLab = courseLabs.find((lab) => lab.id === labId);
-  useEffect(() => watchLabLocations(setLabs, (cause) => setActionError(practicumErrorMessage(cause))), []);
+  useEffect(() => watchLabLocations(setLabs, (cause) => showErrorNotice(cause, 'Gagal Memuat Lab')), []);
   useEffect(() => {
-    if (courseName) return watchCourseLabSettings(courseName, setSettings, (cause) => setActionError(practicumErrorMessage(cause)));
+    if (courseName) return watchCourseLabSettings(courseName, setSettings, (cause) => showErrorNotice(cause, 'Gagal Memuat Pengaturan'));
   }, [courseName]);
 
   async function chooseRosterLab(id: string) {
     if (busyId || importBusy) return;
     setBusyId(id);
-    setActionError('');
     try {
       await getPracticumRepository().setRosterLab(classId, id);
       await classState.reload();
-    } catch (cause) { setActionError(practicumErrorMessage(cause)); }
+    } catch (cause) { showErrorNotice(cause, 'Gagal Menetapkan Lab'); }
     finally { setBusyId(null); }
   }
 
@@ -101,7 +111,6 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
   async function add(user: PracticumDirectoryUser) {
     if (busyId || importBusy || !rosterLab) return;
     setBusyId(user.uid);
-    setActionError('');
     try {
       await getPracticumRepository().addParticipant({
         classId,
@@ -112,7 +121,7 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
       setResults((previous) => previous.filter((item) => item.uid !== user.uid));
       await participants.reload();
     } catch (cause) {
-      setActionError(practicumErrorMessage(cause));
+      showErrorNotice(cause, 'Gagal Menambahkan Peserta');
     } finally {
       setBusyId(null);
     }
@@ -121,40 +130,37 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
   async function prepareMove(participant: PracticumParticipant) {
     if (busyId || importBusy || !courseName || !rosterLab) return;
     setBusyId(participant.userId);
-    setActionError('');
     try {
       const available = await getPracticumRepository().listClassesForAslab([courseName]);
       const targets = available.filter((item) => item.id !== classId && item.labId && item.labId !== labId
         && courseLabs.some((lab) => lab.id === item.labId));
       if (!targets.length) throw new Error('Belum ada kelas tujuan dengan lab aktif yang berbeda.');
       setMoveDraft({ participant, classes: targets });
-    } catch (cause) { setActionError(practicumErrorMessage(cause)); }
+    } catch (cause) { showErrorNotice(cause, 'Belum Bisa Dipindahkan'); }
     finally { setBusyId(null); }
   }
 
   async function move() {
     if (!pendingMove || busyId || importBusy) return;
     setBusyId(pendingMove.participant.userId);
-    setActionError('');
     try {
       await getPracticumRepository().moveParticipant(classId, pendingMove.target.id, pendingMove.participant.userId);
       setPendingMove(null);
       await participants.reload();
-    } catch (cause) { setActionError(practicumErrorMessage(cause)); setPendingMove(null); }
+    } catch (cause) { setPendingMove(null); showErrorNotice(cause, 'Gagal Memindahkan Peserta'); }
     finally { setBusyId(null); }
   }
 
   async function remove() {
     if (!pendingRemove || busyId || importBusy) return;
     setBusyId(pendingRemove.userId);
-    setActionError('');
     try {
       await getPracticumRepository().removeParticipant(classId, pendingRemove.userId);
       setPendingRemove(null);
       await participants.reload();
     } catch (cause) {
-      setActionError(practicumErrorMessage(cause));
       setPendingRemove(null);
+      showErrorNotice(cause, 'Gagal Menghapus Peserta');
     } finally {
       setBusyId(null);
     }
@@ -320,13 +326,17 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
               secondary onPress={() => { setPendingMove({ participant: moveDraft.participant, target: item }); setMoveDraft(null); }} />)}
             <ActionButton title="Batalkan pemilihan" secondary onPress={() => setMoveDraft(null)} />
           </View>}
-          {actionError ? (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {actionError}
-            </Text>
-          ) : null}
         </ScrollView>
       ) : null}
+
+      <NoticeModal
+        visible={notice !== null}
+        eyebrow={notice?.eyebrow ?? 'PERHATIAN'}
+        title={notice?.title ?? 'Tindakan Gagal'}
+        message={notice?.message ?? ''}
+        tone="danger"
+        onClose={() => setNotice(null)}
+      />
 
       <ConfirmationModal visible={!!pendingMove} title="Pindahkan Praktikan?"
         description={pendingMove ? `${pendingMove.participant.studentName} akan pindah ke ${pendingMove.target.className}. Jadwal dan catatan lama tetap tersimpan.` : ''}
@@ -349,6 +359,9 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
     padding: spacing.lg,
     paddingBottom: spacing.xxxl,
     gap: spacing.lg,

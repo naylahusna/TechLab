@@ -24,7 +24,7 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, public
       const match = req.get('authorization')?.match(/^Bearer\s+(.+)$/i);
       if (!match) throw new HttpError(401, 'unauthenticated', 'Silakan login terlebih dahulu.');
       let decoded;
-      try { decoded = await auth.verifyIdToken(match[1]); }
+      try { decoded = await auth.verifyIdToken(match[1], true); }
       catch { throw new HttpError(401, 'unauthenticated', 'Token login tidak valid atau sudah kedaluwarsa. Silakan login kembali.'); }
       let userSnap;
       try { userSnap = await db.doc(`users/${decoded.uid}`).get(); }

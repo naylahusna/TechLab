@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SelectionLayout } from '../../components/SelectionLayout';
 import { Text } from '../../components/Text';
 import { ActionButton } from '../../components/ActionButton';
@@ -164,6 +164,17 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' | 'register-aspr
                 editable={!busy}
                 maxLength={4096}
               />
+              {mode === 'login' && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Lupa kata sandi"
+                  disabled={busy}
+                  onPress={() => void resetPassword()}
+                  style={({ pressed }) => [styles.forgotLink, pressed && !busy && styles.pressed]}
+                >
+                  <Text style={styles.linkText}>Lupa kata sandi?</Text>
+                </Pressable>
+              )}
               {register && (
                 <FormField
                   label="Konfirmasi password"
@@ -189,23 +200,48 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' | 'register-aspr
               void submit();
             }}
           />
-          {!complete && (
+          {mode === 'login' && (
+            <>
+              <ActionButton
+                secondary
+                disabled={busy}
+                title="Belum punya akun? Daftar"
+                onPress={() => router.replace('/register')}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Daftar sebagai Asprak"
+                disabled={busy}
+                onPress={() => router.replace('/register-asprak')}
+                style={({ pressed }) => [styles.outlineButton, pressed && !busy && styles.pressed]}
+              >
+                <Text style={styles.outlineButtonText}>Daftar sebagai Asprak</Text>
+              </Pressable>
+            </>
+          )}
+          {mode === 'register' && (
             <ActionButton
               secondary
               disabled={busy}
-              title={register ? 'Sudah punya akun TechLab? Masuk' : 'Belum punya akun? Daftar'}
-              onPress={() => router.replace(register ? '/' : '/register')}
+              title="Sudah punya akun TechLab? Masuk"
+              onPress={() => router.replace('/')}
             />
           )}
           {mode === 'register-asprak' && (
-            <Text style={styles.copy}>Pernah jadi Asprak? Masuk dengan akun lama untuk mengajukan kembali.</Text>
-          )}
-          {mode === 'login' && (
-            <>
-              <ActionButton title="Lupa kata sandi" secondary disabled={busy} onPress={() => void resetPassword()} />
-              <ActionButton title="Daftar sebagai Asprak" secondary disabled={busy}
-                onPress={() => router.replace('/register-asprak')} />
-            </>
+            <View style={styles.asprakFooter}>
+              <Text style={styles.copy}>
+                Pernah jadi Asprak? Masuk dengan akun lama di halaman Login untuk mengajukan kembali.
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Kembali ke halaman Masuk"
+                disabled={busy}
+                onPress={() => router.replace('/')}
+                style={({ pressed }) => [styles.backLoginLink, pressed && !busy && styles.pressed]}
+              >
+                <Text style={styles.linkText}>← Kembali ke Masuk</Text>
+              </Pressable>
+            </View>
           )}
           {complete && (
             <ActionButton secondary disabled={busy}
@@ -255,4 +291,33 @@ const styles = StyleSheet.create({
     fontFamily: 'Nunito',
   },
   error: { color: colors.danger, lineHeight: 21 },
+  forgotLink: {
+    alignSelf: 'flex-end',
+    marginTop: -10,
+    paddingVertical: 4,
+    paddingHorizontal: 2,
+  },
+  linkText: {
+    color: colors.blue,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  outlineButton: {
+    borderWidth: 1,
+    borderColor: '#D5DCE6',
+    borderRadius: 24,
+    minHeight: controls.actionHeight,
+    padding: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#EFF2F6',
+  },
+  outlineButtonText: {
+    color: colors.navy,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  asprakFooter: { gap: 8 },
+  backLoginLink: { alignSelf: 'flex-start', paddingVertical: 4 },
+  pressed: { opacity: 0.7 },
 });

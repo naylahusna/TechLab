@@ -1,7 +1,9 @@
+import { Redirect, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from '../../components/Text';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
+import { routeRedirectForRole } from '../../core/navigation';
 import { useAuth } from '../../features/auth/AuthProvider';
 import {
   type CourseLabSettings, type LabLocation, archiveLabLocation, listLabCourses, saveCourseLabSettings,
@@ -17,15 +19,17 @@ import { colors } from '../../theme/tokens';
 
 export default function LabLocationsRoute() {
   const { profile } = useAuth();
-  if (profile?.role !== 'admin') {
-    return <View style={styles.page}><Text>Halaman ini hanya untuk Aslab.</Text></View>;
-  }
+  const redirect = routeRedirectForRole(profile?.role, 'aslab');
+  if (redirect) return <Redirect href={redirect} />;
+  if (!profile) return <Redirect href="/" />;
   return <LabLocations key={profile.uid} uid={profile.uid} name={profile.name} />;
 }
 
 function LabLocations({ uid, name: profileName }: { uid: string; name: string }) {
+  const router = useRouter();
   const [locations, setLocations] = useState<LabLocation[]>([]);
   const [courses, setCourses] = useState<string[]>([]);
+  const [courseName, setCourseName] = useState('');
   const [settings, setSettings] = useState<CourseLabSettings | null>(null);
   const [settingsCourseLoaded, setSettingsCourseLoaded] = useState('');
   const [managers, setManagers] = useState<Record<string, string>>({});
@@ -36,6 +40,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
   const [radius, setRadius] = useState('100');
+  const [graceMinutes, setGraceMinutes] = useState('');
   const [building, setBuilding] = useState('');
   const [floor, setFloor] = useState('');
   const [busy, setBusy] = useState(false);
@@ -43,7 +48,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
   const [error, setError] = useState('');
   const autoLinking = useRef(new Set<string>());
 
-  const selectedCourse = courses[0] ?? '';
+  const selectedCourse = courses.includes(courseName) ? courseName : courses[0] ?? '';
   const activeSettings = settings?.courseName === selectedCourse ? settings : null;
   const visibleLocations = locations.filter((item) => activeSettings?.labIds.includes(item.id)
     || (managers[item.id] || item.legacyCourseName) === selectedCourse);
@@ -55,8 +60,35 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
     return watchCourseLabSettings(selectedCourse, (value) => {
       setSettings(value);
       setSettingsCourseLoaded(selectedCourse);
+      setGraceMinutes(value?.graceMinutes == null ? '' : String(value.graceMinutes));
     }, (e) => setError(e.message));
   }, [selectedCourse]);
+
+  function changeCourse(course: string) {
+    setCourseName(course);
+    setGraceMinutes('');
+  }
+
+  async function updateSettings(change: { graceMinutes: number } | { labId: string; linked: boolean }) {
+    if (busy || !selectedCourse) return;
+    setBusy(true);
+    setError('');
+    try {
+      await saveCourseLabSettings(selectedCourse, change);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Pengaturan mata kuliah gagal disimpan.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function saveGrace() {
+    if (!graceMinutes.trim()) {
+      setError('Isi toleransi dalam menit. Gunakan 0 jika tidak ada toleransi.');
+      return;
+    }
+    void updateSettings({ graceMinutes: Number(graceMinutes) });
+  }
 
   useEffect(() => {
     if (!selectedCourse || settingsCourseLoaded !== selectedCourse) return;
@@ -148,9 +180,47 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
         initials={initialsFor(profileName)}
       />
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {courses.length === 0 && <View style={styles.card}>
-          <Text style={styles.muted}>Cakupan Aslab belum tersedia. Hubungi pengelola agar lab dapat ditambahkan.</Text>
-        </View>}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Kelola kelas, jadwal, peserta, dan Asprak"
+          style={({ pressed }) => [styles.classNavCard, pressed && styles.pressed]}
+          onPress={() => router.push('/kelola-kelas')}
+        >
+          <View style={styles.classNavCopy}>
+            <Text style={styles.sectionEyebrow}>KELAS, JADWAL & ROSTER</Text>
+            <Text style={styles.classNavTitle}>Kelola Kelas & Peserta</Text>
+            <Text style={styles.classNavDesc}>
+              Buat kelas praktikum, atur jadwal, masukkan praktikan, dan tugaskan Asprak.
+            </Text>
+          </View>
+          <View style={styles.classNavPill}>
+            <Text style={styles.classNavPillText}>Buka ›</Text>
+          </View>
+        </Pressable>
+
+        <Text style={styles.sectionLabel}>PENGATURAN MATA KULIAH & TOLERANSI</Text>
+        <View style={styles.card}>
+          <Text style={styles.heading}>Mata kuliah</Text>
+          <View style={styles.courseRow}>
+            {courses.length === 0 && (
+              <Text style={styles.muted}>Cakupan Aslab belum tersedia. Hubungi pengelola agar lab dapat ditambahkan.</Text>
+            )}
+            {courses.map((course) => (
+              <Pressable key={course} disabled={busy || importBusy} onPress={() => changeCourse(course)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: course === selectedCourse }}
+                style={course === selectedCourse ? styles.button : styles.secondary}>
+                <Text style={course === selectedCourse ? styles.buttonText : styles.secondaryText}>{course}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Field label="Toleransi mata kuliah (menit)" value={graceMinutes} onChangeText={setGraceMinutes} keyboardType="number-pad" placeholder="Isi toleransi" />
+          <Pressable disabled={busy || !selectedCourse} onPress={saveGrace} style={styles.secondary}>
+            <Text style={styles.secondaryText}>Simpan toleransi</Text>
+          </Pressable>
+        </View>
+
+        <Text style={styles.sectionLabel}>KELOLA LOKASI LAB FISIK</Text>
         <View style={styles.card}>
           <Text style={styles.heading}>{editing ? 'Ubah lokasi fisik' : 'Tambah lokasi fisik'}</Text>
           <Field label="Nama lab" value={name} onChangeText={setName} placeholder="Lab Informatika B" />
@@ -159,7 +229,10 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
             <Field label="Latitude" value={latitude} onChangeText={setLatitude} keyboardType="decimal-pad" placeholder="-7.0482375" />
             <Field label="Longitude" value={longitude} onChangeText={setLongitude} keyboardType="decimal-pad" placeholder="110.440765625" />
           </View>
-          <Field label="Lantai (opsional)" value={floor} onChangeText={setFloor} keyboardType="number-pad" placeholder="2" />
+          <View style={styles.row}>
+            <Field label="Radius presensi (m)" value={radius} onChangeText={setRadius} keyboardType="decimal-pad" placeholder="100" />
+            <Field label="Lantai (opsional)" value={floor} onChangeText={setFloor} keyboardType="number-pad" placeholder="2" />
+          </View>
           {!!error && <Text style={styles.error}>{error}</Text>}
           <View style={styles.row}>
             <Pressable disabled={busy || !selectedCourse} onPress={submit} style={styles.button}>
@@ -183,6 +256,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
               return 'Lab tersimpan atau sudah tertaut ke mata kuliah ini.';
             }} />
         </View>}
+        <Text style={styles.sectionLabel}>DAFTAR LOKASI LAB TERSIMPAN</Text>
         {visibleLocations.map((item) => {
           const linked = activeSettings?.labIds.includes(item.id)
             || (managers[item.id] || item.legacyCourseName) === selectedCourse;
@@ -264,7 +338,59 @@ function Field(props: { label: string; value: string; onChangeText: (value: stri
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   scroll: { flex: 1 },
-  content: { padding: 20, paddingBottom: 40, gap: 12 },
+  content: { width: '100%', maxWidth: 760, alignSelf: 'center', padding: 20, paddingBottom: 40, gap: 12 },
+  classNavCard: {
+    backgroundColor: colors.navy,
+    borderRadius: 20,
+    padding: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 14,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  classNavCopy: { flex: 1, gap: 4 },
+  sectionEyebrow: {
+    color: colors.lime,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  classNavTitle: {
+    color: colors.white,
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  classNavDesc: {
+    color: '#D5E1FF',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  classNavPill: {
+    backgroundColor: colors.lime,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  classNavPillText: {
+    color: colors.navy,
+    fontWeight: '800',
+    fontSize: 13,
+  },
+  pressed: { opacity: 0.85 },
+  sectionLabel: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginTop: 6,
+    marginLeft: 2,
+  },
+  courseRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   muted: { color: colors.muted, lineHeight: 20 },
   card: { backgroundColor: colors.white, padding: 16, borderRadius: 16, gap: 10 },
   heading: { color: colors.navy, fontWeight: '800', fontSize: 17 },

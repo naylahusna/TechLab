@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ActionButton } from '../../../components/ActionButton';
 import { ConfirmationModal } from '../../../components/ConfirmationModal';
 import { Text } from '../../../components/Text';
+import { getDirectoryProfiles } from '../../admin/users';
+import { useAuth } from '../../auth/AuthProvider';
+import type { UserProfile } from '../../auth/model';
 import { Badge } from '../../practitioner/components/Badge';
 import { getPracticumRepository } from '../client';
 import { InlineAction } from '../components/InlineAction';
@@ -13,15 +16,39 @@ import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import { SyncStatusBanner } from '../components/SyncStatusBanner';
 import { practicumErrorMessage } from '../errors';
 import { usePracticumClass } from '../hooks';
+import { initialsFor } from '../profile-view';
 import { colors, fontWeights, lineHeights, radius, spacing, typography } from '../theme';
 
 export function ClassDetailScreen({ classId }: { classId: string }) {
   const router = useRouter();
+  const profile = useAuth().profile;
+  const isAslab = profile?.role === 'admin';
+  const currentUid = profile?.uid;
   const { status, item, error, reload, syncError, fromCache, retrySync } =
     usePracticumClass(classId);
+  const [assistantState, setAssistantState] = useState<{ key: string; items: UserProfile[] }>({
+    key: '',
+    items: [],
+  });
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [archiveError, setArchiveError] = useState('');
+
+  const assistantKey = item?.assistantIds.join('|') ?? '';
+  const assistants = assistantKey && assistantState.key === assistantKey ? assistantState.items : [];
+
+  useEffect(() => {
+    const ids = item?.assistantIds ?? [];
+    if (ids.length === 0) return;
+    let active = true;
+    const key = ids.join('|');
+    void getDirectoryProfiles(ids).then((list) => {
+      if (active) setAssistantState({ key, items: list });
+    });
+    return () => {
+      active = false;
+    };
+  }, [assistantKey, item?.assistantIds]);
 
   function goBack() {
     if (router.canGoBack()) {
@@ -66,7 +93,7 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
   return (
     <View style={styles.screen}>
       <PracticumHeader
-        eyebrow="Aslab"
+        eyebrow={isAslab ? 'Aslab' : 'Asprak'}
         title="Detail Kelas"
         subtitle="Informasi kelas praktikum dan tindakan pengelolaan."
         onBack={goBack}
@@ -126,35 +153,78 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
             </View>
           </View>
 
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>
+              {isAslab ? 'Daftar Asprak' : item.assistantIds.length > 1 ? 'Tim & Partner Asprak' : 'Asprak Kelas'}
+            </Text>
+            {item.assistantIds.length === 0 ? (
+              <Text style={styles.note}>Belum ada Asprak yang ditugaskan di kelas ini.</Text>
+            ) : (
+              <View style={styles.assistantList}>
+                {item.assistantIds.map((uid) => {
+                  const person = assistants.find((entry) => entry.uid === uid);
+                  const displayName = person?.name ?? (uid === currentUid ? profile?.name ?? 'Kamu' : 'Asprak');
+                  const displayNumber = person?.number ?? (uid === currentUid ? profile?.number ?? '' : '');
+                  const isSelf = uid === currentUid;
+                  return (
+                    <View key={uid} style={styles.assistantRow}>
+                      <View style={styles.assistantAvatar}>
+                        <Text style={styles.assistantInitials}>{initialsFor(displayName)}</Text>
+                      </View>
+                      <View style={styles.assistantMeta}>
+                        <Text style={styles.assistantName}>{displayName}</Text>
+                        {displayNumber ? <Text style={styles.assistantNumber}>{displayNumber}</Text> : null}
+                      </View>
+                      {!isAslab && (
+                        <Badge
+                          label={isSelf ? 'Kamu' : 'Partner'}
+                          tone={isSelf ? 'success' : 'info'}
+                        />
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+            {!isAslab && item.assistantIds.length === 1 ? (
+              <Text style={styles.note}>Saat ini kamu satu-satunya Asprak yang ditugaskan di kelas ini.</Text>
+            ) : null}
+          </View>
+
           {!item.archivedAt ? (
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Kelola kelas</Text>
+              <Text style={styles.cardTitle}>{isAslab ? 'Kelola kelas' : 'Jadwal & sesi'}</Text>
               <Text style={styles.cardDescription}>
-                Atur jadwal, peserta, dan asprak pada kelas praktikum ini.
+                {isAslab
+                  ? 'Atur jadwal pertemuan, Asprak, dan peserta kelas praktikum ini.'
+                  : 'Lihat daftar jadwal untuk membuka/menutup sesi dan memantau presensi.'}
               </Text>
               <View style={styles.linkRow}>
-                <InlineAction
-                  label="Kelola jadwal"
-                  variant="primary"
-                  large
-                  onPress={goSchedules}
-                />
-                <InlineAction
-                  label="Kelola Asprak"
-                  large
-                  onPress={() => router.push(`/kelas/${classId}/asprak`)}
-                />
-                <InlineAction
-                  label="Kelola peserta"
-                  variant="lime"
-                  large
-                  onPress={goParticipants}
-                />
+                {isAslab ? (
+                  <>
+                    <InlineAction label="Kelola jadwal" variant="primary" large onPress={goSchedules} />
+                    <InlineAction label="Kelola Asprak" variant="primary" large
+                      onPress={() => router.push(`/kelas/${classId}/asprak`)} />
+                    <InlineAction
+                      label="Kelola peserta"
+                      variant="lime"
+                      large
+                      onPress={goParticipants}
+                    />
+                  </>
+                ) : (
+                  <InlineAction
+                    label="Lihat jadwal & sesi"
+                    variant="primary"
+                    large
+                    onPress={goSchedules}
+                  />
+                )}
               </View>
             </View>
           ) : null}
 
-          <View style={styles.card}>
+          {isAslab ? <View style={styles.card}>
             <Text style={styles.cardTitle}>Tindakan</Text>
             <ActionButton title="Edit Kelas" secondary onPress={goEdit} />
             {item.archivedAt ? (
@@ -187,7 +257,7 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
                 {archiveError}
               </Text>
             ) : null}
-          </View>
+          </View> : null}
         </ScrollView>
       ) : null}
 
@@ -209,6 +279,9 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
     padding: spacing.lg,
     paddingBottom: spacing.xxxl,
     gap: spacing.lg,
@@ -259,6 +332,7 @@ const styles = StyleSheet.create({
   },
   linkRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
   },
   row: {
@@ -280,6 +354,38 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: typography.secondary,
     lineHeight: lineHeights.body,
+  },
+  assistantList: { gap: spacing.sm },
+  assistantRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  assistantAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  assistantInitials: {
+    color: colors.primary,
+    fontSize: typography.secondary,
+    fontWeight: fontWeights.bold,
+  },
+  assistantMeta: { flex: 1, gap: 2 },
+  assistantName: {
+    color: colors.text,
+    fontSize: typography.body,
+    fontWeight: fontWeights.semibold,
+  },
+  assistantNumber: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
   },
   dangerButton: {
     minHeight: 48,

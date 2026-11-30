@@ -506,28 +506,34 @@ export function createPracticumRepository(db: Firestore) {
   }
 
   async function syncActiveSessionStudents(classId: string): Promise<void> {
-    const [classSnapshot, sessionSnapshots] = await Promise.all([
-      getDoc(doc(classes, classId)),
-      getDocs(query(sessions, where('classId', '==', classId))),
-    ]);
-    if (!classSnapshot.exists()) return;
-    const classItem = toClass(classSnapshot);
-    await Promise.all(
-      sessionSnapshots.docs.map(async (snapshot) => {
-        const session = toSession(snapshot);
-        if (
-          (session.status === 'scheduled' || session.status === 'open') &&
-          !sameStringList(session.studentIds, classItem.studentIds)
-        ) {
-          await updateDoc(doc(sessions, session.id), {
-            studentIds: classItem.studentIds,
-            startAt: session.startAt,
-            endAt: session.endAt,
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }),
-    );
+    try {
+      const [classSnapshot, sessionSnapshots] = await Promise.all([
+        getDoc(doc(classes, classId)),
+        getDocs(query(sessions, where('classId', '==', classId))),
+      ]);
+      if (!classSnapshot.exists()) return;
+      const classItem = toClass(classSnapshot);
+      await Promise.all(
+        sessionSnapshots.docs.map(async (snapshot) => {
+          const session = toSession(snapshot);
+          if (
+            (session.status === 'scheduled' || session.status === 'open') &&
+            !sameStringList(session.studentIds, classItem.studentIds)
+          ) {
+            try {
+              await updateDoc(doc(sessions, session.id), {
+                studentIds: classItem.studentIds,
+                updatedAt: serverTimestamp(),
+              });
+            } catch (cause) {
+              console.warn(`syncActiveSessionStudents(${session.id}) dilewati:`, cause);
+            }
+          }
+        }),
+      );
+    } catch (cause) {
+      console.warn(`syncActiveSessionStudents(${classId}) dilewati:`, cause);
+    }
   }
 
   async function transitionSession(
@@ -776,7 +782,23 @@ export function createPracticumRepository(db: Firestore) {
           throw new PracticumError('INVALID_INPUT', 'Kelas sudah diarsipkan.');
 
         const ref = doc(participants, participantId(clean.classId, clean.userId));
-        const existing = await transaction.get(ref);
+        const [existing, ...assistantDirSnaps] = await Promise.all([
+          transaction.get(ref),
+          ...classItem.assistantIds.map((id) => transaction.get(doc(userDirectory, id))),
+        ]);
+        const normalizedStudentNumber = clean.studentNumber.trim().toLowerCase();
+        const isAssistantInClass =
+          classItem.assistantIds.includes(clean.userId) ||
+          assistantDirSnaps.some((snap) => {
+            const number = snap.data()?.number;
+            return typeof number === 'string' && number.trim().toLowerCase() === normalizedStudentNumber;
+          });
+        if (isAssistantInClass) {
+          throw new PracticumError(
+            'INVALID_INPUT',
+            'Pengguna ini sudah menjadi Asprak di kelas ini dan tidak dapat ditambahkan sebagai Praktikan.',
+          );
+        }
         if (existing.exists()) {
           const participant = toParticipant(existing);
           if (!participant.leftAt) {
@@ -829,6 +851,9 @@ export function createPracticumRepository(db: Firestore) {
         const old = oldMembership.data();
         const existing = newMembership.data();
         const person = directoryUser.data();
+        const targetAssistantDirSnaps = await Promise.all(
+          to.assistantIds.map((id) => transaction.get(doc(userDirectory, id))),
+        );
         if (!from.labId || !to.labId || from.labId === to.labId || from.courseId !== to.courseId
           || from.archivedAt || to.archivedAt) {
           throw new PracticumError('INVALID_INPUT', 'Pilih dua lab aktif dalam mata kuliah yang sama.');
@@ -836,6 +861,20 @@ export function createPracticumRepository(db: Firestore) {
         if (old?.leftAt != null && !from.studentIds.includes(uid) && existing?.leftAt === null && to.studentIds.includes(uid)) return;
         if (!old || old.leftAt != null || !from.studentIds.includes(uid) || person?.role !== 'praktikan') {
           throw new PracticumError('NOT_FOUND', 'Keanggotaan Praktikan di lab asal sudah berubah.');
+        }
+        const normalizedMoveNumber = typeof person.number === 'string' ? person.number.trim().toLowerCase() : '';
+        const isTargetAssistant =
+          to.assistantIds.includes(uid) ||
+          (normalizedMoveNumber !== '' &&
+            targetAssistantDirSnaps.some((snap) => {
+              const number = snap.data()?.number;
+              return typeof number === 'string' && number.trim().toLowerCase() === normalizedMoveNumber;
+            }));
+        if (isTargetAssistant) {
+          throw new PracticumError(
+            'INVALID_INPUT',
+            'Pengguna ini sudah menjadi Asprak di kelas tujuan dan tidak dapat dipindahkan sebagai Praktikan.',
+          );
         }
         if (existing?.leftAt === null || to.studentIds.includes(uid)) {
           throw new PracticumError('DUPLICATE', 'Praktikan sudah aktif di lab tujuan.');

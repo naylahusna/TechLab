@@ -63,7 +63,6 @@ function createAuthSession() {
 function useAuthSession() {
   const [store] = useState(createAuthSession);
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-  const [assistantModeUid, setAssistantModeUid] = useState<string | null>(null);
   const [provisioning, setProvisioning] = useState(false);
   useEffect(() => store.start(), [store]);
   const actions = useMemo(
@@ -122,7 +121,6 @@ function useAuthSession() {
       async logout() {
         const current = getFirebaseAuth().currentUser;
         if (current) await clearDevicePush(current.uid);
-        setAssistantModeUid(null);
         store.suspend();
         try {
           await signOut(getFirebaseAuth());
@@ -136,15 +134,10 @@ function useAuthSession() {
     [store],
   );
   const isLabAdmin = state.profile?.role === 'admin';
-  const assistantMode = state.profile?.role === 'admin' && state.profile.uid === assistantModeUid;
-  const profile = assistantMode && state.profile ? { ...state.profile, role: 'asisten' as const } : state.profile;
+  const profile = state.profile;
 
   return {
-    ...state, profile, provisioning, ...actions, isLabAdmin, assistantMode,
-    toggleAdminMode() {
-      if (state.profile?.role !== 'admin' || state.fromCache) return;
-      setAssistantModeUid(assistantMode ? null : state.profile.uid);
-    },
+    ...state, profile, provisioning, ...actions, isLabAdmin,
   };
 }
 

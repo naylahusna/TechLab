@@ -1,17 +1,14 @@
 import { Redirect } from 'expo-router';
 import type { ReactNode } from 'react';
 
+import { routeRedirectForRole } from '../../../core/navigation';
 import { useAuth } from '../../auth/AuthProvider';
 
 export function AssistantRoute({
   children, access = 'assistant',
 }: { children: ReactNode; access?: 'assistant' | 'aslab' | 'staff' }) {
   const auth = useAuth();
-  if (!auth.profile) return <Redirect href="/" />;
-  const isAssistant = auth.profile.role === 'asisten';
-  const isAslab = auth.profile.role === 'admin';
-  if (!(isAssistant && access !== 'aslab') && !(isAslab && access !== 'assistant')) {
-    return <Redirect href={isAslab ? '/lokasi' : '/jadwal'} />;
-  }
+  const redirect = routeRedirectForRole(auth.profile?.role, access);
+  if (redirect) return <Redirect href={redirect} />;
   return <>{children}</>;
 }

@@ -25,7 +25,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   const router = useRouter();
   const [className, setClassName] = useState('');
   const [courseName, setCourseName] = useState('');
-  const [courseOptions, setCourseOptions] = useState<string[]>([]);
+  const [scopedCourses, setScopedCourses] = useState<string[] | null>(null);
   const [rosterLabId, setRosterLabId] = useState<string>();
   const [loading, setLoading] = useState(mode === 'edit');
   const [loadFailed, setLoadFailed] = useState(false);
@@ -33,12 +33,23 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  const actorUid = auth.profile?.uid;
   useEffect(() => {
-    const uid = auth.profile?.uid;
-    if (!uid) return;
-    return watchAslabCourses(uid, setCourseOptions,
-      () => setError('Cakupan mata kuliah gagal dimuat. Periksa koneksi lalu coba lagi.'));
-  }, [auth.profile?.uid]);
+    if (!actorUid) return;
+    return watchAslabCourses(
+      actorUid,
+      (courses) => {
+        setScopedCourses(courses);
+        if (mode === 'create' && courses.length === 1) {
+          setCourseName((current) => current || courses[0]);
+        }
+      },
+      (cause) => {
+        setScopedCourses([]);
+        setError((prev) => prev || practicumErrorMessage(cause));
+      },
+    );
+  }, [actorUid, mode]);
 
   useEffect(() => {
     if (mode !== 'edit' || !classId) return;
@@ -156,14 +167,24 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
             <OptionPickerField
               label="Mata Kuliah"
               value={courseName}
-              options={courseOptions}
-              onChange={(value) => { setCourseName(value); setError(''); }}
-              placeholder="Pilih mata kuliah"
-              disabled={submitting || !!rosterLabId}
-              emptyMessage="Belum ada mata kuliah dalam cakupan Aslab."
+              options={scopedCourses ?? []}
+              placeholder={
+                scopedCourses === null
+                  ? 'Memuat daftar mata kuliah…'
+                  : 'Pilih mata kuliah praktikum'
+              }
+              onChange={(value) => {
+                setCourseName(value);
+                setError('');
+              }}
+              disabled={submitting || scopedCourses === null || !!rosterLabId}
+              emptyMessage="Belum ada mata kuliah dalam cakupan akun Aslab ini."
+              includeCurrentValue={mode === 'edit'}
             />
             <Text style={styles.note}>
-              Pilih mata kuliah dari cakupan resmi Aslab agar relasi kelas dan lab tetap sesuai.
+              {rosterLabId
+                ? 'Mata kuliah terkunci karena kelas sudah terhubung ke lab roster.'
+                : 'Pilihan mata kuliah otomatis mengikuti cakupan penugasan akun Aslabmu.'}
             </Text>
             {error ? (
               <Text accessibilityRole="alert" style={styles.error}>

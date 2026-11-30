@@ -11,6 +11,7 @@ type AssistantJadwalScreenProps = {
   assistantName?: string;
   assistantInitials?: string;
   onOpenSession: (sessionId: string) => void;
+  onManageClasses?: () => void;
 };
 
 export function AssistantJadwalScreen({
@@ -18,6 +19,7 @@ export function AssistantJadwalScreen({
   assistantName,
   assistantInitials,
   onOpenSession,
+  onManageClasses,
 }: AssistantJadwalScreenProps) {
   const isEmpty = sessions.length === 0;
   const openCount = sessions.filter((session) => session.status === 'open').length;
@@ -41,6 +43,8 @@ export function AssistantJadwalScreen({
         greeting={assistantName}
         initials={assistantInitials}
         summary={summary}
+        actionLabel={onManageClasses ? 'Kelas & jadwal saya' : undefined}
+        onAction={onManageClasses}
       />
 
       <FlatList
