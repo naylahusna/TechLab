@@ -61,12 +61,11 @@ export function ScheduleFormScreen({
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
   const [location, setLocation] = useState('');
-  const [radiusMeters, setRadiusMeters] = useState('');
-  const [graceMinutes, setGraceMinutes] = useState('');
+  const [radiusDraft, setRadiusDraft] = useState<{ labId: string; value: string } | null>(null);
+  const [graceDraft, setGraceDraft] = useState<{ labId: string; value: string } | null>(null);
   const [courseName, setCourseName] = useState('');
   const [courseSettings, setCourseSettings] = useState<CourseLabSettings | null>(null);
   const [courseSettingsLoaded, setCourseSettingsLoaded] = useState(false);
-  const [configuredLabId, setConfiguredLabId] = useState<string | null>(null);
   const [originalLocation, setOriginalLocation] = useState('');
   const [originalLabId, setOriginalLabId] = useState<string>();
   const [labOptions, setLabOptions] = useState<LabLocation[]>([]);
@@ -124,13 +123,14 @@ export function ScheduleFormScreen({
       ? true
       : lab.name === location,
   );
-
-  useEffect(() => {
-    if (!selectedLab || !courseSettingsLoaded || configuredLabId === selectedLab.id) return;
-    setConfiguredLabId(selectedLab.id);
-    setRadiusMeters(String(selectedLab.radiusMeters));
-    setGraceMinutes(String(courseSettings?.graceMinutes ?? selectedLab.legacyGraceMinutes ?? 0));
-  }, [selectedLab, courseSettingsLoaded, courseSettings, configuredLabId]);
+  const radiusMeters = selectedLab
+    ? (radiusDraft?.labId === selectedLab.id ? radiusDraft.value : String(selectedLab.radiusMeters))
+    : '';
+  const graceMinutes = selectedLab && courseSettingsLoaded
+    ? (graceDraft?.labId === selectedLab.id
+      ? graceDraft.value
+      : String(courseSettings?.graceMinutes ?? selectedLab.legacyGraceMinutes ?? 0))
+    : '';
 
   const minSelectableDate = getMinScheduleDate(now);
   const selectedWeekday = weekdayForDate(date);
@@ -388,12 +388,8 @@ export function ScheduleFormScreen({
               placeholder="Pilih lab"
               onChange={(value) => {
                 setLocation(value);
-                const lab = labOptions.find((option) => option.name === value);
-                if (lab) {
-                  setConfiguredLabId(lab.id);
-                  setRadiusMeters(String(lab.radiusMeters));
-                  setGraceMinutes(String(courseSettings?.graceMinutes ?? lab.legacyGraceMinutes ?? 0));
-                }
+                setRadiusDraft(null);
+                setGraceDraft(null);
               }}
               disabled={submitting}
               emptyMessage={labLoadError || 'Belum ada lokasi di koleksi labLocations. Tambahkan lokasi terlebih dahulu.'}
@@ -405,7 +401,7 @@ export function ScheduleFormScreen({
               <PracticumField
                 label="Cakupan lokasi presensi (meter)"
                 value={radiusMeters}
-                onChangeText={setRadiusMeters}
+                onChangeText={(value) => setRadiusDraft({ labId: selectedLab.id, value })}
                 keyboardType="decimal-pad"
                 placeholder="100"
                 editable={!submitting}
@@ -413,7 +409,7 @@ export function ScheduleFormScreen({
               <PracticumField
                 label="Batas keterlambatan (menit)"
                 value={graceMinutes}
-                onChangeText={setGraceMinutes}
+                onChangeText={(value) => setGraceDraft({ labId: selectedLab.id, value })}
                 keyboardType="number-pad"
                 placeholder="0"
                 editable={!submitting}

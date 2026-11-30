@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import { Redirect } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/Text';
 import { ActionButton } from '../../components/ActionButton';
-import { AppPage } from '../../components/AppPage';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
 import { useAuth } from '../auth/AuthProvider';
 import { FormField } from '../auth/AuthForm';
 import { authErrorMessage } from '../auth/model';
 import { roleLabels } from '../../core/roles';
-import { colors } from '../../theme/tokens';
+import { colors, spacing } from '../../theme/tokens';
 import { NotificationSettings } from '../notifications/NotificationSettings';
+import { initialsFor } from '../practicum/profile-view';
+import { ScreenHeader } from '../practitioner/components/ScreenHeader';
 
 export function ProfileScreen() {
   const auth = useAuth();
@@ -56,8 +57,21 @@ export function ProfileScreen() {
     }
   }
   return (
-    <AppPage title="Profil pengguna" subtitle="Kelola identitas akun TechLab kamu.">
-      <View style={styles.card}>
+    <View style={styles.page}>
+      <ScreenHeader
+        title="Profil Pengguna"
+        subtitle="Kelola identitas dan pengaturan notifikasi akun TechLab."
+        roleLabel={roleLabels[auth.profile.role]}
+        greeting={auth.profile.name}
+        initials={initialsFor(auth.profile.name)}
+      />
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.card}>
         <Text style={styles.role}>{roleLabels[auth.profile.role]}</Text>
         <FormField
           label="Nama lengkap"
@@ -133,10 +147,21 @@ export function ProfileScreen() {
         }}
         onCancel={() => setConfirmLogout(false)}
       />
-    </AppPage>
+      </ScrollView>
+    </View>
   );
 }
 const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.background },
+  scroll: { flex: 1 },
+  content: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+    padding: spacing.lg,
+    paddingBottom: 40,
+    gap: 16,
+  },
   card: {
     padding: 24,
     borderRadius: 28,

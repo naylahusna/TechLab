@@ -5,6 +5,7 @@ import { Text } from '../../components/Text';
 import { roleLabels } from '../../core/roles';
 import { useRole } from '../../core/role-context';
 import { watchLabLocations, type LabLocation } from '../assistant/lab-locations';
+import { initialsFor } from '../practicum/profile-view';
 import { ScreenHeader } from '../practitioner/components/ScreenHeader';
 import { colors } from '../../theme/tokens';
 import { MapViewport } from './MapViewport';
@@ -26,15 +27,16 @@ export function LabMapScreen() {
   const [focus, setFocus] = useState<MapState['focus']>(null);
 
   const selected = labs?.find(({ id }) => id === selectedId);
+  const selectedLabId = selected?.id ?? null;
   const markers = useMemo(() => labs?.map(({ id, name, latitude, longitude }) => ({
     id, name, latitude, longitude,
   })) ?? [], [labs]);
   const mapState = useMemo(() => ({
-    labs: markers, userLocation: location.position, selectedId: selected?.id ?? null, focus, zoomSteps,
-  }), [markers, location.position, selected?.id, focus, zoomSteps]);
-  const selectMarker = useCallback((id: string) => {
+    labs: markers, userLocation: location.position, selectedId: selectedLabId, focus, zoomSteps,
+  }), [markers, location.position, selectedLabId, focus, zoomSteps]);
+  function selectMarker(id: string) {
     if (labs?.some((lab) => lab.id === id)) setSelectedId(id);
-  }, [labs]);
+  }
 
   function recenter({ latitude, longitude }: MapCenter, target: 'user' | 'lab') {
     setFocus((previous) => ({ latitude, longitude, target, revision: (previous?.revision ?? 0) + 1 }));
@@ -48,8 +50,11 @@ export function LabMapScreen() {
   return (
     <View style={styles.page}>
       <ScreenHeader
-        title="Peta laboratorium"
+        title="Peta Laboratorium"
+        subtitle="Pantau lokasi laboratorium aktif dan posisi perangkatmu."
         roleLabel={currentUser ? roleLabels[currentUser.role] : undefined}
+        greeting={currentUser?.name}
+        initials={currentUser ? initialsFor(currentUser.name) : undefined}
       />
       <View style={styles.content}>
         <View style={styles.map} testID="lab-map">
