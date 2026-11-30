@@ -1,4 +1,4 @@
-import { courseLabKey, resolveCourseLabs } from '../assistant/lab-location-policy';
+import { courseLabKey, labHasName, resolveCourseLabs } from '../assistant/lab-location-policy';
 import { toLabLocation, toSettings } from '../assistant/lab-locations';
 import { getAuth } from 'firebase/auth';
 import {
@@ -1235,6 +1235,7 @@ export function createPracticumRepository(db: Firestore) {
       asAssistant: boolean,
       onChange: (data: { classes: PracticumClass[]; schedules: PracticumSchedule[]; sessions: PracticumSession[] }, fromCache: boolean) => void,
       onError: SubscriptionErrorHandler,
+      aslabCourses?: readonly string[],
     ) {
       type ClassActivity = {
         schedules?: PracticumSchedule[];
@@ -1267,14 +1268,25 @@ export function createPracticumRepository(db: Firestore) {
         }
       }
 
+      if (aslabCourses !== undefined && aslabCourses.length === 0) {
+        onChange({ classes: [], schedules: [], sessions: [] }, false);
+        return () => {};
+      }
+
+      const classQuery = aslabCourses !== undefined
+        ? query(classes, where('courseName', 'in', aslabCourses.slice(0, 30)))
+        : query(classes, where(asAssistant ? 'assistantIds' : 'studentIds', 'array-contains', uid));
+
       const stopClasses = onSnapshot(
-        query(classes, where(asAssistant ? 'assistantIds' : 'studentIds', 'array-contains', uid)),
+        classQuery,
         { includeMetadataChanges: true },
         (snapshot) => {
           if (!active || failed) return;
           classCache = snapshot.metadata.fromCache;
           visibleClasses = snapshot.docs.map(toClass).filter((course) => !course.archivedAt
-            && (asAssistant ? course.assistantIds : course.studentIds).includes(uid));
+            && (aslabCourses !== undefined
+              ? aslabCourses.includes(course.courseName)
+              : (asAssistant ? course.assistantIds : course.studentIds).includes(uid)));
           const visibleIds = new Set(visibleClasses.map((course) => course.id));
           for (const [id, feed] of feeds) {
             if (visibleIds.has(id)) continue;
@@ -1621,9 +1633,11 @@ export function createPracticumRepository(db: Firestore) {
       if (!cleanLabLocationId)
         throw new PracticumError('INVALID_INPUT', 'Lokasi laboratorium sesi belum tersedia. Presensi tidak dapat dicatat.');
       let scheduleLocation = '';
+      let scheduleLabId: string | undefined;
       let labData: DocumentData;
       if (locationSnapshot) {
         scheduleLocation = locationSnapshot.name;
+        scheduleLabId = locationSnapshot.labId;
         labData = locationSnapshot;
       } else {
         // Compatibility for sessions opened before location snapshots were introduced.
@@ -1632,6 +1646,7 @@ export function createPracticumRepository(db: Firestore) {
           throw new PracticumError('NOT_FOUND', 'Lokasi laboratorium sesi tidak ditemukan.');
         const schedule = toSchedule(scheduleSnapshot);
         scheduleLocation = schedule.location;
+        scheduleLabId = schedule.labId;
         const labSnapshot = await getDoc(doc(db, 'labLocations', cleanLabLocationId));
         if (!labSnapshot.exists())
           throw new PracticumError('INVALID_INPUT', 'Lokasi laboratorium sesi belum tersedia. Presensi tidak dapat dicatat.');
@@ -1639,10 +1654,12 @@ export function createPracticumRepository(db: Firestore) {
       }
       if (locationSnapshot && cleanLabLocationId !== locationSnapshot.labId)
         throw new PracticumError('INVALID_INPUT', 'QR lokasi tidak sesuai dengan snapshot lab sesi ini.');
-      if (
-        typeof labData.name !== 'string'
-        || labData.name.trim().toLowerCase() !== scheduleLocation.trim().toLowerCase()
-      ) {
+      const matchesLabId = Boolean(scheduleLabId) && scheduleLabId === cleanLabLocationId;
+      const matchesLabName =
+        typeof labData.name === 'string' &&
+        (labData.name.trim().toLowerCase() === scheduleLocation.trim().toLowerCase() ||
+          labHasName(toLabLocation(cleanLabLocationId, labData), scheduleLocation));
+      if (!matchesLabId && !matchesLabName) {
         throw new PracticumError(
           'INVALID_INPUT',
           `Lokasi lab "${labData.name}" tidak cocok dengan lokasi sesi "${scheduleLocation}".`,

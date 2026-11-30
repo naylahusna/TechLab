@@ -76,6 +76,14 @@ service cloud.firestore {
         && courseName in scope.data.courseNames;
     }
 
+    function hasAnyCourseScope() {
+      let scopePath = /databases/$(database)/documents/aslabScopes/$(request.auth.uid);
+      return isAdmin()
+        && exists(scopePath)
+        && get(scopePath).data.courseNames is list
+        && get(scopePath).data.courseNames.size() > 0;
+    }
+
     function managesClass(classId) {
       let cls = isAdmin() ? get(/databases/$(database)/documents/classes/$(classId)) : null;
       return cls != null && hasCourseScope(cls.data.courseName);
@@ -892,7 +900,9 @@ service cloud.firestore {
       allow update: if isAdmin()
         && (exists(labManagerPath(locationId))
           ? hasCourseScope(get(labManagerPath(locationId)).data.courseName)
-          : hasCourseScope(resource.data.get('courseName', '')))
+          : (resource.data.get('courseName', '') == ''
+            ? hasAnyCourseScope()
+            : hasCourseScope(resource.data.get('courseName', ''))))
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['courseName', 'graceMinutes', 'catalogVersion'])
         && validLabLocation(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt

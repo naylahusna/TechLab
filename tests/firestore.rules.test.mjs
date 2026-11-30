@@ -257,6 +257,15 @@ test('legacy lab stays readable and an in-scope Aslab can edit it using its exis
   const existing = (await getDoc(doc(db, 'labLocations', 'legacy'))).data();
   assert.equal(existing.graceMinutes, 15);
   assert.equal(existing.radiusMeters, 130);
+
+  // Legacy shared lab (no labManagers doc and empty/missing courseName) can be updated by any scoped Aslab.
+  await env.withSecurityRulesDisabled((context) =>
+    setDoc(doc(context.firestore(), 'labLocations', 'legacy-shared'), {
+      ...locationFields('admin'), name: 'Lab Bersama Lama',
+    }),
+  );
+  await assertSucceeds(updateLab(db, 'legacy-shared', { radiusMeters: 160 }));
+  assert.equal((await getDoc(doc(db, 'labLocations', 'legacy-shared'))).data().radiusMeters, 160);
 });
 
 test('practitioners cannot write the catalog or course settings', async () => {
