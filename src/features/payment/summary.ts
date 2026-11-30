@@ -1,4 +1,45 @@
-import { isPayableBill, type PaymentAttempt, type PaymentBill } from './types';
+import {
+  isPayableBill,
+  type AttemptStatus,
+  type BillStatus,
+  type PaymentAttempt,
+  type PaymentBill,
+} from './types';
+
+/** Tone keys accepted by the shared `StatusChip` component (SRS-08 / C07). */
+export type PaymentStatusTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+
+export function billStatusTone(status: BillStatus): PaymentStatusTone {
+  switch (status) {
+    case 'paid':
+      return 'success';
+    case 'pending':
+      return 'info';
+    case 'unpaid':
+      return 'warning';
+    case 'failed':
+    case 'expired':
+      return 'danger';
+    case 'void':
+    case 'cancelled':
+      return 'neutral';
+  }
+}
+
+export function attemptStatusTone(status: AttemptStatus): PaymentStatusTone {
+  switch (status) {
+    case 'paid':
+      return 'success';
+    case 'created':
+    case 'pending':
+      return 'info';
+    case 'failed':
+    case 'expired':
+      return 'danger';
+    case 'cancelled':
+      return 'neutral';
+  }
+}
 
 export type BillFilter = 'all' | 'unpaid' | 'pending' | 'paid' | 'void';
 

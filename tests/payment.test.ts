@@ -7,7 +7,9 @@ import {
   validatePaymentApiBaseUrl,
 } from '../src/features/payment/api';
 import {
+  attemptStatusTone,
   billArchiveNotice,
+  billStatusTone,
   filterBills,
   resolveBillCheckoutAction,
   summarizeBills,
@@ -268,4 +270,21 @@ test('SRS-19: summarizes only verified paid bills, filters immutably, and resolv
 
   assert.match(billArchiveNotice(bills[4]) ?? '', /D05/);
   assert.equal(billArchiveNotice(bills[3]), null);
+});
+
+test('SRS-19 / SRS-08: bill and attempt statuses map to shared StatusChip tones', () => {
+  assert.equal(billStatusTone('paid'), 'success');
+  assert.equal(billStatusTone('pending'), 'info');
+  assert.equal(billStatusTone('unpaid'), 'warning');
+  assert.equal(billStatusTone('failed'), 'danger');
+  assert.equal(billStatusTone('expired'), 'danger');
+  assert.equal(billStatusTone('void'), 'neutral');
+  assert.equal(billStatusTone('cancelled'), 'neutral');
+
+  assert.equal(attemptStatusTone('paid'), 'success');
+  assert.equal(attemptStatusTone('created'), 'info');
+  assert.equal(attemptStatusTone('pending'), 'info');
+  assert.equal(attemptStatusTone('failed'), 'danger');
+  assert.equal(attemptStatusTone('expired'), 'danger');
+  assert.equal(attemptStatusTone('cancelled'), 'neutral');
 });
