@@ -244,19 +244,28 @@ export function ScheduleFormScreen({
       } else {
         throw new Error('Jadwal tidak ditemukan.');
       }
-      try {
-        await saveLabLocation({
-          name: activeLab.name,
-          latitude: activeLab.latitude,
-          longitude: activeLab.longitude,
-          radiusMeters: radiusValue,
-          building: activeLab.building,
-          floor: activeLab.floor,
-          plusCode: activeLab.plusCode,
-        }, courseName, activeLab.id);
-        await saveCourseLabSettings(courseName, { graceMinutes: graceValue });
-      } catch (cause) {
-        throw new Error(`Jadwal tersimpan, tetapi pengaturan presensi gagal disimpan: ${practicumErrorMessage(cause)}`);
+      const currentGrace = courseSettings?.graceMinutes ?? activeLab.legacyGraceMinutes ?? 0;
+      const radiusChanged = radiusValue !== activeLab.radiusMeters;
+      const graceChanged = graceValue !== currentGrace;
+      if (radiusChanged || graceChanged) {
+        try {
+          if (radiusChanged) {
+            await saveLabLocation({
+              name: activeLab.name,
+              latitude: activeLab.latitude,
+              longitude: activeLab.longitude,
+              radiusMeters: radiusValue,
+              building: activeLab.building,
+              floor: activeLab.floor,
+              plusCode: activeLab.plusCode,
+            }, courseName, activeLab.id);
+          }
+          if (graceChanged) {
+            await saveCourseLabSettings(courseName, { graceMinutes: graceValue });
+          }
+        } catch (cause) {
+          throw new Error(`Jadwal tersimpan, tetapi pengaturan presensi gagal disimpan: ${practicumErrorMessage(cause)}`);
+        }
       }
       saved = true;
     } catch (cause) {

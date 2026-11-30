@@ -464,17 +464,17 @@ service cloud.firestore {
       let lab = get(/databases/$(database)/documents/labLocations/$(data.labId)).data;
       // Lab harus aktif (tidak diarsipkan) dan nama lokasi di jadwal harus cocok dengan nama lab.
       // Aslab dapat memilih lab aktif manapun yang sesuai.
-      return lab.get('archivedAt', null) == null && data.location == lab.name;
+      return !(lab.get('archivedAt', null) is timestamp) && data.location == lab.name;
     }
 
     match /schedules/{scheduleId} {
       allow get: if isActiveAccount() && resource != null
-        && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId)
+        && (isAdmin() || canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId)
           || (isPractitioner() && exists(/databases/$(database)/documents/sessions/$(scheduleId))
             && get(/databases/$(database)/documents/sessions/$(scheduleId)).data.classId == resource.data.classId
             && request.auth.uid in get(/databases/$(database)/documents/sessions/$(scheduleId)).data.studentIds));
       allow list: if isActiveAccount()
-        && (canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId));
+        && (isAdmin() || canOverseeClass(resource.data.classId) || isActiveParticipant(resource.data.classId));
       allow create: if managesClass(request.resource.data.classId)
         && isValidSchedule(request.resource.data)
         && (!('labId' in request.resource.data) || scheduleLabAllowed(request.resource.data))

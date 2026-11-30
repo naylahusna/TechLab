@@ -1,5 +1,6 @@
 import { courseLabKey, labHasName, resolveCourseLabs } from '../assistant/lab-location-policy';
 import { toLabLocation, toSettings } from '../assistant/lab-locations';
+import { FirebaseError } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import {
   collection,
@@ -408,18 +409,22 @@ export function createPracticumRepository(db: Firestore) {
     );
   }
 
-  async function schedulesForClass(classId: string): Promise<PracticumSchedule[]> {
-    const snapshot = await getDocs(query(schedules, where('classId', '==', classId)));
-    return snapshot.docs.map(toSchedule);
-  }
-
   async function schedulesForConflictCheck(classId: string, labId?: string): Promise<PracticumSchedule[]> {
-    const [classSnapshot, labSnapshot] = await Promise.all([
-      getDocs(query(schedules, where('classId', '==', classId))),
-      labId ? getDocs(query(schedules, where('labId', '==', labId))) : Promise.resolve(null),
-    ]);
+    const classSnapshot = await getDocs(query(schedules, where('classId', '==', classId)));
+    let labDocs: typeof classSnapshot.docs = [];
+    if (labId) {
+      try {
+        labDocs = (await getDocs(query(schedules, where('labId', '==', labId)))).docs;
+      } catch (cause) {
+        if (cause instanceof FirebaseError && cause.code === 'permission-denied') {
+          labDocs = [];
+        } else {
+          throw cause;
+        }
+      }
+    }
     return Array.from(new Map(
-      [...classSnapshot.docs, ...(labSnapshot?.docs ?? [])].map((item) => [item.id, toSchedule(item)]),
+      [...classSnapshot.docs, ...labDocs].map((item) => [item.id, toSchedule(item)]),
     ).values());
   }
 
