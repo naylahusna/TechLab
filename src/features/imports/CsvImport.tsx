@@ -56,12 +56,13 @@ export function CsvImport<T>({
         accepted += 1;
       }
       const hasError = Boolean(item.error) || item.row.checked?.ok === false;
+      const needsCheck = Boolean(check) && !hasError && item.row.checked?.ok !== true;
       if (hasError) invalid += 1;
-      else valid += 1;
-      if (item.row.selected && !hasError) savable += 1;
+      else if (!needsCheck) valid += 1;
+      if (item.row.selected && !hasError && !needsCheck) savable += 1;
     }
     return { total: preview.length, valid, invalid, accepted, skipped, saved, savable };
-  }, [preview]);
+  }, [preview, check]);
 
   async function run(operation: () => Promise<void>) {
     if (busy) return;
@@ -78,9 +79,12 @@ export function CsvImport<T>({
     }
   }
 
-  async function checkAccounts() {
+  async function verifyRows(targetRows: readonly CsvRow[], onlyLine?: number) {
     if (!check) return;
-    for (const item of preview) {
+    const computed = previewCsvRows(targetRows, validate, identity);
+    const updates = new Map<number, NonNullable<CsvRow['checked']>>();
+    for (const item of computed) {
+      if (onlyLine !== undefined && item.row.line !== onlyLine) continue;
       if (!item.row.selected || item.row.result?.ok || !('value' in item) || item.value === undefined) continue;
       let checked: NonNullable<CsvRow['checked']>;
       try {
@@ -91,10 +95,16 @@ export function CsvImport<T>({
           message: cause instanceof Error ? cause.message : 'Akun gagal diperiksa.',
         };
       }
+      updates.set(item.row.line, checked);
       setRows((current) =>
         current.map((row) => (row.line === item.row.line ? { ...row, checked } : row)),
       );
     }
+    return updates;
+  }
+
+  async function checkAccounts() {
+    await verifyRows(rows);
   }
 
   async function saveSelected() {
@@ -103,7 +113,7 @@ export function CsvImport<T>({
     let failed = 0;
     for (const item of preview) {
       if (!item.row.selected || item.row.result?.ok || !('value' in item) || item.value === undefined) continue;
-      if (item.row.checked?.ok === false) continue;
+      if (check && item.row.checked?.ok !== true) continue;
       let result: NonNullable<CsvRow['result']>;
       try {
         result = { ok: true, message: await save(item.value) };
@@ -169,7 +179,11 @@ export function CsvImport<T>({
                 setRows([]);
                 setEditingLine(null);
                 setSummary(null);
-                setRows(parseImportCsv(text, headers));
+                const parsed = parseImportCsv(text, headers);
+                setRows(parsed);
+                if (check) {
+                  await verifyRows(parsed);
+                }
               })
             }
           />
@@ -225,6 +239,7 @@ export function CsvImport<T>({
             {preview.map(({ row, error: rowError }) => {
               const isSaved = Boolean(row.result?.ok);
               const isFailed = row.result?.ok === false || row.checked?.ok === false || Boolean(rowError);
+              const needsCheck = Boolean(check) && !isFailed && row.checked?.ok !== true;
               const emptyKeys = headers.filter((key) => !(row.values[key] ?? '').trim());
               const statusBadge = isSaved
                 ? { label: 'Tersimpan', bg: '#EAF7DE', text: colors.success }
@@ -232,7 +247,9 @@ export function CsvImport<T>({
                   ? { label: 'Dilewati', bg: colors.background, text: colors.muted }
                   : isFailed
                     ? { label: 'Perlu Diperbaiki', bg: '#FCE8E8', text: colors.danger }
-                    : { label: 'Diterima', bg: colors.paleBlue, text: colors.blue };
+                    : needsCheck
+                      ? { label: 'Belum Diperiksa', bg: colors.peach, text: '#8C4310' }
+                      : { label: 'Diterima', bg: colors.paleBlue, text: colors.blue };
 
               return (
                 <View
@@ -311,7 +328,14 @@ export function CsvImport<T>({
                       <Pressable
                         accessibilityRole="button"
                         disabled={busy}
-                        onPress={() => setEditingLine(editingLine === row.line ? null : row.line)}
+                        onPress={() => {
+                          if (editingLine === row.line) {
+                            setEditingLine(null);
+                            if (check) void run(() => verifyRows(rows, row.line).then(() => undefined));
+                          } else {
+                            setEditingLine(row.line);
+                          }
+                        }}
                         style={({ pressed }) => [
                           styles.smallBtn,
                           styles.editBtn,
@@ -326,13 +350,17 @@ export function CsvImport<T>({
                       <Pressable
                         accessibilityRole="button"
                         disabled={busy}
-                        onPress={() =>
-                          setRows((current) =>
-                            current.map((item) =>
-                              item.line === row.line ? { ...item, selected: !item.selected } : item,
-                            ),
-                          )
-                        }
+                        onPress={() => {
+                          const nextRows = rows.map((item) =>
+                            item.line === row.line
+                              ? { ...item, selected: !item.selected, checked: undefined }
+                              : item,
+                          );
+                          setRows(nextRows);
+                          if (check && !row.selected) {
+                            void run(() => verifyRows(nextRows, row.line).then(() => undefined));
+                          }
+                        }}
                         style={({ pressed }) => [
                           styles.smallBtn,
                           row.selected ? styles.denyBtn : styles.acceptBtn,
