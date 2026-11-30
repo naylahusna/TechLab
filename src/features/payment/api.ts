@@ -75,7 +75,7 @@ export function createPaymentApiClient({
   baseUrl,
   getIdToken,
   fetcher = fetch,
-  timeoutMs = 20_000,
+  timeoutMs = 45_000,
 }: PaymentApiOptions) {
   async function request<T>(path: string, init: { method: 'GET' | 'POST'; body?: unknown }): Promise<T> {
     if (!baseUrl?.trim()) {

@@ -71,15 +71,31 @@ export function createPaymentApp({
   return app;
 }
 
+function resolveFirebaseCredential(env) {
+  const inlineJson = env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (inlineJson) {
+    const raw = inlineJson.startsWith('{')
+      ? inlineJson
+      : Buffer.from(inlineJson, 'base64').toString('utf8');
+    const parsed = JSON.parse(raw);
+    if (typeof parsed.private_key === 'string') {
+      parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
+    }
+    return cert(parsed);
+  }
+  const serviceAccountPath = findServiceAccountPath(env);
+  if (serviceAccountPath) {
+    return cert(JSON.parse(readFileSync(serviceAccountPath, 'utf8')));
+  }
+  return applicationDefault();
+}
+
 export function startPaymentServer(env = process.env) {
   for (const candidate of [env.PAYMENT_ENV_FILE, resolve(here, '.env'), resolve(rootDir, '.env.payment.local')]) {
     if (candidate && existsSync(candidate)) dotenv.config({ path: candidate, processEnv: env });
   }
   const projectId = env.FIREBASE_PROJECT_ID || env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || 'techlab-naylahusna-2026';
-  const serviceAccountPath = findServiceAccountPath(env);
-  const credential = serviceAccountPath
-    ? cert(JSON.parse(readFileSync(serviceAccountPath, 'utf8')))
-    : applicationDefault();
+  const credential = resolveFirebaseCredential(env);
   const firebaseApp = getApps().length ? getApp() : initializeApp({ credential, projectId });
 
   const serverKey = env.MIDTRANS_SERVER_KEY?.trim();
