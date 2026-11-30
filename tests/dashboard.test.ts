@@ -3,6 +3,9 @@ import test from 'node:test';
 import {
   buildAslabDashboardMetrics,
   getWibPeriodBounds,
+  labStatusChip,
+  resolveActivityLocation,
+  sessionStatusChip,
   WIB_OFFSET_MS,
 } from '../src/features/dashboard/metrics';
 import { parseBillDocument } from '../src/features/payment/types';
@@ -205,4 +208,113 @@ test('SRS-20: aggregates scoped labs, separates unique practitioners vs enrollme
   });
   assert.equal(monthMetrics.verifiedRevenueIdr, 50000);
   assert.equal(monthMetrics.verifiedPaidCount, 3);
+});
+
+test('SRS-20 / C04: opened sessions use the frozen locationSnapshot instead of the edited master schedule', () => {
+  const schedule = { location: 'Lab Jaringan B', labId: 'lab-b' };
+  const snapshot = { labId: 'lab-a', name: 'Lab Komputer A' };
+
+  assert.deepEqual(resolveActivityLocation(schedule, { status: 'open', locationSnapshot: snapshot }), {
+    location: 'Lab Komputer A',
+    labId: 'lab-a',
+  });
+  assert.deepEqual(resolveActivityLocation(schedule, { status: 'closed', locationSnapshot: snapshot }), {
+    location: 'Lab Komputer A',
+    labId: 'lab-a',
+  });
+  // Not yet opened: master schedule stays authoritative, even if a stale snapshot exists.
+  assert.deepEqual(resolveActivityLocation(schedule, { status: 'scheduled', locationSnapshot: snapshot }), {
+    location: 'Lab Jaringan B',
+    labId: 'lab-b',
+  });
+  // Legacy session opened before SRS-11 (no snapshot) falls back to master schedule.
+  assert.deepEqual(resolveActivityLocation(schedule, { status: 'open', locationSnapshot: null }), {
+    location: 'Lab Jaringan B',
+    labId: 'lab-b',
+  });
+  assert.deepEqual(resolveActivityLocation({ location: 'Lab Tanpa ID' }, null), {
+    location: 'Lab Tanpa ID',
+    labId: null,
+  });
+
+  const nowMs = wibMs(2026, 11, 28, 10, 0, 0);
+  const labs = [
+    { id: 'lab-a', name: 'Lab Komputer A', building: 'Gedung E' },
+    { id: 'lab-b', name: 'Lab Jaringan B', building: 'Gedung E' },
+  ];
+  const classes = [{ id: 'cls-1', className: 'PPK A', courseName: 'PPK', studentIds: ['u1'] }];
+  const schedules = [
+    {
+      // Master schedule was edited to lab-b AFTER the session opened in lab-a.
+      id: 'sch-open',
+      classId: 'cls-1',
+      title: 'Modul 3 Berlangsung',
+      location: 'Lab Jaringan B',
+      labId: 'lab-b',
+      startAt: wibMs(2026, 11, 28, 9, 0, 0),
+      endAt: wibMs(2026, 11, 28, 11, 0, 0),
+    },
+    {
+      id: 'sch-closed',
+      classId: 'cls-1',
+      title: 'Modul 2 Selesai',
+      location: 'Lab Jaringan B',
+      labId: 'lab-b',
+      startAt: wibMs(2026, 11, 28, 7, 0, 0),
+      endAt: wibMs(2026, 11, 28, 8, 30, 0),
+    },
+  ];
+  const sessions = [
+    {
+      id: 'ses-open',
+      scheduleId: 'sch-open',
+      classId: 'cls-1',
+      status: 'open' as const,
+      locationSnapshot: { labId: 'lab-a', name: 'Lab Komputer A' },
+    },
+    {
+      id: 'ses-closed',
+      scheduleId: 'sch-closed',
+      classId: 'cls-1',
+      status: 'closed' as const,
+      locationSnapshot: { labId: 'lab-a', name: 'Lab Komputer A (nama lama)' },
+    },
+  ];
+
+  const metrics = buildAslabDashboardMetrics({
+    scopedCourseNames: ['PPK'],
+    labs,
+    courseSettings: [{ courseName: 'PPK', labIds: ['lab-a', 'lab-b'] }],
+    classes,
+    schedules,
+    sessions,
+    bills: [],
+    period: 'day',
+    nowMs,
+  });
+
+  const labA = metrics.labSummaries.find((lab) => lab.labId === 'lab-a');
+  const labB = metrics.labSummaries.find((lab) => lab.labId === 'lab-b');
+  assert.equal(labA?.status, 'ongoing');
+  assert.equal(labA?.ongoing?.scheduleId, 'sch-open');
+  assert.equal(labB?.status, 'idle');
+  assert.equal(metrics.ongoingLabsCount, 1);
+
+  const openActivity = metrics.periodActivities.find((item) => item.scheduleId === 'sch-open');
+  const closedActivity = metrics.periodActivities.find((item) => item.scheduleId === 'sch-closed');
+  assert.equal(openActivity?.labId, 'lab-a');
+  assert.equal(openActivity?.location, 'Lab Komputer A');
+  assert.equal(closedActivity?.labId, 'lab-a');
+  assert.equal(closedActivity?.location, 'Lab Komputer A (nama lama)');
+});
+
+test('SRS-20 / SRS-08: lab and session statuses map to shared StatusChip labels and tones', () => {
+  assert.deepEqual(labStatusChip('ongoing'), { label: 'Berlangsung', tone: 'success' });
+  assert.deepEqual(labStatusChip('upcoming'), { label: 'Berikutnya', tone: 'info' });
+  assert.deepEqual(labStatusChip('idle'), { label: 'Kosong', tone: 'neutral' });
+
+  assert.deepEqual(sessionStatusChip('open'), { label: 'Dibuka', tone: 'success' });
+  assert.deepEqual(sessionStatusChip('scheduled'), { label: 'Terjadwal', tone: 'info' });
+  assert.deepEqual(sessionStatusChip('closed'), { label: 'Selesai', tone: 'neutral' });
+  assert.deepEqual(sessionStatusChip('cancelled'), { label: 'Dibatalkan', tone: 'danger' });
 });

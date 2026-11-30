@@ -56,6 +56,8 @@ export type DashboardSessionInput = {
   status: 'scheduled' | 'open' | 'closed' | 'cancelled';
   startAt?: TimestampLike;
   endAt?: TimestampLike;
+  /** Frozen when the session is first opened (SRS-11 / C04). */
+  locationSnapshot?: Readonly<{ labId: string; name: string }> | null;
 };
 
 export type DashboardActivityItem = {
@@ -178,16 +180,30 @@ function isScheduleDeletedOrArchived(schedule: DashboardScheduleInput): boolean 
   );
 }
 
+/**
+ * C04: once a session has been opened, its frozen `locationSnapshot` is authoritative.
+ * Later edits to the master schedule/lab must not move an open or closed session to another lab.
+ */
+export function resolveActivityLocation(
+  schedule: Pick<DashboardScheduleInput, 'location' | 'labId'>,
+  session: Pick<DashboardSessionInput, 'status' | 'locationSnapshot'> | null | undefined,
+): { location: string; labId: string | null } {
+  const snapshot = session?.locationSnapshot;
+  if (session && session.status !== 'scheduled' && snapshot && snapshot.labId) {
+    return { location: snapshot.name || schedule.location, labId: snapshot.labId };
+  }
+  return { location: schedule.location, labId: schedule.labId || null };
+}
+
 function matchesLab(
-  schedule: DashboardScheduleInput,
-  courseName: string,
+  activity: Pick<DashboardActivityItem, 'labId' | 'location' | 'courseName'>,
   lab: DashboardLabInput,
 ): boolean {
-  if (schedule.labId) return schedule.labId === lab.id;
-  if (lab.legacyCourseName && lab.legacyCourseName !== courseName) return false;
+  if (activity.labId) return activity.labId === lab.id;
+  if (lab.legacyCourseName && lab.legacyCourseName !== activity.courseName) return false;
   return labHasName(
     { name: lab.name, previousNames: lab.previousNames ?? [] },
-    schedule.location,
+    activity.location,
   );
 }
 
@@ -245,7 +261,6 @@ export function buildAslabDashboardMetrics({
     }
   }
 
-  const scopedScheduleMap = new Map<string, DashboardScheduleInput>();
   const scopedActivities: DashboardActivityItem[] = [];
   const referencedLabIds = new Set<string>();
 
@@ -255,22 +270,22 @@ export function buildAslabDashboardMetrics({
     const startMs = toMillis(schedule.startAt);
     const endMs = toMillis(schedule.endAt);
     if (startMs == null || endMs == null) continue;
-    scopedScheduleMap.set(schedule.id, schedule);
-    if (schedule.labId) referencedLabIds.add(schedule.labId);
-    const session = sessionByScheduleId.get(schedule.id);
-    const status = session?.classId === schedule.classId ? session.status : 'scheduled';
+    const rawSession = sessionByScheduleId.get(schedule.id);
+    const session = rawSession?.classId === schedule.classId ? rawSession : null;
+    const { location, labId } = resolveActivityLocation(schedule, session);
+    if (labId) referencedLabIds.add(labId);
     scopedActivities.push({
       scheduleId: schedule.id,
-      sessionId: session?.id ?? null,
+      sessionId: rawSession?.id ?? null,
       classId: schedule.classId,
       className: klass.className,
       courseName: klass.courseName,
       title: schedule.title,
-      location: schedule.location,
-      labId: schedule.labId ?? null,
+      location,
+      labId,
       startMs,
       endMs,
-      status,
+      status: session ? session.status : 'scheduled',
     });
   }
 
@@ -297,8 +312,7 @@ export function buildAslabDashboardMetrics({
       const labActivities = scopedActivities
         .filter((activity) => {
           if (activity.status === 'cancelled' || activity.status === 'closed') return false;
-          const rawSchedule = scopedScheduleMap.get(activity.scheduleId);
-          return rawSchedule ? matchesLab(rawSchedule, activity.courseName, lab) : false;
+          return matchesLab(activity, lab);
         })
         .sort((a, b) => a.startMs - b.startMs);
 
@@ -409,4 +423,37 @@ export function buildAslabDashboardMetrics({
     periodActivities,
     verifiedTransactions,
   };
+}
+
+/** Tone keys accepted by the shared `StatusChip` component (SRS-08 / C07). */
+export type DashboardStatusTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+
+export function labStatusChip(status: DashboardLabSummary['status']): {
+  label: string;
+  tone: DashboardStatusTone;
+} {
+  switch (status) {
+    case 'ongoing':
+      return { label: 'Berlangsung', tone: 'success' };
+    case 'upcoming':
+      return { label: 'Berikutnya', tone: 'info' };
+    case 'idle':
+      return { label: 'Kosong', tone: 'neutral' };
+  }
+}
+
+export function sessionStatusChip(status: DashboardActivityItem['status']): {
+  label: string;
+  tone: DashboardStatusTone;
+} {
+  switch (status) {
+    case 'open':
+      return { label: 'Dibuka', tone: 'success' };
+    case 'scheduled':
+      return { label: 'Terjadwal', tone: 'info' };
+    case 'closed':
+      return { label: 'Selesai', tone: 'neutral' };
+    case 'cancelled':
+      return { label: 'Dibatalkan', tone: 'danger' };
+  }
 }

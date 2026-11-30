@@ -3,8 +3,9 @@ import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ActionButton } from '../../components/ActionButton';
+import { StatusChip } from '../../components/StatusChip';
 import { Text } from '../../components/Text';
-import { colors } from '../../theme/tokens';
+import { colors, controls, radius, spacing } from '../../theme/tokens';
 import { formatIdr, formatPaymentDateTime } from '../payment/types';
 import { PracticumHeader } from '../practicum/components/PracticumHeader';
 import { EmptyState, ErrorState, LoadingState } from '../practicum/components/StateViews';
@@ -13,32 +14,10 @@ import {
   buildAslabDashboardMetrics,
   dashboardPeriodOptions,
   formatWibTimeRange,
+  labStatusChip,
+  sessionStatusChip,
   type DashboardPeriod,
 } from './metrics';
-
-function labStatusTone(status: 'ongoing' | 'upcoming' | 'idle') {
-  switch (status) {
-    case 'ongoing':
-      return { backgroundColor: colors.lime, color: colors.success, label: 'Berlangsung' };
-    case 'upcoming':
-      return { backgroundColor: colors.paleBlue, color: colors.blue, label: 'Berikutnya' };
-    case 'idle':
-      return { backgroundColor: colors.line, color: colors.muted, label: 'Kosong' };
-  }
-}
-
-function sessionStatusLabel(status: 'scheduled' | 'open' | 'closed' | 'cancelled') {
-  switch (status) {
-    case 'open':
-      return 'Dibuka';
-    case 'closed':
-      return 'Selesai';
-    case 'cancelled':
-      return 'Dibatalkan';
-    case 'scheduled':
-      return 'Terjadwal';
-  }
-}
 
 export function AslabDashboardScreen() {
   const router = useRouter();
@@ -175,22 +154,16 @@ export function AslabDashboardScreen() {
                     </Text>
                   ) : (
                     metrics.labSummaries.map((lab) => {
-                      const tone = labStatusTone(lab.status);
+                      const chip = labStatusChip(lab.status);
                       const highlighted = lab.ongoing ?? lab.upcoming;
                       return (
                         <View key={lab.labId} style={styles.rowItem}>
                           <View style={styles.rowBetween}>
-                            <View style={{ flex: 1 }}>
+                            <View style={styles.flexFill}>
                               <Text style={styles.itemTitle}>{lab.name}</Text>
                               {!!lab.building && <Text style={styles.meta}>{lab.building}</Text>}
                             </View>
-                            <View
-                              style={[styles.badge, { backgroundColor: tone.backgroundColor }]}
-                            >
-                              <Text style={[styles.badgeText, { color: tone.color }]}>
-                                {tone.label}
-                              </Text>
-                            </View>
+                            <StatusChip label={chip.label} tone={chip.tone} />
                           </View>
                           {highlighted ? (
                             <Text style={styles.copy}>
@@ -218,22 +191,25 @@ export function AslabDashboardScreen() {
                       Tidak ada jadwal kegiatan pada periode {metrics.periodLabel}.
                     </Text>
                   ) : (
-                    metrics.periodActivities.map((act) => (
-                      <View key={act.scheduleId} style={styles.rowItem}>
-                        <View style={styles.rowBetween}>
-                          <Text style={styles.itemTitle} numberOfLines={1}>
-                            {act.title}
+                    metrics.periodActivities.map((act) => {
+                      const chip = sessionStatusChip(act.status);
+                      return (
+                        <View key={act.scheduleId} style={styles.rowItem}>
+                          <View style={styles.rowBetween}>
+                            <Text style={styles.itemTitle} numberOfLines={1}>
+                              {act.title}
+                            </Text>
+                            <StatusChip label={chip.label} tone={chip.tone} />
+                          </View>
+                          <Text style={styles.meta}>
+                            {act.courseName} · {act.className} · {act.location}
                           </Text>
-                          <Text style={styles.statusTag}>{sessionStatusLabel(act.status)}</Text>
+                          <Text style={styles.meta}>
+                            {formatWibTimeRange(act.startMs, act.endMs)}
+                          </Text>
                         </View>
-                        <Text style={styles.meta}>
-                          {act.courseName} · {act.className} · {act.location}
-                        </Text>
-                        <Text style={styles.meta}>
-                          {formatWibTimeRange(act.startMs, act.endMs)}
-                        </Text>
-                      </View>
-                    ))
+                      );
+                    })
                   )}
                 </View>
 
@@ -282,35 +258,36 @@ export function AslabDashboardScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: {
-    padding: 16,
-    gap: 14,
-    paddingBottom: 32,
+    padding: spacing.lg,
+    gap: spacing.md,
+    paddingBottom: spacing.xxxl,
     maxWidth: 720,
     width: '100%',
     alignSelf: 'center',
   },
-  notice: { backgroundColor: colors.lavender, borderRadius: 20, padding: 16 },
-  scopeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  notice: { backgroundColor: colors.lavender, borderRadius: radius.lg, padding: spacing.lg },
+  scopeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   scopeChip: {
     backgroundColor: colors.paleBlue,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
   },
   scopeText: { color: colors.blue, fontSize: 12, fontWeight: '800' },
   periodBar: {
     flexDirection: 'row',
     backgroundColor: colors.white,
-    borderRadius: 20,
+    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.line,
-    padding: 4,
-    gap: 4,
+    padding: spacing.xs,
+    gap: spacing.xs,
   },
   periodBtn: {
     flex: 1,
-    borderRadius: 16,
-    paddingVertical: 10,
+    borderRadius: radius.md,
+    minHeight: controls.touchHeight,
+    justifyContent: 'center',
     alignItems: 'center',
   },
   periodBtnSelected: { backgroundColor: colors.blue },
@@ -319,52 +296,50 @@ const styles = StyleSheet.create({
   periodHint: { color: colors.muted, fontSize: 12, textAlign: 'center' },
   revenueCard: {
     backgroundColor: colors.lime,
-    borderRadius: 24,
+    borderRadius: radius.xl,
     borderWidth: 1,
     borderColor: '#DBEEA0',
-    padding: 20,
-    gap: 4,
+    padding: spacing.xl,
+    gap: spacing.xs,
   },
   revenueValue: { color: colors.navy, fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
-  kpiRow: { flexDirection: 'row', gap: 12 },
+  kpiRow: { flexDirection: 'row', gap: spacing.md },
   kpiCard: {
     flex: 1,
     backgroundColor: colors.white,
-    borderRadius: 22,
+    borderRadius: radius.xl,
     borderWidth: 1,
     borderColor: colors.line,
-    padding: 16,
-    gap: 4,
+    padding: spacing.lg,
+    gap: spacing.xs,
   },
   kpiValue: { color: colors.navy, fontSize: 26, fontWeight: '800' },
   sectionCard: {
     backgroundColor: colors.white,
-    borderRadius: 24,
+    borderRadius: radius.xl,
     borderWidth: 1,
     borderColor: colors.line,
-    padding: 20,
-    gap: 12,
+    padding: spacing.xl,
+    gap: spacing.md,
   },
   rowItem: {
     borderTopWidth: 1,
     borderTopColor: colors.line,
-    paddingTop: 12,
-    gap: 4,
+    paddingTop: spacing.md,
+    gap: spacing.xs,
   },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: spacing.md,
   },
+  flexFill: { flex: 1 },
   eyebrow: { color: colors.muted, fontSize: 11, fontWeight: '800', letterSpacing: 0.9 },
   itemTitle: { color: colors.navy, fontSize: 15, fontWeight: '800', flex: 1 },
   txAmount: { color: colors.success, fontSize: 16, fontWeight: '800' },
   copy: { color: colors.navy, fontSize: 13, lineHeight: 20 },
   mutedCopy: { color: colors.muted, fontSize: 13, lineHeight: 20 },
   meta: { color: colors.muted, fontSize: 12, lineHeight: 18 },
-  badge: { borderRadius: 999, paddingHorizontal: 11, paddingVertical: 4 },
-  badgeText: { fontSize: 11, fontWeight: '800' },
-  statusTag: { color: colors.blue, fontSize: 12, fontWeight: '800' },
   pressed: { opacity: 0.78 },
 });
