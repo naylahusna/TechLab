@@ -140,12 +140,12 @@ try {
     );
 
     await setDemoDoc(doc(db, 'aslabScopes', adminId), {
-      courseNames: ['Pemrograman Perangkat Bergerak', 'Basis Data'],
+      courseNames: ['Pengembangan Platform Khusus', 'Pembelajaran Mesin'],
     });
 
     const courseLabs = [
-      { courseName: 'Pemrograman Perangkat Bergerak', labIds: ['lab-informatika-b', 'lab-informatika-c'], graceMinutes: 10 },
-      { courseName: 'Basis Data', labIds: ['lab-informatika-b', 'lab-informatika-d'], graceMinutes: 5 },
+      { courseName: 'Pengembangan Platform Khusus', labIds: ['lab-informatika-b', 'lab-informatika-c'], graceMinutes: 10 },
+      { courseName: 'Pembelajaran Mesin', labIds: ['lab-informatika-b', 'lab-informatika-d'], graceMinutes: 5 },
     ];
     await Promise.all(courseLabs.map((course) =>
       setDemoDoc(doc(db, 'courseLabSettings', 'course-' + course.courseName), { ...course, updatedAt: now }),
@@ -169,7 +169,7 @@ try {
     })));
 
     await Promise.all(labLocations.map((item) => setDemoDoc(doc(db, 'labManagers', item.id), {
-      courseName: ['lab-informatika-b', 'lab-informatika-c'].includes(item.id) ? 'Pemrograman Perangkat Bergerak' : 'Basis Data',
+      courseName: ['lab-informatika-b', 'lab-informatika-c'].includes(item.id) ? 'Pengembangan Platform Khusus' : 'Pembelajaran Mesin',
     })));
 
     await Promise.all(users.map((user) =>
@@ -199,7 +199,7 @@ try {
         id: CLASS_A,
         className: 'Informatika A-1',
         labId: 'lab-informatika-b',
-        courseName: 'Pemrograman Perangkat Bergerak',
+        courseName: 'Pengembangan Platform Khusus',
         assistantIds: [assistantId, assistant2Id],
         studentIds: classAStudents,
         createdAt: at('2026-11-01T00:00:00+07:00'),
@@ -208,7 +208,7 @@ try {
         id: CLASS_B,
         className: 'Informatika B-1',
         labId: 'lab-informatika-d',
-        courseName: 'Basis Data',
+        courseName: 'Pembelajaran Mesin',
         assistantIds: [assistantId],
         studentIds: classBStudents,
         createdAt: at('2026-11-02T00:00:00+07:00'),
@@ -216,7 +216,7 @@ try {
       {
         id: CLASS_C,
         className: 'Informatika A-2',
-        courseName: 'Pemrograman Perangkat Bergerak',
+        courseName: 'Pengembangan Platform Khusus',
         labId: 'lab-informatika-c',
         assistantIds: [assistantId, assistant2Id],
         studentIds: [],
@@ -280,7 +280,7 @@ try {
       {
         id: SCHEDULE_B1,
         classId: CLASS_B,
-        title: 'Pertemuan 4 — Relasi Data',
+        title: 'Pertemuan 4 — Klasifikasi & Evaluasi Model',
         startAt: at('2026-11-24T08:00:00+07:00'),
         endAt: at('2026-11-24T10:00:00+07:00'),
         location: 'Lab Informatika D', labId: 'lab-informatika-d',
@@ -406,7 +406,7 @@ try {
       kind: 'lainnya',
       studentName: studentNames[student],
       studentNumber: studentNumbers[student],
-      className: 'Informatika A',
+      className: 'Informatika A-1',
       sessionTitle: schedules[schedule].title,
       sessionStartAt: schedules[schedule].startAt,
       decisionReason: schedule === 1 ? 'Kegiatan tidak memenuhi ketentuan izin kelas.' : null,
@@ -483,7 +483,7 @@ try {
         userId: studentIds[item.student],
         reason: item.session === SCHEDULE_B1 && item.student === 0 ? 'Demam dan perlu beristirahat.' : 'Keperluan keluarga yang perlu ditangani.',
         ...permissionFields(item.student, item.scheduleIndex),
-        className: item.classId === CLASS_B ? 'Informatika B' : 'Informatika A',
+        className: item.classId === CLASS_B ? 'Informatika B-1' : 'Informatika A-1',
         aiConsent: item.aiConsent,
         aiError: item.aiConsent ? 'Seed uji: klasifikasi belum dijalankan.' : 'Pemohon tidak memilih analisis AI.',
         status: item.status,
