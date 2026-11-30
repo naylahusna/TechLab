@@ -34,6 +34,8 @@ export type PaymentBill = {
   paidAmountIdr: number | null;
   paymentType: string | null;
   reconciliationNote: string | null;
+  duplicatePaymentDetected: boolean;
+  duplicatePaidOrderIds: string[];
   createdAt: Date | null;
   paidAt: Date | null;
   updatedAt: Date | null;
@@ -51,6 +53,8 @@ export type PaymentAttempt = {
   paymentType: string | null;
   transactionId: string | null;
   redirectUrl: string | null;
+  duplicatePayment: boolean;
+  reconciliationNote: string | null;
   createdAt: Date | null;
   updatedAt: Date | null;
   expiresAt: Date | null;
@@ -72,6 +76,8 @@ export type CheckoutSession = {
 export type ReconcileResult = {
   ok: boolean;
   ignored?: string | null;
+  duplicatePayment?: boolean;
+  primaryPaidOrderId?: string | null;
   billId: string;
   orderId: string | null;
   billStatus: BillStatus;
@@ -206,6 +212,12 @@ export function parseBillDocument(id: string, raw: Record<string, unknown>): Pay
       ? (rawStatus as BillStatus)
       : 'unpaid';
 
+  const duplicatePaidOrderIds = Array.isArray(raw.duplicatePaidOrderIds)
+    ? raw.duplicatePaidOrderIds
+        .map((item) => readString(item))
+        .filter((item): item is string => Boolean(item))
+    : [];
+
   return {
     billId: id,
     studentUid: readString(raw.studentUid) ?? readString(raw.userId) ?? readString(raw.uid) ?? '',
@@ -225,6 +237,8 @@ export function parseBillDocument(id: string, raw: Record<string, unknown>): Pay
     paidAmountIdr: readPositiveInt(raw.paidAmountIdr) || null,
     paymentType: readString(raw.paymentType),
     reconciliationNote: readString(raw.reconciliationNote),
+    duplicatePaymentDetected: Boolean(raw.duplicatePaymentDetected || duplicatePaidOrderIds.length > 0),
+    duplicatePaidOrderIds,
     createdAt: parseDate(raw.createdAt),
     paidAt: parseDate(raw.paidAt),
     updatedAt: parseDate(raw.updatedAt),
@@ -249,6 +263,8 @@ export function parseAttemptDocument(id: string, raw: Record<string, unknown>): 
     paymentType: readString(raw.paymentType),
     transactionId: readString(raw.transactionId),
     redirectUrl: readString(raw.redirectUrl),
+    duplicatePayment: Boolean(raw.duplicatePayment),
+    reconciliationNote: readString(raw.reconciliationNote),
     createdAt: parseDate(raw.createdAt),
     updatedAt: parseDate(raw.updatedAt),
     expiresAt: parseDate(raw.expiresAt),

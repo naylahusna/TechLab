@@ -189,6 +189,8 @@ export function createPaymentApiClient({
       return {
         ok: Boolean(data.ok),
         ignored: typeof data.ignored === 'string' ? data.ignored : null,
+        duplicatePayment: Boolean(data.duplicatePayment),
+        primaryPaidOrderId: typeof data.primaryPaidOrderId === 'string' ? data.primaryPaidOrderId : null,
         billId: String(data.billId ?? billId),
         orderId: typeof data.orderId === 'string' ? data.orderId : null,
         billStatus: (data.billStatus as BillStatus) ?? 'unpaid',

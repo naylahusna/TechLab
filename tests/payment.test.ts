@@ -44,8 +44,14 @@ test('payment helpers format IDR amounts and parse bills safely with Fahri forwa
     studentUid: 'student-1',
     amountIdr: 15000,
     status: 'paid',
+    paidOrderId: 'TLB-1',
+    duplicatePaymentDetected: true,
+    duplicatePaidOrderIds: ['TLB-2'],
+    reconciliationNote: 'duplicate-settlement',
   });
   assert.equal(isPayableBill(paidBill), false);
+  assert.equal(paidBill.duplicatePaymentDetected, true);
+  assert.deepEqual(paidBill.duplicatePaidOrderIds, ['TLB-2']);
 
   const attempt = parseAttemptDocument('TLB-1', {
     billId: 'bill-1',
@@ -57,6 +63,20 @@ test('payment helpers format IDR amounts and parse bills safely with Fahri forwa
   assert.equal(attempt.orderId, 'TLB-1');
   assert.equal(attempt.amountIdr, 15000);
   assert.equal(attempt.status, 'pending');
+  assert.equal(attempt.duplicatePayment, false);
+
+  const duplicateAttempt = parseAttemptDocument('TLB-2', {
+    billId: 'bill-3',
+    studentUid: 'student-1',
+    amountIdr: 15000,
+    status: 'paid',
+    gatewayStatus: 'settlement',
+    duplicatePayment: true,
+    reconciliationNote: 'duplicate-settlement',
+  });
+  assert.equal(duplicateAttempt.status, 'paid');
+  assert.equal(duplicateAttempt.duplicatePayment, true);
+  assert.equal(duplicateAttempt.reconciliationNote, 'duplicate-settlement');
 });
 
 test('payment URL validators enforce HTTPS for public endpoints and official Midtrans Sandbox checkout hosts', () => {

@@ -58,14 +58,18 @@ export function isBillVoidOrDeleted(bill, schedule = null) {
   return false;
 }
 
-function parseMidtransTimestamp(raw, Timestamp, fallbackNowMs) {
+function parseOptionalMidtransTimestamp(raw, Timestamp) {
   if (typeof raw === 'string' && raw.trim()) {
     // Midtrans timestamps are formatted "YYYY-MM-DD HH:mm:ss" in WIB (+07:00) unless an offset is present.
     const normalized = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}+07:00`;
     const parsed = Date.parse(normalized);
     if (Number.isFinite(parsed)) return Timestamp.fromMillis(parsed);
   }
-  return Timestamp.fromMillis(fallbackNowMs);
+  return null;
+}
+
+function parseMidtransTimestamp(raw, Timestamp, fallbackNowMs) {
+  return parseOptionalMidtransTimestamp(raw, Timestamp) ?? Timestamp.fromMillis(fallbackNowMs);
 }
 
 function webhookEventKey(orderId, verified) {
@@ -89,6 +93,8 @@ function serializeAttempt(id, data) {
     paymentType: data.paymentType ?? null,
     transactionId: data.transactionId ?? null,
     redirectUrl: data.redirectUrl ?? null,
+    duplicatePayment: Boolean(data.duplicatePayment),
+    reconciliationNote: data.reconciliationNote ?? null,
     createdAt: toIso(data.createdAt),
     updatedAt: toIso(data.updatedAt),
     expiresAt: toIso(data.expiresAt),
@@ -97,6 +103,9 @@ function serializeAttempt(id, data) {
 }
 
 function serializeBill(id, data) {
+  const duplicatePaidOrderIds = Array.isArray(data.duplicatePaidOrderIds)
+    ? data.duplicatePaidOrderIds.filter((item) => typeof item === 'string' && item.trim())
+    : [];
   return {
     billId: id,
     studentUid: readBillOwnerUid(data),
@@ -116,6 +125,11 @@ function serializeBill(id, data) {
     paidAmountIdr: data.paidAmountIdr ?? null,
     paymentType: data.paymentType ?? null,
     reconciliationNote: data.reconciliationNote ?? null,
+    duplicatePaymentDetected: Boolean(data.duplicatePaymentDetected || duplicatePaidOrderIds.length > 0),
+    duplicatePaidOrderIds,
+    duplicatePaidCount: Number.isInteger(data.duplicatePaidCount)
+      ? data.duplicatePaidCount
+      : duplicatePaidOrderIds.length,
     createdAt: toIso(data.createdAt),
     paidAt: toIso(data.paidAt),
     updatedAt: toIso(data.updatedAt),
@@ -203,9 +217,16 @@ export function createPaymentRouter({
 
       const existingLog = await tx.get(logRef);
       const serverNow = FieldValue.serverTimestamp();
+      const clearPrecheckClaim =
+        source === 'checkout-precheck' && bill.checkoutClaim?.orderId === orderId
+          ? { checkoutClaim: null }
+          : {};
 
-      // Monotonic guard: once paid, never downgrade by duplicate or out-of-order callbacks.
-      if (bill.status === 'paid' || attempt.status === 'paid') {
+      // Guard 1: Per-attempt monotonic guard — once this specific attempt is paid, never downgrade or double-record it.
+      if (attempt.status === 'paid') {
+        if (Object.keys(clearPrecheckClaim).length > 0) {
+          tx.update(billRef, { ...clearPrecheckClaim, updatedAt: serverNow });
+        }
         if (!existingLog.exists) {
           tx.set(logRef, {
             eventKey,
@@ -215,6 +236,7 @@ export function createPaymentRouter({
             source,
             gatewayStatus: verified.transactionStatus,
             mappedStatus,
+            duplicatePayment: Boolean(attempt.duplicatePayment),
             outcome: 'ignored-already-paid',
             receivedAt: serverNow,
             ...(rawPayloadMeta ? { payloadMeta: rawPayloadMeta } : {}),
@@ -223,16 +245,24 @@ export function createPaymentRouter({
         return {
           ok: true,
           ignored: 'already-paid',
+          duplicatePayment: Boolean(attempt.duplicatePayment),
+          primaryPaidOrderId: bill.paidOrderId ?? null,
           billId: attempt.billId,
           orderId,
           billStatus: bill.status,
           attemptStatus: attempt.status,
-          paidAt: toIso(bill.paidAt ?? attempt.paidAt),
+          paidAt: toIso(attempt.paidAt ?? bill.paidAt),
+          expiresAt: toIso(attempt.expiresAt),
           amountIdr: billAmount,
+          reconciliationNote: attempt.reconciliationNote ?? bill.reconciliationNote ?? null,
         };
       }
 
+      // Guard 2: Per-attempt transition guard.
       if (!canTransitionAttemptStatus(attempt.status, mappedStatus)) {
+        if (Object.keys(clearPrecheckClaim).length > 0) {
+          tx.update(billRef, { ...clearPrecheckClaim, updatedAt: serverNow });
+        }
         if (!existingLog.exists) {
           tx.set(logRef, {
             eventKey,
@@ -249,12 +279,16 @@ export function createPaymentRouter({
         return {
           ok: true,
           ignored: 'stale-transition',
+          duplicatePayment: Boolean(attempt.duplicatePayment),
+          primaryPaidOrderId: bill.paidOrderId ?? null,
           billId: attempt.billId,
           orderId,
           billStatus: bill.status,
           attemptStatus: attempt.status,
           paidAt: toIso(bill.paidAt),
+          expiresAt: toIso(attempt.expiresAt),
           amountIdr: billAmount,
+          reconciliationNote: bill.reconciliationNote ?? null,
         };
       }
 
@@ -262,6 +296,20 @@ export function createPaymentRouter({
         mappedStatus === 'paid'
           ? parseMidtransTimestamp(verified.settlementTime || verified.transactionTime, Timestamp, currentNowMs)
           : null;
+      const verifiedExpiresAt =
+        mappedStatus === 'pending'
+          ? parseOptionalMidtransTimestamp(verified.expiryTime, Timestamp)
+          : null;
+      const currentAttemptExpMs = toMillis(attempt.expiresAt);
+      const nextAttemptExpiresAt =
+        verifiedExpiresAt &&
+        (!Number.isFinite(currentAttemptExpMs) || verifiedExpiresAt.toMillis() > currentAttemptExpMs)
+          ? verifiedExpiresAt
+          : null;
+
+      const billAlreadySettled = bill.status === 'paid' || Boolean(bill.paidOrderId);
+      const isDuplicateSettlement =
+        mappedStatus === 'paid' && billAlreadySettled && bill.paidOrderId !== orderId;
 
       const attemptUpdate = {
         status: mappedStatus,
@@ -273,15 +321,64 @@ export function createPaymentRouter({
         updatedAt: serverNow,
         ...(source === 'webhook' ? { lastWebhookAt: serverNow } : {}),
         ...(verifiedPaidAt ? { paidAt: verifiedPaidAt } : {}),
+        ...(nextAttemptExpiresAt ? { expiresAt: nextAttemptExpiresAt } : {}),
+        ...(isDuplicateSettlement
+          ? { duplicatePayment: true, reconciliationNote: 'duplicate-settlement' }
+          : {}),
       };
       tx.update(attemptRef, attemptUpdate);
 
       const billIsVoid = isBillVoidOrDeleted(bill, null);
       let nextBillStatus = bill.status ?? 'unpaid';
+      let nextReconciliationNote = bill.reconciliationNote ?? null;
+      let logOutcome = 'applied';
+      const clearActiveIfMatch =
+        bill.activeOrderId === orderId
+          ? {
+              activeOrderId: null,
+              activeAttemptId: null,
+              activeSnapToken: null,
+              activeCheckoutUrl: null,
+              activeAttemptExpiresAt: null,
+              checkoutClaim: null,
+            }
+          : clearPrecheckClaim;
 
-      if (billIsVoid) {
+      if (isDuplicateSettlement) {
+        // Keep primary settlement intact (status/paidOrderId/paidAt/paidAmountIdr), flag duplicate for refund audit.
+        const existingDuplicates = Array.isArray(bill.duplicatePaidOrderIds)
+          ? bill.duplicatePaidOrderIds.filter((item) => typeof item === 'string' && item.trim())
+          : [];
+        const nextDuplicateOrderIds = existingDuplicates.includes(orderId)
+          ? existingDuplicates
+          : [...existingDuplicates, orderId];
+        nextReconciliationNote =
+          bill.reconciliationNote === 'settled-after-void' ||
+          bill.reconciliationNote === 'settled-after-void-and-duplicate'
+            ? 'settled-after-void-and-duplicate'
+            : 'duplicate-settlement';
+        logOutcome = 'applied-duplicate-settlement';
+        tx.update(billRef, {
+          duplicatePaymentDetected: true,
+          duplicatePaidOrderIds: nextDuplicateOrderIds,
+          duplicatePaidCount: nextDuplicateOrderIds.length,
+          reconciliationNote: nextReconciliationNote,
+          ...clearActiveIfMatch,
+          updatedAt: serverNow,
+        });
+      } else if (bill.status === 'paid') {
+        // Bill is already paid by the primary order; update this secondary attempt only without touching bill paid state.
+        logOutcome = 'applied-attempt-only';
+        if (Object.keys(clearActiveIfMatch).length > 0) {
+          tx.update(billRef, {
+            ...clearActiveIfMatch,
+            updatedAt: serverNow,
+          });
+        }
+      } else if (billIsVoid) {
         // D05 race policy: retain financial proof if Midtrans settled after void, never erase audit trail.
         if (mappedStatus === 'paid') {
+          nextReconciliationNote = 'settled-after-void';
           tx.update(billRef, {
             paidAt: verifiedPaidAt,
             paidAmountIdr: expectedAmount,
@@ -297,22 +394,13 @@ export function createPaymentRouter({
             activeCheckoutUrl: null,
             activeAttemptExpiresAt: null,
             checkoutClaim: null,
-            reconciliationNote: 'settled-after-void',
+            reconciliationNote: nextReconciliationNote,
             updatedAt: serverNow,
           });
         } else {
           tx.update(billRef, {
             latestGatewayStatus: verified.transactionStatus,
-            ...(bill.activeOrderId === orderId
-              ? {
-                  activeOrderId: null,
-                  activeAttemptId: null,
-                  activeSnapToken: null,
-                  activeCheckoutUrl: null,
-                  activeAttemptExpiresAt: null,
-                  checkoutClaim: null,
-                }
-              : {}),
+            ...clearActiveIfMatch,
             updatedAt: serverNow,
           });
         }
@@ -343,6 +431,10 @@ export function createPaymentRouter({
           latestOrderId: orderId,
           latestAttemptId: orderId,
           latestGatewayStatus: verified.transactionStatus,
+          ...(nextAttemptExpiresAt && bill.activeOrderId === orderId
+            ? { activeAttemptExpiresAt: nextAttemptExpiresAt }
+            : {}),
+          ...clearPrecheckClaim,
           updatedAt: serverNow,
         });
       } else {
@@ -354,16 +446,7 @@ export function createPaymentRouter({
           latestOrderId: orderId,
           latestAttemptId: orderId,
           latestGatewayStatus: verified.transactionStatus,
-          ...(isCurrentActive
-            ? {
-                activeOrderId: null,
-                activeAttemptId: null,
-                activeSnapToken: null,
-                activeCheckoutUrl: null,
-                activeAttemptExpiresAt: null,
-                checkoutClaim: null,
-              }
-            : {}),
+          ...clearActiveIfMatch,
           updatedAt: serverNow,
         });
       }
@@ -378,7 +461,9 @@ export function createPaymentRouter({
           gatewayStatus: verified.transactionStatus,
           mappedStatus,
           resultingBillStatus: nextBillStatus,
-          outcome: 'applied',
+          duplicatePayment: isDuplicateSettlement,
+          ...(isDuplicateSettlement ? { primaryPaidOrderId: bill.paidOrderId ?? null } : {}),
+          outcome: logOutcome,
           receivedAt: serverNow,
           ...(rawPayloadMeta ? { payloadMeta: rawPayloadMeta } : {}),
         });
@@ -387,14 +472,17 @@ export function createPaymentRouter({
       return {
         ok: true,
         ignored: null,
+        duplicatePayment: isDuplicateSettlement,
+        primaryPaidOrderId: isDuplicateSettlement ? (bill.paidOrderId ?? null) : null,
         billId: attempt.billId,
         orderId,
         billStatus: nextBillStatus,
         attemptStatus: mappedStatus,
-        paidAt: toIso(verifiedPaidAt),
+        paidAt: toIso(verifiedPaidAt ?? (bill.status === 'paid' ? bill.paidAt : null)),
+        expiresAt: toIso(nextAttemptExpiresAt ?? attempt.expiresAt),
         amountIdr: expectedAmount,
         paymentType: verified.paymentType ?? null,
-        reconciliationNote: billIsVoid && mappedStatus === 'paid' ? 'settled-after-void' : null,
+        reconciliationNote: nextReconciliationNote,
       };
     });
   }
@@ -418,126 +506,287 @@ export function createPaymentRouter({
       const clientSuppliedAmount = req.body?.amountIdr ?? req.body?.grossAmount;
 
       const billRef = db.doc(`${BILLS_COLLECTION}/${billId}`);
-      const currentNowMs = now();
 
-      // Phase 1: Atomically verify ownership, bill status, tombstone, amount, and claim checkout slot.
-      const claim = await db.runTransaction(async (tx) => {
-        const billSnap = await tx.get(billRef);
-        if (!billSnap.exists) {
-          throw new PaymentHttpError(404, 'bill-not-found', 'Tagihan denda tidak ditemukan.');
-        }
-        const bill = billSnap.data();
-        const ownerUid = readBillOwnerUid(bill);
-        if (!ownerUid || ownerUid !== identity.uid) {
-          throw new PaymentHttpError(403, 'permission-denied', 'Kamu tidak berhak membayar tagihan milik akun lain.');
+      const runPhase1 = (nowMs) =>
+        db.runTransaction(async (tx) => {
+          const billSnap = await tx.get(billRef);
+          if (!billSnap.exists) {
+            throw new PaymentHttpError(404, 'bill-not-found', 'Tagihan denda tidak ditemukan.');
+          }
+          const bill = billSnap.data();
+          const ownerUid = readBillOwnerUid(bill);
+          if (!ownerUid || ownerUid !== identity.uid) {
+            throw new PaymentHttpError(403, 'permission-denied', 'Kamu tidak berhak membayar tagihan milik akun lain.');
+          }
+
+          const scheduleSnap = bill.scheduleId ? await tx.get(db.doc(`schedules/${bill.scheduleId}`)) : null;
+          const schedule = scheduleSnap?.exists ? scheduleSnap.data() : null;
+
+          if (bill.status === 'paid') {
+            throw new PaymentHttpError(409, 'bill-already-paid', 'Tagihan ini sudah lunas.');
+          }
+          if (isBillVoidOrDeleted(bill, schedule)) {
+            throw new PaymentHttpError(410, 'bill-void', 'Tagihan ini dibatalkan karena kegiatan terkait telah dihapus.');
+          }
+
+          const amountIdr = readBillAmountIdr(bill);
+          if (!amountIdr) {
+            throw new PaymentHttpError(422, 'invalid-bill-amount', 'Nominal tagihan di server tidak valid.');
+          }
+
+          if (clientSuppliedAmount !== undefined && parseGrossAmountIdr(clientSuppliedAmount) !== amountIdr) {
+            throw new PaymentHttpError(400, 'amount-mismatch', 'Nominal pembayaran harus mengikuti nominal resmi di server.');
+          }
+
+          // Prevent concurrent in-flight checkout creation or pre-check on rapid double-tap.
+          const existingClaim = bill.checkoutClaim;
+          const claimMs = toMillis(existingClaim?.claimedAt);
+          if (existingClaim?.orderId && Number.isFinite(claimMs) && nowMs - claimMs < CLAIM_TTL_MS) {
+            throw new PaymentHttpError(
+              409,
+              'checkout-in-progress',
+              'Sesi pembayaran sedang disiapkan. Tunggu sebentar lalu coba lagi.',
+            );
+          }
+
+          // Inspect existing active pending checkout: reuse if still within local TTL, otherwise verify at Midtrans first.
+          if (typeof bill.activeOrderId === 'string' && bill.activeOrderId) {
+            const activeSnap = await tx.get(db.doc(`${ATTEMPTS_COLLECTION}/${bill.activeOrderId}`));
+            if (activeSnap.exists) {
+              const active = activeSnap.data();
+              if (active.status === 'pending') {
+                const expMs = toMillis(active.expiresAt);
+                const hasValidUrl =
+                  typeof active.redirectUrl === 'string' && active.redirectUrl.startsWith('https://');
+                if (hasValidUrl && (!Number.isFinite(expMs) || expMs > nowMs)) {
+                  return {
+                    mode: 'reuse',
+                    billId,
+                    orderId: bill.activeOrderId,
+                    amountIdr,
+                    snapToken: active.snapToken ?? bill.activeSnapToken ?? null,
+                    redirectUrl: active.redirectUrl,
+                    expiresAt: toIso(active.expiresAt),
+                  };
+                }
+                const serverNow = FieldValue.serverTimestamp();
+                tx.update(billRef, {
+                  checkoutClaim: {
+                    orderId: bill.activeOrderId,
+                    purpose: 'precheck',
+                    key: idempotencyKey,
+                    claimedAt: Timestamp.fromMillis(nowMs),
+                  },
+                  updatedAt: serverNow,
+                });
+                return {
+                  mode: 'precheck',
+                  billId,
+                  staleOrderId: bill.activeOrderId,
+                  amountIdr,
+                  staleSnapToken: active.snapToken ?? bill.activeSnapToken ?? null,
+                  staleRedirectUrl: hasValidUrl ? active.redirectUrl : null,
+                  staleExpiresAt: toIso(active.expiresAt),
+                };
+              }
+            }
+          }
+
+          const orderId = orderIdFactory(billId, nowMs);
+          const attemptRef = db.doc(`${ATTEMPTS_COLLECTION}/${orderId}`);
+          const serverNow = FieldValue.serverTimestamp();
+          const expiresAt = Timestamp.fromMillis(nowMs + ATTEMPT_TTL_MS);
+
+          tx.set(attemptRef, {
+            attemptId: orderId,
+            orderId,
+            billId,
+            studentUid: identity.uid,
+            sessionId: bill.sessionId ?? null,
+            scheduleId: bill.scheduleId ?? null,
+            courseId: bill.courseId ?? null,
+            labId: bill.labId ?? null,
+            amountIdr,
+            currency: 'IDR',
+            status: 'created',
+            gatewayStatus: 'creating',
+            fraudStatus: null,
+            snapToken: null,
+            redirectUrl: null,
+            paymentType: null,
+            transactionId: null,
+            clientIdempotencyKey: idempotencyKey,
+            source: 'checkout',
+            createdAt: serverNow,
+            updatedAt: serverNow,
+            expiresAt,
+            paidAt: null,
+          });
+
+          tx.update(billRef, {
+            checkoutClaim: {
+              orderId,
+              purpose: 'create',
+              key: idempotencyKey,
+              claimedAt: Timestamp.fromMillis(nowMs),
+            },
+            updatedAt: serverNow,
+          });
+
+          return {
+            mode: 'create',
+            billId,
+            orderId,
+            amountIdr,
+            expiresAt,
+            itemName: bill.archiveLabel || bill.sessionTitle || 'Denda Keterlambatan Praktikum',
+          };
+        });
+
+      const releasePrecheckClaim = async (staleOrderId) => {
+        await db.runTransaction(async (tx) => {
+          const billSnap = await tx.get(billRef);
+          if (
+            billSnap.exists &&
+            billSnap.data().checkoutClaim?.orderId === staleOrderId &&
+            billSnap.data().checkoutClaim?.purpose === 'precheck'
+          ) {
+            tx.update(billRef, { checkoutClaim: null, updatedAt: FieldValue.serverTimestamp() });
+          }
+        });
+      };
+
+      // Phase 1: Atomically verify ownership, bill status, tombstone, amount, and either reuse, pre-check, or claim.
+      let claim = await runPhase1(now());
+
+      if (claim.mode === 'precheck') {
+        const staleOrderId = claim.staleOrderId;
+        let verified;
+        try {
+          verified = await midtrans.getTransactionStatus(staleOrderId);
+        } catch (gatewayError) {
+          await releasePrecheckClaim(staleOrderId);
+          throw gatewayError;
         }
 
-        const scheduleSnap = bill.scheduleId ? await tx.get(db.doc(`schedules/${bill.scheduleId}`)) : null;
-        const schedule = scheduleSnap?.exists ? scheduleSnap.data() : null;
+        if (verified.found) {
+          let reconciled;
+          try {
+            reconciled = await reconcilePayment({
+              orderId: staleOrderId,
+              verified,
+              source: 'checkout-precheck',
+            });
+          } catch (reconcileError) {
+            await releasePrecheckClaim(staleOrderId);
+            throw reconcileError;
+          }
 
-        if (bill.status === 'paid') {
-          throw new PaymentHttpError(409, 'bill-already-paid', 'Tagihan ini sudah lunas.');
-        }
-        if (isBillVoidOrDeleted(bill, schedule)) {
-          throw new PaymentHttpError(410, 'bill-void', 'Tagihan ini dibatalkan karena kegiatan terkait telah dihapus.');
-        }
-
-        const amountIdr = readBillAmountIdr(bill);
-        if (!amountIdr) {
-          throw new PaymentHttpError(422, 'invalid-bill-amount', 'Nominal tagihan di server tidak valid.');
-        }
-
-        if (clientSuppliedAmount !== undefined && parseGrossAmountIdr(clientSuppliedAmount) !== amountIdr) {
-          throw new PaymentHttpError(400, 'amount-mismatch', 'Nominal pembayaran harus mengikuti nominal resmi di server.');
-        }
-
-        // Reuse active non-expired pending checkout (double-tap / reopen safe).
-        if (typeof bill.activeOrderId === 'string' && bill.activeOrderId) {
-          const activeSnap = await tx.get(db.doc(`${ATTEMPTS_COLLECTION}/${bill.activeOrderId}`));
-          if (activeSnap.exists) {
-            const active = activeSnap.data();
-            const expMs = toMillis(active.expiresAt);
-            const stillValid =
-              active.status === 'pending' &&
-              typeof active.redirectUrl === 'string' &&
-              active.redirectUrl.startsWith('https://') &&
-              (!Number.isFinite(expMs) || expMs > currentNowMs);
-            if (stillValid) {
-              return {
+          if (reconciled.billStatus === 'paid' || reconciled.attemptStatus === 'paid') {
+            await releasePrecheckClaim(staleOrderId);
+            throw new PaymentHttpError(409, 'bill-already-paid', 'Tagihan ini sudah lunas.');
+          }
+          if (reconciled.attemptStatus === 'pending') {
+            await releasePrecheckClaim(staleOrderId);
+            if (claim.staleRedirectUrl) {
+              res.json({
+                billId: claim.billId,
+                orderId: staleOrderId,
+                attemptId: staleOrderId,
+                amountIdr: claim.amountIdr,
+                status: 'pending',
+                snapToken: claim.staleSnapToken,
+                redirectUrl: claim.staleRedirectUrl,
+                expiresAt: reconciled.expiresAt ?? claim.staleExpiresAt,
                 reused: true,
-                billId,
-                orderId: bill.activeOrderId,
-                amountIdr,
-                snapToken: active.snapToken ?? bill.activeSnapToken ?? null,
-                redirectUrl: active.redirectUrl,
-                expiresAt: toIso(active.expiresAt),
+              });
+              return;
+            }
+            throw new PaymentHttpError(
+              409,
+              'active-order-pending',
+              'Order pembayaran sebelumnya masih menunggu pembayaran di Midtrans. Selesaikan pembayaran atau tunggu kedaluwarsa sebelum membuat order baru.',
+            );
+          }
+          // Old order is officially terminal (expired / cancelled / failed) and active slot was cleared.
+        } else {
+          // Midtrans returned 404 after our 24h Snap page_expiry window: customer never selected a payment method.
+          const expireResult = await db.runTransaction(async (tx) => {
+            const billSnap = await tx.get(billRef);
+            const serverNow = FieldValue.serverTimestamp();
+            if (!billSnap.exists) {
+              return { abortError: new PaymentHttpError(404, 'bill-not-found', 'Tagihan denda tidak ditemukan.') };
+            }
+            const latestBill = billSnap.data();
+            const scheduleSnap = latestBill.scheduleId
+              ? await tx.get(db.doc(`schedules/${latestBill.scheduleId}`))
+              : null;
+            if (latestBill.status === 'paid') {
+              if (latestBill.checkoutClaim?.orderId === staleOrderId) {
+                tx.update(billRef, { checkoutClaim: null, updatedAt: serverNow });
+              }
+              return { abortError: new PaymentHttpError(409, 'bill-already-paid', 'Tagihan ini sudah lunas.') };
+            }
+            if (isBillVoidOrDeleted(latestBill, scheduleSnap?.exists ? scheduleSnap.data() : null)) {
+              if (latestBill.checkoutClaim?.orderId === staleOrderId) {
+                tx.update(billRef, { checkoutClaim: null, updatedAt: serverNow });
+              }
+              return {
+                abortError: new PaymentHttpError(
+                  410,
+                  'bill-void',
+                  'Tagihan ini dibatalkan karena kegiatan terkait telah dihapus.',
+                ),
               };
             }
+
+            const staleRef = db.doc(`${ATTEMPTS_COLLECTION}/${staleOrderId}`);
+            const staleSnap = await tx.get(staleRef);
+            if (staleSnap.exists && staleSnap.data().status === 'pending') {
+              tx.update(staleRef, {
+                status: 'expired',
+                gatewayStatus: 'expired-unselected',
+                lastVerifiedAt: serverNow,
+                updatedAt: serverNow,
+              });
+            }
+            if (latestBill.activeOrderId === staleOrderId) {
+              tx.update(billRef, {
+                status: 'unpaid',
+                latestOrderId: staleOrderId,
+                latestAttemptId: staleOrderId,
+                latestGatewayStatus: 'expired-unselected',
+                activeOrderId: null,
+                activeAttemptId: null,
+                activeSnapToken: null,
+                activeCheckoutUrl: null,
+                activeAttemptExpiresAt: null,
+                checkoutClaim: null,
+                updatedAt: serverNow,
+              });
+            } else if (latestBill.checkoutClaim?.orderId === staleOrderId) {
+              tx.update(billRef, { checkoutClaim: null, updatedAt: serverNow });
+            }
+            return { abortError: null };
+          });
+          if (expireResult.abortError) {
+            throw expireResult.abortError;
           }
         }
 
-        // Prevent concurrent in-flight checkout creation on rapid double-tap.
-        const existingClaim = bill.checkoutClaim;
-        const claimMs = toMillis(existingClaim?.claimedAt);
-        if (existingClaim?.orderId && Number.isFinite(claimMs) && currentNowMs - claimMs < CLAIM_TTL_MS) {
+        // Phase 1b: Old order is confirmed closed; claim replacement order atomically.
+        claim = await runPhase1(now());
+        if (claim.mode === 'precheck') {
+          await releasePrecheckClaim(claim.staleOrderId);
           throw new PaymentHttpError(
             409,
-            'checkout-in-progress',
-            'Sesi pembayaran sedang disiapkan. Tunggu sebentar lalu coba lagi.',
+            'active-order-pending',
+            'Order pembayaran sebelumnya masih aktif. Tunggu sebentar lalu coba lagi.',
           );
         }
+      }
 
-        const orderId = orderIdFactory(billId, currentNowMs);
-        const attemptRef = db.doc(`${ATTEMPTS_COLLECTION}/${orderId}`);
-        const serverNow = FieldValue.serverTimestamp();
-        const expiresAt = Timestamp.fromMillis(currentNowMs + ATTEMPT_TTL_MS);
-
-        tx.set(attemptRef, {
-          attemptId: orderId,
-          orderId,
-          billId,
-          studentUid: identity.uid,
-          sessionId: bill.sessionId ?? null,
-          scheduleId: bill.scheduleId ?? null,
-          courseId: bill.courseId ?? null,
-          labId: bill.labId ?? null,
-          amountIdr,
-          currency: 'IDR',
-          status: 'created',
-          gatewayStatus: 'creating',
-          fraudStatus: null,
-          snapToken: null,
-          redirectUrl: null,
-          paymentType: null,
-          transactionId: null,
-          clientIdempotencyKey: idempotencyKey,
-          source: 'checkout',
-          createdAt: serverNow,
-          updatedAt: serverNow,
-          expiresAt,
-          paidAt: null,
-        });
-
-        tx.update(billRef, {
-          checkoutClaim: {
-            orderId,
-            key: idempotencyKey,
-            claimedAt: Timestamp.fromMillis(currentNowMs),
-          },
-          updatedAt: serverNow,
-        });
-
-        return {
-          reused: false,
-          billId,
-          orderId,
-          amountIdr,
-          expiresAt,
-          itemName: bill.archiveLabel || bill.sessionTitle || 'Denda Keterlambatan Praktikum',
-        };
-      });
-
-      if (claim.reused) {
+      if (claim.mode === 'reuse') {
         res.json({
           billId: claim.billId,
           orderId: claim.orderId,

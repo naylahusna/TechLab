@@ -130,6 +130,10 @@ export function createMidtransClient({
           order_id: orderId,
           gross_amount: amountIdr,
         },
+        page_expiry: {
+          duration: 24,
+          unit: 'hours',
+        },
         item_details: [
           {
             id: sanitizeLabel(itemId, 'bill', 50),
@@ -232,6 +236,7 @@ export function createMidtransClient({
         transactionId: typeof data.transaction_id === 'string' ? data.transaction_id : null,
         settlementTime: typeof data.settlement_time === 'string' ? data.settlement_time : null,
         transactionTime: typeof data.transaction_time === 'string' ? data.transaction_time : null,
+        expiryTime: typeof data.expiry_time === 'string' ? data.expiry_time : null,
       };
     },
   };

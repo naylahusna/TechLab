@@ -219,11 +219,26 @@ export function BillDetailScreen({ billId }: { billId: string }) {
                   <Text style={styles.meta}>Metode · {bill.paymentType}</Text>
                 )}
               </View>
-              {bill.reconciliationNote === 'settled-after-void' && (
+              {(bill.reconciliationNote === 'settled-after-void' ||
+                bill.reconciliationNote === 'settled-after-void-and-duplicate') && (
                 <View style={styles.auditNote}>
                   <Text style={styles.auditText}>
                     Catatan rekonsiliasi: Pembayaran Midtrans tercatat lunas setelah tagihan
                     dibatalkan. Bukti transaksi tetap disimpan untuk audit admin.
+                  </Text>
+                </View>
+              )}
+              {(bill.duplicatePaymentDetected ||
+                bill.reconciliationNote === 'duplicate-settlement' ||
+                bill.reconciliationNote === 'settled-after-void-and-duplicate') && (
+                <View style={styles.auditNote}>
+                  <Text style={styles.auditText}>
+                    Perhatian pembayaran ganda: Lebih dari satu order tercatat lunas untuk tagihan
+                    ini
+                    {bill.duplicatePaidOrderIds.length > 0
+                      ? ` (${bill.duplicatePaidOrderIds.join(', ')})`
+                      : ''}
+                    . Hubungi pengelola lab untuk rekonsiliasi/refund.
                   </Text>
                 </View>
               )}
@@ -313,6 +328,11 @@ export function BillDetailScreen({ billId }: { billId: string }) {
                       Dibuat {formatPaymentDateTime(attempt.createdAt)}
                       {attempt.paidAt ? ` · Lunas ${formatPaymentDateTime(attempt.paidAt)}` : ''}
                     </Text>
+                    {attempt.duplicatePayment && (
+                      <Text style={styles.duplicateTag}>
+                        Pembayaran ganda terverifikasi · perlu rekonsiliasi/refund
+                      </Text>
+                    )}
                   </View>
                 ))
               )}
@@ -406,5 +426,6 @@ const styles = StyleSheet.create({
   },
   attemptOrder: { color: colors.navy, fontSize: 13, fontWeight: '700', flex: 1 },
   attemptStatus: { color: colors.blue, fontSize: 12, fontWeight: '800' },
+  duplicateTag: { color: colors.danger, fontSize: 12, fontWeight: '800' },
   footnote: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
 });
