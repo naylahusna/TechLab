@@ -439,6 +439,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
               title={`Unggah Bulk Lab · ${selectedCourse}`}
               filename="template-lab-techlab.csv"
               headers={labCsvHeaders}
+              sampleRow={['Lab Informatika E', 'Gedung E FSM UNDIP', '2', '-7.0482375', '110.440765625', '100', '6P4GXC2R+P82']}
               onBusyChange={setImportBusy}
               validate={parseLabRow}
               identity={(lab) => normalizeLabName(lab.name)}

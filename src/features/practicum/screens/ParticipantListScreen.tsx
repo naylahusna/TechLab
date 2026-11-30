@@ -302,18 +302,36 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
           </View>
 
           <View style={styles.card}>
-            <CsvImport title="Unggah Praktikan" filename="template-praktikan-techlab.csv"
-              headers={practitionerCsvHeaders} validate={parsePractitionerRow} identity={(number) => number}
-              onBusyChange={setImportBusy} check={async (number) => {
+            <CsvImport
+              title="Unggah Praktikan (CSV)"
+              filename="template-praktikan-techlab.csv"
+              headers={practitionerCsvHeaders}
+              sampleRow={['240101001']}
+              validate={parsePractitionerRow}
+              identity={(number) => number}
+              onBusyChange={setImportBusy}
+              check={async (number) => {
                 const user = await getPracticumRepository().resolvePractitionerByNumber(number);
-                return user.name + ' · ' + user.number;
-              }} save={async (number) => {
+                if (classState.item?.assistantIds.includes(user.uid)) {
+                  throw new Error(`${user.name} sudah menjadi Asprak di kelas ini.`);
+                }
+                if (participants.items.some((entry) => entry.userId === user.uid)) {
+                  return `${user.name} · ${user.number} (sudah terdaftar di kelas ini)`;
+                }
+                return `${user.name} · ${user.number}`;
+              }}
+              save={async (number) => {
                 if (busyId) throw new Error('Tunggu perubahan peserta yang sedang berjalan.');
                 const repo = getPracticumRepository();
                 const user = await repo.resolvePractitionerByNumber(number);
-                await repo.addParticipant({ classId, userId: user.uid, studentName: user.name, studentNumber: user.number }, true);
-                return user.name + ' terdaftar di roster.';
-              }} />
+                await repo.addParticipant(
+                  { classId, userId: user.uid, studentName: user.name, studentNumber: user.number },
+                  true,
+                );
+                await participants.reload();
+                return `${user.name} terdaftar di roster.`;
+              }}
+            />
           </View>
           </>}
           <View style={styles.card}>

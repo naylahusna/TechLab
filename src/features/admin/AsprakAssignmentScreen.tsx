@@ -402,11 +402,18 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
               title="Unggah Asprak (CSV)"
               filename="template-asprak-techlab.csv"
               headers={asprakCsvHeaders}
+              sampleRow={['AS-001']}
               validate={parseAsprakRow}
               identity={(value) => value}
               onBusyChange={setImportBusy}
               check={async (nim) => {
                 const user = await resolveActiveAsprakByNumber(nim);
+                if (item.studentIds.includes(user.uid)) {
+                  throw new Error(`${user.name} sudah terdaftar sebagai Praktikan di kelas ini.`);
+                }
+                if (item.assistantIds.includes(user.uid)) {
+                  return `${user.name} · ${user.number} (sudah bertugas di kelas ini)`;
+                }
                 return `${user.name} · ${user.number}`;
               }}
               save={async (nim) => {

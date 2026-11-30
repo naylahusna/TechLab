@@ -19,8 +19,21 @@ export async function chooseCsv(): Promise<string | undefined> {
   return FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.UTF8 });
 }
 
-export async function exportCsv(filename: string, headers: readonly string[]) {
-  const content = '\uFEFF' + headers.join(',') + '\r\n';
+function formatCsvCell(value: string): string {
+  if (/[",\r\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
+  return value;
+}
+
+export async function exportCsv(
+  filename: string,
+  headers: readonly string[],
+  sampleRow?: readonly string[],
+) {
+  const lines = [headers.map(formatCsvCell).join(',')];
+  if (sampleRow && sampleRow.length === headers.length) {
+    lines.push(sampleRow.map(formatCsvCell).join(','));
+  }
+  const content = '\uFEFF' + lines.join('\r\n') + '\r\n';
   if (Platform.OS === 'web' && typeof document !== 'undefined') {
     const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
