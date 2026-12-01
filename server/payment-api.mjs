@@ -125,6 +125,7 @@ function serializeBill(id, data) {
     paidOrderId: data.paidOrderId ?? null,
     paidAmountIdr: data.paidAmountIdr ?? null,
     paymentType: data.paymentType ?? null,
+    voidReason: data.voidReason ?? null,
     reconciliationNote: data.reconciliationNote ?? null,
     attendanceCorrectionReviewRequired: data.attendanceCorrectionReviewRequired === true,
     duplicatePaymentDetected: Boolean(data.duplicatePaymentDetected || duplicatePaidOrderIds.length > 0),
@@ -340,8 +341,12 @@ export function createPaymentRouter({
       tx.update(attemptRef, attemptUpdate);
 
       const billIsVoid = isBillVoidOrDeleted(bill, null);
+      const isExcusedCorrectionVoid =
+        bill.voidReason === 'attendance-corrected-to-excused' ||
+        bill.attendanceCorrectionReviewRequired === true;
       let nextBillStatus = bill.status ?? 'unpaid';
       let nextReconciliationNote = bill.reconciliationNote ?? null;
+      let nextAttendanceCorrectionReviewRequired = bill.attendanceCorrectionReviewRequired === true;
       let logOutcome = 'applied';
       const clearActiveIfMatch =
         bill.activeOrderId === orderId
@@ -368,12 +373,21 @@ export function createPaymentRouter({
           bill.reconciliationNote === 'settled-after-void-and-duplicate'
             ? 'settled-after-void-and-duplicate'
             : 'duplicate-settlement';
+        if (isExcusedCorrectionVoid) {
+          nextAttendanceCorrectionReviewRequired = true;
+        }
         logOutcome = 'applied-duplicate-settlement';
         tx.update(billRef, {
           duplicatePaymentDetected: true,
           duplicatePaidOrderIds: nextDuplicateOrderIds,
           duplicatePaidCount: nextDuplicateOrderIds.length,
           reconciliationNote: nextReconciliationNote,
+          ...(isExcusedCorrectionVoid && bill.attendanceCorrectionReviewRequired !== true
+            ? {
+                attendanceCorrectionReviewRequired: true,
+                attendanceCorrectedAt: bill.attendanceCorrectedAt ?? serverNow,
+              }
+            : {}),
           ...clearActiveIfMatch,
           updatedAt: serverNow,
         });
@@ -390,6 +404,9 @@ export function createPaymentRouter({
         // D05 race policy: retain financial proof if Midtrans settled after void, never erase audit trail.
         if (mappedStatus === 'paid') {
           nextReconciliationNote = 'settled-after-void';
+          if (isExcusedCorrectionVoid) {
+            nextAttendanceCorrectionReviewRequired = true;
+          }
           tx.update(billRef, {
             paidAt: verifiedPaidAt,
             paidAmountIdr: expectedAmount,
@@ -406,6 +423,12 @@ export function createPaymentRouter({
             activeAttemptExpiresAt: null,
             checkoutClaim: null,
             reconciliationNote: nextReconciliationNote,
+            ...(isExcusedCorrectionVoid
+              ? {
+                  attendanceCorrectionReviewRequired: true,
+                  attendanceCorrectedAt: bill.attendanceCorrectedAt ?? serverNow,
+                }
+              : {}),
             updatedAt: serverNow,
           });
         } else {
@@ -514,6 +537,7 @@ export function createPaymentRouter({
         amountIdr: expectedAmount,
         paymentType: verified.paymentType ?? null,
         reconciliationNote: nextReconciliationNote,
+        attendanceCorrectionReviewRequired: nextAttendanceCorrectionReviewRequired,
       } };
     });
   }
@@ -1052,6 +1076,7 @@ export function createPaymentRouter({
           attemptStatus: null,
           paidAt: toIso(bill.paidAt),
           amountIdr: readBillAmountIdr(bill),
+          attendanceCorrectionReviewRequired: bill.attendanceCorrectionReviewRequired === true,
         });
         return;
       }
@@ -1072,6 +1097,7 @@ export function createPaymentRouter({
           attemptStatus: attemptSnap.data().status ?? 'pending',
           paidAt: toIso(bill.paidAt),
           amountIdr: readBillAmountIdr(bill),
+          attendanceCorrectionReviewRequired: bill.attendanceCorrectionReviewRequired === true,
           pendingSelection: true,
         });
         return;

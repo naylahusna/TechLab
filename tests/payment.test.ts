@@ -7,6 +7,15 @@ import {
   validatePaymentApiBaseUrl,
 } from '../src/features/payment/api';
 import {
+  attemptStatusTone,
+  attendanceCorrectionReviewNotice,
+  billArchiveNotice,
+  billStatusTone,
+  filterBills,
+  resolveBillCheckoutAction,
+  summarizeBills,
+} from '../src/features/payment/summary';
+import {
   formatIdr,
   isPayableBill,
   parseAttemptDocument,
@@ -189,4 +198,136 @@ test('payment API client sends Firebase ID token, never sends client amount, rej
     () => api.getBillDetail('missing'),
     (error: unknown) => error instanceof PaymentApiError && error.status === 404,
   );
+});
+
+test('SRS-19: summarizes only verified paid bills, filters immutably, and resolves retry lifecycle after failed attempt', () => {
+  const bills = [
+    parseBillDocument('b-unpaid', { studentUid: 'u1', amountIdr: 15000, status: 'unpaid' }),
+    parseBillDocument('b-pending', {
+      studentUid: 'u1',
+      amountIdr: 15000,
+      status: 'pending',
+      activeOrderId: 'TLB-PEND-1',
+    }),
+    parseBillDocument('b-failed', { studentUid: 'u1', amountIdr: 15000, status: 'failed' }),
+    parseBillDocument('b-paid', {
+      studentUid: 'u1',
+      amountIdr: 15000,
+      paidAmountIdr: 15000,
+      status: 'paid',
+    }),
+    parseBillDocument('b-void', {
+      studentUid: 'u1',
+      amountIdr: 15000,
+      status: 'void',
+      reconciliationNote: 'settled-after-void',
+    }),
+  ];
+
+  const summary = summarizeBills(bills);
+  assert.equal(summary.totalCount, 5);
+  assert.equal(summary.unpaidCount, 2); // unpaid + failed
+  assert.equal(summary.unpaidTotalIdr, 30000);
+  assert.equal(summary.pendingCount, 1);
+  assert.equal(summary.pendingTotalIdr, 15000);
+  assert.equal(summary.paidCount, 1);
+  assert.equal(summary.paidTotalIdr, 15000); // pending/failed/void never counted as paid revenue
+  assert.equal(summary.voidCount, 1);
+
+  assert.equal(filterBills(bills, 'all').length, 5);
+  assert.deepEqual(
+    filterBills(bills, 'unpaid').map((b) => b.billId),
+    ['b-unpaid', 'b-failed'],
+  );
+  assert.deepEqual(
+    filterBills(bills, 'pending').map((b) => b.billId),
+    ['b-pending'],
+  );
+  assert.deepEqual(
+    filterBills(bills, 'paid').map((b) => b.billId),
+    ['b-paid'],
+  );
+  assert.deepEqual(
+    filterBills(bills, 'void').map((b) => b.billId),
+    ['b-void'],
+  );
+
+  // Lifecycle action labels: pay -> resume -> retry -> none
+  assert.equal(resolveBillCheckoutAction(bills[0], []).kind, 'pay');
+  assert.equal(resolveBillCheckoutAction(bills[1], []).kind, 'resume');
+  assert.equal(
+    resolveBillCheckoutAction(bills[0], [
+      parseAttemptDocument('TLB-OLD-FAIL', {
+        billId: 'b-unpaid',
+        studentUid: 'u1',
+        amountIdr: 15000,
+        status: 'expired',
+      }),
+    ]).kind,
+    'retry',
+  );
+  assert.equal(resolveBillCheckoutAction(bills[3], []).kind, 'none');
+  assert.equal(resolveBillCheckoutAction(bills[4], []).kind, 'none');
+
+  assert.match(billArchiveNotice(bills[4]) ?? '', /D05/);
+  assert.equal(billArchiveNotice(bills[3]), null);
+});
+
+test('SRS-19 / SRS-08: bill and attempt statuses map to shared StatusChip tones', () => {
+  assert.equal(billStatusTone('paid'), 'success');
+  assert.equal(billStatusTone('pending'), 'info');
+  assert.equal(billStatusTone('unpaid'), 'warning');
+  assert.equal(billStatusTone('failed'), 'danger');
+  assert.equal(billStatusTone('expired'), 'danger');
+  assert.equal(billStatusTone('void'), 'neutral');
+  assert.equal(billStatusTone('cancelled'), 'neutral');
+
+  assert.equal(attemptStatusTone('paid'), 'success');
+  assert.equal(attemptStatusTone('created'), 'info');
+  assert.equal(attemptStatusTone('pending'), 'info');
+  assert.equal(attemptStatusTone('failed'), 'danger');
+  assert.equal(attemptStatusTone('expired'), 'danger');
+  assert.equal(attemptStatusTone('cancelled'), 'neutral');
+});
+
+test('attendance correction review flag parses cleanly and builds accurate refund notices for both timelines', () => {
+  const paidBeforeCorrection = parseBillDocument('b-paid-corr', {
+    studentUid: 'u1',
+    amountIdr: 15000,
+    paidAmountIdr: 15000,
+    status: 'paid',
+    attendanceCorrectionReviewRequired: true,
+  });
+  assert.equal(paidBeforeCorrection.attendanceCorrectionReviewRequired, true);
+  assert.equal(paidBeforeCorrection.voidReason, null);
+  assert.match(
+    attendanceCorrectionReviewNotice(paidBeforeCorrection) ?? '',
+    /setelah pembayaran lunas/i,
+  );
+
+  const settledAfterExcusedVoid = parseBillDocument('b-void-corr', {
+    studentUid: 'u1',
+    amountIdr: 15000,
+    paidAmountIdr: 15000,
+    paidOrderId: 'TLB-LATE-01',
+    status: 'void',
+    voidReason: 'attendance-corrected-to-excused',
+    reconciliationNote: 'settled-after-void',
+    attendanceCorrectionReviewRequired: true,
+  });
+  assert.equal(settledAfterExcusedVoid.attendanceCorrectionReviewRequired, true);
+  assert.equal(settledAfterExcusedVoid.voidReason, 'attendance-corrected-to-excused');
+  assert.match(
+    attendanceCorrectionReviewNotice(settledAfterExcusedVoid) ?? '',
+    /setelah tagihan dibatalkan karena koreksi presensi menjadi izin/i,
+  );
+
+  const scheduleDeletedSettled = parseBillDocument('b-void-sched', {
+    studentUid: 'u1',
+    amountIdr: 15000,
+    status: 'void',
+    reconciliationNote: 'settled-after-void',
+  });
+  assert.equal(scheduleDeletedSettled.attendanceCorrectionReviewRequired, false);
+  assert.equal(attendanceCorrectionReviewNotice(scheduleDeletedSettled), null);
 });

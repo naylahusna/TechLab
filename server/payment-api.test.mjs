@@ -895,12 +895,14 @@ test('SRS-18: expired/failed webhook resets active bill to unpaid for clean retr
     const body = await voidSettleRes.json();
     assert.equal(body.billStatus, 'void');
     assert.equal(body.reconciliationNote, 'settled-after-void');
+    assert.equal(body.attendanceCorrectionReviewRequired, false);
 
     const storedBill = harness.db.read('bills/bill-1');
     assert.equal(storedBill.status, 'void');
     assert.equal(storedBill.paidOrderId, 'TLB-RETRY-002');
     assert.equal(storedBill.paidAmountIdr, 15000);
     assert.equal(storedBill.reconciliationNote, 'settled-after-void');
+    assert.notEqual(storedBill.attendanceCorrectionReviewRequired, true);
   } finally {
     await harness.close();
   }
@@ -1612,4 +1614,80 @@ test('SRS-22: inbox writer skips non-practitioner recipients and is idempotent p
   assert.equal(await writer({ ...notice, uid: 'ghost' }), 'skipped');
   assert.equal(inboxDocs(db, 'alice').length, 1);
   assert.equal(inboxDocs(db, 'admin').length, 0);
+});
+
+test('SRS-18: late Midtrans settlement after attendance-correction void sets attendanceCorrectionReviewRequired for refund review', async () => {
+  let state = {
+    status_code: '201',
+    transaction_status: 'pending',
+    gross_amount: '15000.00',
+    payment_type: 'qris',
+  };
+  const harness = await startHarness({
+    orderIdFactory: () => 'TLB-CORR-001',
+    midtransFetcher: gatewayHarnessFetcher(() => state, 'TLB-CORR-001'),
+  });
+
+  try {
+    // 1. Student starts checkout while bill is unpaid -> becomes pending with active order.
+    const checkoutRes = await fetch(`${harness.baseUrl}/api/payments/checkout`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok-alice', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ billId: 'bill-1', idempotencyKey: 'corr-1' }),
+    });
+    assert.equal(checkoutRes.status, 200);
+    assert.equal(harness.db.read('bills/bill-1').status, 'pending');
+    assert.equal(harness.db.read('bills/bill-1').activeOrderId, 'TLB-CORR-001');
+
+    // 2. Assistant corrects late attendance to excused -> Cloud Function voids pending bill and clears active checkout.
+    const pendingBill = harness.db.read('bills/bill-1');
+    harness.db.write('bills/bill-1', {
+      ...pendingBill,
+      status: 'void',
+      voidReason: 'attendance-corrected-to-excused',
+      voidedAt: FakeTimestamp.fromMillis(1_764_300_020_000),
+      activeOrderId: null,
+      activeAttemptId: null,
+      activeSnapToken: null,
+      activeCheckoutUrl: null,
+      activeAttemptExpiresAt: null,
+      checkoutClaim: null,
+    });
+
+    // 3. Previously opened Midtrans order settles after the bill was voided.
+    state = {
+      ...state,
+      status_code: '200',
+      transaction_status: 'settlement',
+      settlement_time: '2026-11-28 20:30:00',
+    };
+    const webhookRes = await postWebhook(harness.baseUrl, 'TLB-CORR-001', '200', 'settlement');
+    assert.equal(webhookRes.status, 200);
+    const webhookBody = await webhookRes.json();
+    assert.equal(webhookBody.billStatus, 'void');
+    assert.equal(webhookBody.reconciliationNote, 'settled-after-void');
+    assert.equal(webhookBody.attendanceCorrectionReviewRequired, true);
+
+    const storedBill = harness.db.read('bills/bill-1');
+    assert.equal(storedBill.status, 'void');
+    assert.equal(storedBill.voidReason, 'attendance-corrected-to-excused');
+    assert.equal(storedBill.paidOrderId, 'TLB-CORR-001');
+    assert.equal(storedBill.paidAmountIdr, 15000);
+    assert.equal(storedBill.reconciliationNote, 'settled-after-void');
+    assert.equal(storedBill.attendanceCorrectionReviewRequired, true);
+    assert.ok(storedBill.attendanceCorrectedAt);
+
+    // 4. Bill detail endpoint exposes both flags so BillDetailScreen renders the refund review notice.
+    const detailRes = await fetch(`${harness.baseUrl}/api/payments/bills/bill-1`, {
+      headers: { Authorization: 'Bearer tok-alice' },
+    });
+    assert.equal(detailRes.status, 200);
+    const detailBody = await detailRes.json();
+    assert.equal(detailBody.bill.status, 'void');
+    assert.equal(detailBody.bill.voidReason, 'attendance-corrected-to-excused');
+    assert.equal(detailBody.bill.reconciliationNote, 'settled-after-void');
+    assert.equal(detailBody.bill.attendanceCorrectionReviewRequired, true);
+  } finally {
+    await harness.close();
+  }
 });
