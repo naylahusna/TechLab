@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { enqueue, deliver, checkReceipts } from './delivery.mjs';
+import { enqueue, deliver, checkReceipts, inboxId } from './delivery.mjs';
 
 function database() {
   const records = new Map([['users/p1', { role: 'praktikan' }]]);
@@ -159,4 +159,50 @@ test('firestore.indexes.json declares COLLECTION_GROUP overrides for schedule cl
       `Missing COLLECTION ASCENDING index for notifications.${fieldPath}`,
     );
   }
+});
+
+test('SRS-21/22: enqueue honors per-event roles, stores relation fields, and uses the shared dedup key', async () => {
+  const { db, records } = database();
+  records.set('users/a1', { role: 'asisten' });
+  const event = {
+    recipients: ['p1', 'a1'],
+    roles: ['praktikan'],
+    type: 'payment-status',
+    title: 'Pembayaran denda terverifikasi',
+    body: 'Lunas',
+    path: '/tagihan/bill1',
+    billId: 'bill1',
+    targetId: 'order1',
+    dedupKey: 'pay:bill1:order1:paid',
+  };
+  await enqueue(db, 'trigger-event-1', event);
+  await enqueue(db, 'trigger-event-2-retry', event);
+  const inbox = [...records.entries()].filter(([path]) => path.includes('/notifications/'));
+  assert.equal(inbox.length, 1);
+  assert.equal(inbox[0][0], `users/p1/notifications/${inboxId('pay:bill1:order1:paid', 'p1')}`);
+  assert.equal(inbox[0][1].billId, 'bill1');
+  assert.equal(inbox[0][1].targetId, 'order1');
+  assert.equal(inbox[0][1].type, 'payment-status');
+  assert.equal('scheduleId' in inbox[0][1], false);
+});
+
+test('C06: enqueue re-reads the schedule and drops activity notices once it is tombstoned', async () => {
+  const { db, records } = database();
+  records.set('schedules/sch1', { title: 'UI', deletedAt: new Date() });
+  const opened = {
+    recipients: ['p1'],
+    type: 'session-opened',
+    title: 'Sesi dibuka',
+    body: 'Lab A',
+    path: '/sesi/s1',
+    scheduleId: 'sch1',
+  };
+  await enqueue(db, 'event-open', opened);
+  assert.equal([...records.keys()].some((path) => path.includes('/notifications/')), false);
+
+  // The cancellation notice itself is exempt, so members still learn the schedule was deleted.
+  await enqueue(db, 'event-cancel', { ...opened, type: 'schedule-cancelled', path: '/jadwal' });
+  const inbox = [...records.entries()].filter(([path]) => path.includes('/notifications/'));
+  assert.equal(inbox.length, 1);
+  assert.equal(inbox[0][1].scheduleId, 'sch1');
 });

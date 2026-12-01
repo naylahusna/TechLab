@@ -12,12 +12,14 @@ import {
 } from 'firebase/firestore';
 import { StyleSheet, View } from 'react-native';
 import { AppPage } from '../../components/AppPage';
+import { StatusChip } from '../../components/StatusChip';
 import { Text } from '../../components/Text';
 import { ActionButton } from '../../components/ActionButton';
 import { colors, radius, spacing } from '../../theme/tokens';
 import { useAuth } from '../auth/AuthProvider';
 import { getFirebaseFirestore } from '../../services/firebase/firestore';
 import { dateTime } from '../permission/ui';
+import { deliveryCopy, noticeLink, noticeMeta } from './inbox';
 
 const PAGE_SIZE = 40;
 type Notice = {
@@ -29,35 +31,28 @@ type Notice = {
   delivery?: string;
   createdAt?: import('firebase/firestore').Timestamp | null;
 };
-type NoticeStyle = { label: string; symbol: string; background: string; foreground: string };
+
+type NoticeStyle = { symbol: string; background: string; foreground: string };
 
 const noticeStyles: Record<string, NoticeStyle> = {
-  'session-opened': { label: 'SESI DIBUKA', symbol: '✓', background: colors.paleBlue, foreground: colors.blue },
-  'session-closed': { label: 'SESI DITUTUP', symbol: 'Ⅱ', background: colors.lavender, foreground: colors.navy },
-  'schedule-changed': { label: 'JADWAL BERUBAH', symbol: '↻', background: colors.paleBlue, foreground: colors.blue },
-  'schedule-cancelled': { label: 'JADWAL DIBATALKAN', symbol: '!', background: colors.peach, foreground: colors.danger },
-  'permission-decided': { label: 'KEPUTUSAN IZIN', symbol: '✓', background: colors.lavender, foreground: colors.navy },
-  'bill-created': { label: 'TAGIHAN BARU', symbol: '+', background: colors.peach, foreground: colors.navy },
-  'bill-paid': { label: 'PEMBAYARAN BERHASIL', symbol: '✓', background: colors.lime, foreground: colors.success },
-  'attendance-manual-updated': { label: 'STATUS PRESENSI', symbol: '↻', background: colors.lavender, foreground: colors.navy },
+  'session-opened': { symbol: '✓', background: colors.paleBlue, foreground: colors.blue },
+  'session-closed': { symbol: 'Ⅱ', background: colors.lavender, foreground: colors.navy },
+  'schedule-changed': { symbol: '↻', background: colors.paleBlue, foreground: colors.blue },
+  'schedule-cancelled': { symbol: '!', background: colors.peach, foreground: colors.danger },
+  'session-cancelled': { symbol: '!', background: colors.peach, foreground: colors.danger },
+  'class-cancelled': { symbol: '!', background: colors.peach, foreground: colors.danger },
+  'permission-decided': { symbol: '✓', background: colors.lavender, foreground: colors.navy },
+  'bill-created': { symbol: '+', background: colors.peach, foreground: colors.navy },
+  'bill-paid': { symbol: '✓', background: colors.lime, foreground: colors.success },
+  'payment-status': { symbol: '✓', background: colors.lime, foreground: colors.success },
+  'manual-attendance': { symbol: '↻', background: colors.lavender, foreground: colors.navy },
+  'attendance-manual-updated': { symbol: '↻', background: colors.lavender, foreground: colors.navy },
 };
 
 function noticeStyle(type?: string): NoticeStyle {
   return type && noticeStyles[type]
     ? noticeStyles[type]
-    : { label: 'PEMBERITAHUAN', symbol: '•', background: colors.line, foreground: colors.muted };
-}
-
-function deliveryMessage(delivery?: string): string {
-  if (delivery === 'confirmed') return 'Push terkonfirmasi diterima perangkat.';
-  if (delivery === 'accepted') return 'Push diterima layanan; konfirmasi perangkat belum tersedia.';
-  if (['failed', 'inactive', 'no-device'].includes(delivery ?? ''))
-    return 'Push tidak terkirim. Pemberitahuan ini tetap tersimpan di kotak masuk.';
-  return 'Push sedang diproses. Pemberitahuan tetap bisa dibaca di sini.';
-}
-
-function validNoticePath(path?: string): path is string {
-  return typeof path === 'string' && /^\/(sesi|izin|tagihan)\/[A-Za-z0-9_.-]+$/.test(path);
+    : { symbol: '•', background: colors.line, foreground: colors.muted };
 }
 
 export function NotificationInbox() {
@@ -173,8 +168,11 @@ function Inbox({ uid }: { uid: string }) {
   return (
     <AppPage
       title="Pemberitahuan"
-      subtitle="Pembaruan sesi, jadwal, izin, dan pembayaran praktikum."
-      onBack={() => { if (router.canGoBack()) router.back(); else router.replace('/profil'); }}
+      subtitle="Sesi, jadwal, presensi, keputusan izin, dan tagihan pembayaran."
+      onBack={() => {
+        if (router.canGoBack()) router.back();
+        else router.replace('/profil');
+      }}
     >
       <View style={styles.summary}>
         <Text style={styles.summaryTitle}>Kotak masuk</Text>
@@ -185,54 +183,71 @@ function Inbox({ uid }: { uid: string }) {
 
       {cached && (
         <View style={styles.infoCard}>
-          <Text style={styles.infoText}>Menampilkan data tersimpan. Sambungkan internet untuk melihat pembaruan terbaru.</Text>
+          <Text style={styles.infoText}>
+            Menampilkan data tersimpan. Sambungkan internet untuk melihat pembaruan terbaru.
+          </Text>
         </View>
       )}
       {error && (
         <View style={styles.infoCard}>
-          <Text style={styles.errorText}>Pemberitahuan belum dapat dimuat. Periksa koneksi, lalu coba lagi.</Text>
+          <Text style={styles.errorText}>
+            Pemberitahuan belum dapat dimuat. Periksa koneksi, lalu coba lagi.
+          </Text>
           <ActionButton title="Coba lagi" onPress={() => setRetry((value) => value + 1)} />
         </View>
       )}
       {!loading && !error && visibleItems.length === 0 && (
         <View style={styles.emptyCard}>
-          <View style={styles.emptySymbol}><Text style={styles.emptySymbolText}>✓</Text></View>
+          <View style={styles.emptySymbol}>
+            <Text style={styles.emptySymbolText}>✓</Text>
+          </View>
           <Text style={styles.emptyTitle}>Belum ada pemberitahuan</Text>
-          <Text style={styles.emptyText}>Pembaruan sesi, perubahan jadwal, keputusan izin, serta tagihan akan muncul di sini.</Text>
+          <Text style={styles.emptyText}>
+            Pembaruan sesi, perubahan jadwal, keputusan izin, serta tagihan akan muncul di sini.
+          </Text>
         </View>
       )}
 
       {visibleItems.map((item) => {
-        const meta = noticeStyle(item.type);
-        const targetIsBill = item.path?.startsWith('/tagihan/');
+        const icon = noticeStyle(item.type);
+        const meta = noticeMeta(item.type);
+        const link = noticeLink(item.path);
         return (
           <View key={item.id} style={styles.noticeCard}>
             <View style={styles.noticeTop}>
-              <View style={[styles.symbol, { backgroundColor: meta.background }]}>
-                <Text style={[styles.symbolText, { color: meta.foreground }]}>{meta.symbol}</Text>
+              <View style={[styles.symbol, { backgroundColor: icon.background }]}>
+                <Text style={[styles.symbolText, { color: icon.foreground }]}>{icon.symbol}</Text>
               </View>
               <View style={styles.noticeHeading}>
-                <Text style={styles.category}>{meta.label}</Text>
-                <Text accessibilityRole="header" style={styles.title}>{item.title || 'Pemberitahuan TechLab'}</Text>
+                <StatusChip label={meta.label} tone={meta.tone} />
+                <Text accessibilityRole="header" style={styles.title}>
+                  {item.title || 'Pemberitahuan TechLab'}
+                </Text>
               </View>
             </View>
-            <Text style={styles.body}>{item.body || 'Ada pembaruan untuk kegiatan praktikum kamu.'}</Text>
+            <Text style={styles.body}>
+              {item.body || 'Ada pembaruan untuk kegiatan praktikum kamu.'}
+            </Text>
             <View style={styles.noticeFooter}>
               <Text style={styles.date}>{dateTime(item.createdAt ?? null)}</Text>
-              <Text style={styles.delivery}>{deliveryMessage(item.delivery)}</Text>
+              <Text style={styles.delivery}>{deliveryCopy(item.delivery)}</Text>
             </View>
-            {validNoticePath(item.path) && (
+            {link && (
               <ActionButton
-                title={targetIsBill ? 'Lihat tagihan' : 'Lihat detail'}
+                title={link.label}
                 secondary
-                onPress={() => router.push(item.path as '/izin')}
+                onPress={() => router.push(link.path as '/izin')}
               />
             )}
           </View>
         );
       })}
 
-      {olderError && <Text accessibilityRole="alert" style={styles.errorText}>Pemberitahuan lama gagal dimuat.</Text>}
+      {olderError && (
+        <Text accessibilityRole="alert" style={styles.errorText}>
+          Pemberitahuan lama gagal dimuat.
+        </Text>
+      )}
       {hasMore && !error && (
         <ActionButton
           title={loadingMore ? 'Memuat…' : 'Muat pemberitahuan lama'}
@@ -261,8 +276,7 @@ const styles = StyleSheet.create({
   noticeTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   symbol: { width: 44, height: 44, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   symbolText: { fontSize: 20, fontWeight: '900' },
-  noticeHeading: { flex: 1, gap: 3 },
-  category: { color: colors.muted, fontSize: 9, fontWeight: '900', letterSpacing: 1 },
+  noticeHeading: { flex: 1, gap: 6, alignItems: 'flex-start' },
   title: { color: colors.navy, fontSize: 16, lineHeight: 22, fontWeight: '800' },
   body: { color: colors.navy, fontSize: 14, lineHeight: 21 },
   noticeFooter: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: spacing.sm, gap: 4 },
