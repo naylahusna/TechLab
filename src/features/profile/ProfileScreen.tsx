@@ -150,6 +150,20 @@ export function ProfileScreen() {
           />
         </View>
       )}
+      {auth.isLabAdmin && (
+        <View style={styles.card}>
+          <Text style={styles.role}>Dashboard Aslab</Text>
+          <Text style={styles.copy}>
+            Pantau jumlah lab, praktikan unik, status kegiatan tiap lab, dan pemasukan denda
+            terverifikasi per hari, minggu, atau bulan.
+          </Text>
+          <ActionButton
+            testID="profile-open-aslab-dashboard"
+            title="Buka dashboard Aslab"
+            onPress={() => router.push('/dashboard-aslab')}
+          />
+        </View>
+      )}
       <NotificationSettings />
       <ConfirmationModal
         visible={confirmLogout}
