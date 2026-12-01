@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 
 import { roleLabels } from '../core/roles';
 import { useRole } from '../core/role-context';
@@ -57,15 +58,42 @@ export function AppPage({
                   </Text>
                 </View>
               </View>
-              <Pressable
-                testID="header-profile"
-                accessibilityRole="button"
-                accessibilityLabel={`Buka profil ${currentUser?.name ?? ''}`}
-                onPress={() => router.navigate('/profil')}
-                style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}
-              >
-                <Text style={styles.initials}>{currentUser?.initials}</Text>
-              </Pressable>
+              <View style={styles.topActions}>
+                {!onBack ? (
+                  <Pressable
+                    testID="header-notifications"
+                    accessibilityRole="button"
+                    accessibilityLabel="Buka kotak masuk pemberitahuan"
+                    onPress={() => router.push('/notifikasi')}
+                    style={({ pressed }) => [styles.bellButton, pressed && styles.pressed]}
+                  >
+                    <Svg
+                      width={20}
+                      height={20}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      accessibilityElementsHidden
+                    >
+                      <Path
+                        d="M15 17H5.5a1 1 0 0 1-.8-1.6l1.3-1.7V10a6 6 0 1 1 12 0v3.7l1.3 1.7a1 1 0 0 1-.8 1.6H15Zm0 0a3 3 0 0 1-6 0"
+                        stroke={colors.white}
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </Svg>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  testID="header-profile"
+                  accessibilityRole="button"
+                  accessibilityLabel={`Buka profil ${currentUser?.name ?? ''}`}
+                  onPress={() => router.navigate('/profil')}
+                  style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}
+                >
+                  <Text style={styles.initials}>{currentUser?.initials}</Text>
+                </Pressable>
+              </View>
             </View>
             <Text style={styles.greeting}>Halo, {currentUser?.name}</Text>
             <Text accessibilityRole="header" style={styles.title}>
@@ -156,6 +184,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.lime,
   },
   badgeText: { color: colors.navy, fontSize: 11, fontWeight: '800' },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  bellButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF24',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   avatar: {
     width: 46,
     height: 46,

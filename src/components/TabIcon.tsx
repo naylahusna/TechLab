@@ -2,7 +2,18 @@ import { StyleSheet, View, type ViewStyle } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { colors } from '../theme/tokens';
 
-export type TabIconKind = 'jadwal' | 'catatan' | 'profil' | 'lokasi' | 'izin' | 'users' | 'kelas' | 'lab' | 'maps';
+export type TabIconKind =
+  | 'jadwal'
+  | 'catatan'
+  | 'profil'
+  | 'lokasi'
+  | 'izin'
+  | 'users'
+  | 'kelas'
+  | 'lab'
+  | 'maps'
+  | 'tagihan'
+  | 'dashboard';
 
 export function TabIcon({
   kind,
@@ -50,6 +61,16 @@ export function TabIcon({
           <Path d="m3.5 6 5-2.5 7 2 5-2v14l-5 2.5-7-2-5 2V6Z" stroke={stroke} strokeWidth="1.8" strokeLinejoin="round" />
           <Path d="M8.5 3.8v14M15.5 5.5v14" stroke={stroke} strokeWidth="1.8" />
         </> : null}
+        {kind === 'tagihan' ? <>
+          <Rect x="4.5" y="4" width="15" height="16" rx="2.5" stroke={stroke} strokeWidth="1.8" />
+          <Path d="M8.5 9h7M8.5 13h5M8.5 16.5h3.5" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" />
+        </> : null}
+        {kind === 'dashboard' ? <>
+          <Rect x="3.5" y="4" width="7.2" height="7.2" rx="1.8" stroke={stroke} strokeWidth="1.8" />
+          <Rect x="13.3" y="4" width="7.2" height="7.2" rx="1.8" stroke={stroke} strokeWidth="1.8" />
+          <Rect x="3.5" y="13.3" width="7.2" height="6.7" rx="1.8" stroke={stroke} strokeWidth="1.8" />
+          <Rect x="13.3" y="13.3" width="7.2" height="6.7" rx="1.8" stroke={stroke} strokeWidth="1.8" />
+        </> : null}
         {kind === 'profil' ? <>
           <Circle cx="12" cy="8" r="3.5" stroke={stroke} strokeWidth="1.8" />
           <Path d="M4.5 20a7.5 7.5 0 0 1 15 0" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" />
@@ -60,6 +81,6 @@ export function TabIcon({
 }
 
 const styles = StyleSheet.create({
-  container: { width: 44, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
+  container: { width: 38, height: 34, borderRadius: 17, justifyContent: 'center', alignItems: 'center' },
   selected: { backgroundColor: colors.lime },
 });
