@@ -499,6 +499,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function scheduleIsActive(scheduleId) {
+      let schedulePath = /databases/$(database)/documents/schedules/$(scheduleId);
+      return exists(schedulePath)
+        && get(schedulePath).data.get('archivedAt', null) == null
+        && get(schedulePath).data.get('deletedAt', null) == null;
+    }
+
     function isSessionStatusTransition() {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'studentIds', 'openedAt', 'closedAt', 'cancelledAt', 'openedBy', 'closedBy', 'cancelledBy', 'updatedAt', 'locationSnapshot', 'policySnapshot'])
         && (request.resource.data.studentIds == resource.data.studentIds
@@ -561,7 +568,7 @@ service cloud.firestore {
       allow create: if managesClass(request.resource.data.classId)
         && isValidSession(request.resource.data)
         && sessionId == request.resource.data.scheduleId
-        && exists(/databases/$(database)/documents/schedules/$(request.resource.data.scheduleId))
+        && scheduleIsActive(request.resource.data.scheduleId)
         && get(/databases/$(database)/documents/schedules/$(request.resource.data.scheduleId)).data.classId == request.resource.data.classId
         && request.resource.data.studentIds == get(/databases/$(database)/documents/classes/$(request.resource.data.classId)).data.studentIds
         && request.resource.data.status == 'scheduled'
@@ -577,9 +584,11 @@ service cloud.firestore {
       allow update: if request.resource.data.updatedAt == request.time
         && isValidSession(request.resource.data)
         && (isAssignedAssistant(resource.data.classId) || managesClass(resource.data.classId))
+        && scheduleIsActive(resource.data.scheduleId)
         && isSessionStatusTransition();
       allow update: if request.resource.data.updatedAt == request.time
         && managesClass(resource.data.classId)
+        && scheduleIsActive(resource.data.scheduleId)
         && ((isValidSession(request.resource.data) && isSessionMetadataSync())
           || isSessionRosterSync());
       allow delete: if false;

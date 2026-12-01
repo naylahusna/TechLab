@@ -24,8 +24,10 @@ import {
   type Firestore,
   type Query,
 } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 import { PracticumError } from './errors';
 import { submitAttendanceToServer } from '../attendance-qr/api';
+import { getFirebaseFunctions } from '../../services/firebase/functions';
 import { attendanceId, participantId, PRACTICUM_COLLECTIONS, sessionIdForSchedule } from './ids';
 import type {
   PracticumAttendance,
@@ -1058,6 +1060,14 @@ export function createPracticumRepository(db: Firestore) {
         archivedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    },
+
+    async deleteSchedule(scheduleId: string): Promise<void> {
+      const deleteSchedule = httpsCallable<{ scheduleId: string }, { ok: boolean }>(
+        getFirebaseFunctions(),
+        'deleteSchedule',
+      );
+      await deleteSchedule({ scheduleId });
     },
 
     // SRS-09 — Practicum Session Management

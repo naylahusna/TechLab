@@ -67,7 +67,7 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
     setBusyId(pendingArchive.id);
     setActionError('');
     try {
-      await getPracticumRepository().archiveSchedule(pendingArchive.id);
+      await getPracticumRepository().deleteSchedule(pendingArchive.id);
       setPendingArchive(null);
       await schedules.reload();
       await sessions.reload();
@@ -166,7 +166,7 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
                         <InlineAction label="Edit" onPress={() => openEdit(item.id)} />
                       ) : null}
                       <InlineAction
-                        label="Arsip"
+                        label="Hapus"
                         variant="danger"
                         disabled={busyId === item.id}
                         onPress={() => setPendingArchive(item)}
@@ -217,10 +217,10 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
 
       <ConfirmationModal
         visible={!!pendingArchive}
-        eyebrow="KONFIRMASI ARSIP"
-        title="Arsipkan jadwal ini?"
-        description={`Jadwal ${pendingArchive?.title ?? ''} akan diarsipkan. Riwayat presensi tetap tersimpan.`}
-        confirmLabel="Arsipkan Jadwal"
+        eyebrow="KONFIRMASI HAPUS"
+        title="Hapus kegiatan ini?"
+        description={`Jadwal ${pendingArchive?.title ?? ''}, riwayat presensi, izin, dan pemberitahuan terkait akan dihapus dari tampilan. Tagihan belum lunas dibatalkan; bukti pembayaran yang sudah lunas tetap disimpan.`}
+        confirmLabel="Hapus Kegiatan"
         onConfirm={() => {
           void archive();
         }}

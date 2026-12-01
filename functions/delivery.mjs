@@ -4,6 +4,10 @@ import { FieldValue } from 'firebase-admin/firestore';
 const key = (value) => createHash('sha256').update(value).digest('hex');
 export async function enqueue(db, eventId, event) {
   if (!event) return;
+  if (event.scheduleId) {
+    const schedule = await db.doc(`schedules/${event.scheduleId}`).get();
+    if (!schedule.exists || schedule.data()?.deletedAt || schedule.data()?.archivedAt) return;
+  }
   for (const uid of event.recipients) {
     const profile = await db.doc(`users/${uid}`).get();
     if (!['praktikan', 'asisten', 'admin'].includes(profile.data()?.role)) continue;
@@ -18,6 +22,8 @@ export async function enqueue(db, eventId, event) {
         title: event.title,
         body: event.body.slice(0, 2000),
         path: event.path,
+        ...(event.scheduleId ? { scheduleId: event.scheduleId } : {}),
+        ...(event.sessionId ? { sessionId: event.sessionId } : {}),
         type: event.type,
         ...(event.source ? { source: event.source } : {}),
         ...(event.actionId ? { actionId: event.actionId } : {}),
@@ -33,6 +39,8 @@ export async function enqueue(db, eventId, event) {
           title: event.title,
           body: event.body.slice(0, 2000),
           path: event.path,
+          ...(event.scheduleId ? { scheduleId: event.scheduleId } : {}),
+          ...(event.sessionId ? { sessionId: event.sessionId } : {}),
           ...(event.source ? { source: event.source } : {}),
           ...(event.actionId ? { actionId: event.actionId } : {}),
           ...(typeof event.version === 'number' ? { version: event.version } : {}),
@@ -75,6 +83,19 @@ export async function deliver(db, ref, sender = sendPush) {
   const job = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists || snap.data().state !== 'queued') return null;
+    const data = snap.data();
+    const inboxRef = db.doc(data.inboxPath);
+    const reads = await Promise.all([
+      tx.get(inboxRef),
+      ...(data.scheduleId ? [tx.get(db.doc(`schedules/${data.scheduleId}`))] : []),
+    ]);
+    const inbox = reads[0];
+    const schedule = reads[1];
+    if (!inbox.exists || (data.scheduleId && (!schedule?.exists
+      || schedule.data()?.deletedAt || schedule.data()?.archivedAt))) {
+      tx.update(ref, { state: 'inactive', updatedAt: FieldValue.serverTimestamp() });
+      return null;
+    }
     tx.update(ref, {
       state: 'sending',
       attempts: FieldValue.increment(1),
@@ -90,6 +111,15 @@ export async function deliver(db, ref, sender = sendPush) {
       await ref.update({ state: 'inactive' });
       await db.doc(job.inboxPath).update({ delivery: 'inactive' });
       return;
+    }
+    if (job.scheduleId) {
+      const [schedule, inbox] = await Promise.all([
+        db.doc(`schedules/${job.scheduleId}`).get(), db.doc(job.inboxPath).get(),
+      ]);
+      if (!schedule.exists || schedule.data()?.deletedAt || schedule.data()?.archivedAt || !inbox.exists) {
+        await ref.update({ state: 'inactive', updatedAt: FieldValue.serverTimestamp() });
+        return;
+      }
     }
     const result = await sender(job);
     await ref.update({

@@ -48,6 +48,22 @@ test('event replay creates one private inbox record without a device; source ses
     false,
   );
 });
+test('deleted schedule suppresses late inbox events and queued push delivery', async () => {
+  const { db, records } = database();
+  records.set('schedules/s1', { archivedAt: new Date(), deletedAt: new Date() });
+  await enqueue(db, 'late-event', {
+    recipients: ['p1'], type: 'schedule-changed', title: 'Jadwal', body: 'Berubah',
+    path: '/sesi/s1', scheduleId: 's1', sessionId: 's1',
+  });
+  assert.equal([...records.keys()].some((path) => path.includes('/notifications/')), false);
+
+  records.set('users/p1/notifications/old', {});
+  records.set('notificationDeliveries/old', {
+    state: 'queued', uid: 'p1', token: 'old', inboxPath: 'users/p1/notifications/old', scheduleId: 's1',
+  });
+  await deliver(db, db.doc('notificationDeliveries/old'));
+  assert.equal(records.get('notificationDeliveries/old').state, 'inactive');
+});
 test('logout token removal prevents a queued push from being sent', async () => {
   const { db, records } = database();
   records.set('notificationDeliveries/a', {

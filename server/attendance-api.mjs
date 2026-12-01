@@ -161,6 +161,8 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
         db.doc(`schedules/${session.scheduleId}`).get(),
         db.doc(`attendances/${qr.sessionId}_${req.identity.uid}`).get(),
       ]);
+      if (!scheduleSnap.exists || scheduleSnap.data()?.archivedAt || scheduleSnap.data()?.deletedAt)
+        throw new HttpError(410, 'schedule-deleted', 'Jadwal ini sudah dihapus atau dibatalkan.');
       if (session.classId !== qr.classId || !classSnap.data()?.studentIds?.includes(req.identity.uid))
         throw new HttpError(403, 'not-enrolled', 'Praktikan tidak terdaftar pada kelas ini.');
       res.json({ valid: true, alreadyRecorded: attendanceSnap.exists, attendanceTime: attendanceSnap.exists ? attendanceSnap.data().recordedAt?.toDate?.()?.toISOString?.() ?? null : null, session: { id: qr.sessionId, practicalSubject: classSnap.data()?.courseName ?? '', className: classSnap.data()?.className ?? '', laboratory: scheduleSnap.data()?.location ?? '', startAt: session.startAt.toDate().toISOString(), endAt: session.endAt.toDate().toISOString() } });
@@ -199,6 +201,9 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
         ]);
         if (!sessionSnap.exists) throw new HttpError(404, 'not-found', 'Sesi praktikum tidak ditemukan.');
         const session = sessionSnap.data();
+        const scheduleSnap = await tx.get(db.doc(`schedules/${session.scheduleId}`));
+        if (!scheduleSnap.exists || scheduleSnap.data()?.archivedAt || scheduleSnap.data()?.deletedAt)
+          throw new HttpError(410, 'schedule-deleted', 'Jadwal ini sudah dihapus atau dibatalkan.');
         if (profileSnap.data()?.role !== 'praktikan' || session.classId !== qr.classId
           || !classSnap.data()?.studentIds?.includes(req.identity.uid)
           || !participantSnap.exists || participantSnap.data().leftAt)
@@ -246,6 +251,9 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
         ]);
         if (!sessionSnap.exists) throw new HttpError(404, 'not-found', 'Sesi praktikum tidak ditemukan.');
         const session = sessionSnap.data();
+        const scheduleSnap = await tx.get(db.doc(`schedules/${session.scheduleId}`));
+        if (!scheduleSnap.exists || scheduleSnap.data()?.archivedAt || scheduleSnap.data()?.deletedAt)
+          throw new HttpError(410, 'schedule-deleted', 'Jadwal ini sudah dihapus atau dibatalkan.');
         const currentQr = currentQrSnap.data();
         await validateLiveQr(currentQr, session);
         const [classSnap, profileSnap] = await Promise.all([
