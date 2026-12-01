@@ -7,7 +7,8 @@ export async function enqueue(db, eventId, event) {
   for (const uid of event.recipients) {
     const profile = await db.doc(`users/${uid}`).get();
     if (!['praktikan', 'asisten', 'admin'].includes(profile.data()?.role)) continue;
-    if (event.type === 'session-opened' && profile.data().role !== 'praktikan') continue;
+    if (['session-opened', 'session-closed', 'bill-created', 'bill-paid'].includes(event.type)
+      && profile.data().role !== 'praktikan') continue;
     const tokens = await db.collection('userPushTokens').where('uid', '==', uid).get();
     const id = key(`${eventId}:${uid}`);
     const inbox = db.doc(`users/${uid}/notifications/${id}`);
