@@ -816,7 +816,7 @@ service cloud.firestore {
         && (d.aiSource == null || (d.aiSource is string && d.aiSource.size() <= 500))
         && (d.aiClassifiedAt == null || d.aiClassifiedAt is timestamp)
         && (d.aiError == null || (d.aiError is string && d.aiError.size() <= 300))
-        && (d.aiStatus != 'completed' || ((d.aiCategory is string || d.get('aiSentiment', null) is string) && d.aiConsent && d.aiSource is string && d.aiClassifiedAt is timestamp))
+        && (d.aiStatus != 'completed' || ((d.aiCategory is string || d.get('aiSentiment', null) is string) && d.aiSource is string && d.aiClassifiedAt is timestamp))
         && d.createdAt is timestamp && d.updatedAt is timestamp;
     }
     function eligiblePermission(d) {
@@ -842,7 +842,7 @@ service cloud.firestore {
         && request.resource.data.decidedAt == request.time;
     }
     function permissionClassification() {
-      return isPractitioner() && resource.data.userId == request.auth.uid && resource.data.aiConsent
+      return isPractitioner() && resource.data.userId == request.auth.uid
         && request.resource.data.aiConfidence == null
         && (request.resource.data.aiCategory == null || request.resource.data.aiCategory in ['sakit', 'keluarga', 'kegiatan-kampus', 'lainnya'])
         && (request.resource.data.aiSentiment == null || request.resource.data.aiSentiment in ['negatif', 'netral', 'positif'])

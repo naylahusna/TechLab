@@ -31,7 +31,8 @@ export type Permission = PracticumPermission &
   }>;
 export type Classification = Readonly<{
   aiStatus: 'completed' | 'failed' | 'unavailable';
-  aiCategory: string | null;
+  /** Category is a separate legacy classifier result and is not changed by sentiment analysis. */
+  aiCategory?: string | null;
   aiSentiment: PermissionSentiment | null;
   aiConfidence: number | null;
   aiSource: string | null;

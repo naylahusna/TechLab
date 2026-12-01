@@ -106,10 +106,7 @@ export function createPermissionRepository(db: Firestore) {
           aiConfidence: null,
           aiSource: null,
           aiClassifiedAt: null,
-          aiError:
-            input.aiConsent
-              ? 'Analisis AI belum selesai. Kamu dapat mencoba lagi dari detail pengajuan.'
-              : 'Pemohon tidak memilih analisis AI. Asisten dapat meninjau pengajuan secara manual.',
+          aiError: 'Analisis sentimen lokal belum selesai. Asisten dapat meninjau pengajuan secara manual.',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -158,13 +155,14 @@ export function createPermissionRepository(db: Firestore) {
         const snapshot = await tx.get(ref);
         if (!snapshot.exists()) throw new Error('Pengajuan tidak ditemukan.');
         const p = snapshot.data();
-        if (actor.role !== 'praktikan' || p.userId !== actor.uid || !p.aiConsent || p.status !== 'pending')
+        if (actor.role !== 'praktikan' || p.userId !== actor.uid || p.status !== 'pending')
           throw new Error('Analisis AI tidak dapat dimulai untuk pengajuan ini.');
         if ((p.aiStatus === 'completed' && p.aiSentiment != null) || (p.aiStatus === 'processing' &&
             Date.now() - (p.aiClassifiedAt?.toMillis() ?? 0) < 60000)) return false;
         tx.update(ref, {
-          aiStatus: 'processing', aiCategory: null, aiSentiment: null, aiConfidence: null, aiSource: null,
-          aiError: 'Analisis AI sedang berjalan. Keputusan tetap dibuat oleh asisten.',
+          aiStatus: 'processing', aiSentiment: null, aiConfidence: null,
+          aiSource: 'local:model-edom.json (LinearSVC; eksperimental)',
+          aiError: 'Analisis sentimen lokal sedang berjalan. Keputusan tetap dibuat oleh asisten.',
           aiClassifiedAt: serverTimestamp(), updatedAt: serverTimestamp(),
         });
         return true;
@@ -180,7 +178,6 @@ export function createPermissionRepository(db: Firestore) {
         if (
           actor.role !== 'praktikan' ||
           p.userId !== actor.uid ||
-          !p.aiConsent ||
           (p.status !== 'pending' && p.aiStatus !== 'processing')
         )
           throw new Error('Klasifikasi tidak dapat diubah untuk pengajuan ini.');

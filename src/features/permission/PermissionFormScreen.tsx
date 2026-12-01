@@ -14,14 +14,12 @@ import { getPermissionRepository, usePermissions } from './hooks';
 import { dateTime, InfoCard, ui } from './ui';
 import { useSubmissionAttendance } from './useSubmissionAttendance';
 import { classifySavedPermission } from './classification-service';
-import { PermissionAiConsent } from './PermissionAiControls';
 
 type SubmissionPreview = {
   sessionId: string;
   reason: string;
   kind: PermissionKind;
   description: string;
-  aiConsent: boolean;
 };
 
 export function PermissionFormScreen({ initialSessionId }: { initialSessionId?: string }) {
@@ -44,7 +42,6 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
   const permissions = usePermissions();
   const [sessionId, setSessionId] = useState(initialSessionId ?? '');
   const [reason, setReason] = useState('');
-  const [aiConsent, setAiConsent] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<SubmissionPreview | null>(null);
   const [busy, setBusy] = useState(false);
@@ -111,8 +108,7 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
       setConfirmation({
         sessionId: selected.id,
         ...clean,
-        aiConsent,
-        description: `${profile?.name} · ${profile?.number}\n${title}\n${className}\nMulai: ${dateTime(selected.startAt)}\nSelesai: ${dateTime(selected.endAt)}\n${aiConsent ? 'Sentimen dan kategori alasan dianalisis AI setelah pengajuan' : 'Analisis AI tidak diaktifkan'}\n\n${clean.reason}\n\n${aiConsent ? 'AI akan mulai setelah pengajuan tersimpan.' : 'Asisten akan memeriksa alasan secara manual.'}\nStatus awal akan menjadi Menunggu.`,
+        description: `${profile?.name} · ${profile?.number}\n${title}\n${className}\nMulai: ${dateTime(selected.startAt)}\nSelesai: ${dateTime(selected.endAt)}\nSentimen alasan akan dianalisis lokal di perangkat\n\n${clean.reason}\n\nAnalisis dijalankan setelah pengajuan tersimpan.\nStatus awal akan menjadi Menunggu.`,
       });
     } catch (cause) {
       setError(permissionError(cause));
@@ -134,13 +130,10 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
         sessionId: confirmation.sessionId,
         reason: confirmation.reason,
         kind: confirmation.kind,
-        aiConsent: confirmation.aiConsent,
+        aiConsent: false,
       });
-      if (confirmation.aiConsent) {
-        // Saving permission succeeded first. A failed AI attempt never rolls it back.
-        // The stored initial AI notice offers retry if this background attempt cannot start.
-        void classifySavedPermission(id, profile).catch(() => {});
-      }
+      // Persist first. Local model failures never roll back the permission request.
+      void classifySavedPermission(id, profile, confirmation.reason).catch(() => {});
       if (mounted.current) router.replace({ pathname: '/izin/[id]', params: { id, created: '1' } });
     } catch (cause) {
       if (mounted.current) setError(permissionError(cause));
@@ -252,7 +245,16 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
           </Text>
         </InfoCard> : null}
         {selected && !unavailable ? (
-          <PermissionAiConsent checked={aiConsent} onChange={setAiConsent} disabled={busy} />
+          <InfoCard label="ANALISIS SENTIMEN · DI PERANGKAT" tone="lavender">
+            <Text style={ui.copy}>
+              Setelah pengajuan tersimpan, model sentimen menganalisis alasan langsung di perangkat.
+              Teks alasan tidak dikirim ke layanan AI eksternal.
+            </Text>
+            <Text style={ui.meta}>
+              Model ini masih eksperimental dan dilatih dari komentar evaluasi kuliah, bukan alasan
+              izin praktikum. Hasilnya hanya petunjuk; Asprak tetap meninjau dan memutuskan.
+            </Text>
+          </InfoCard>
         ) : null}
         {permissions.status === 'error' && (
           <ErrorState message={permissions.error!} onRetry={permissions.retry} />
