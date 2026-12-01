@@ -52,7 +52,6 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
   const mounted = useRef(true);
   const sessions = overview.sessions.filter(
     (s) =>
-      s.studentIds.includes(profile!.uid) &&
       s.status !== 'cancelled' &&
       overview.classes.some(
         (c) => c.id === s.classId && !c.archivedAt && c.studentIds.includes(profile!.uid),
