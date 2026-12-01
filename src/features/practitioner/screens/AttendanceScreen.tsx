@@ -121,8 +121,8 @@ export function AttendanceScreen({
         setSucceeded(true);
         setConfirmVisible(false);
       } else setSubmitError(result.reason);
-    } catch {
-      setSubmitError('Presensi gagal dicatat. Silakan coba lagi.');
+    } catch (cause) {
+      setSubmitError(cause instanceof Error ? cause.message : 'Presensi gagal dicatat. Silakan coba lagi.');
     } finally {
       submittingRef.current = false;
       setSubmitting(false);

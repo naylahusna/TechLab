@@ -78,7 +78,12 @@ export type PracticumSession = Readonly<{
     longitude: number;
     radiusMeters: number;
   }> | null;
-  policySnapshot?: Readonly<{ graceMinutes: number | null }> | null;
+  policySnapshot?: Readonly<{
+    graceMinutes: number | null;
+    scheduledStartAt?: Timestamp;
+    courseId?: string;
+    labId?: string;
+  }> | null;
 }>;
 
 /**
@@ -92,6 +97,9 @@ export type PracticumAttendance = Readonly<{
   userId: string;
   status: 'present';
   recordedAt: Timestamp;
+  isLate?: boolean;
+  scheduledStartAt?: Timestamp;
+  graceMinutes?: number;
   latitude: number | null;
   longitude: number | null;
   accuracyMeters: number | null;

@@ -253,6 +253,9 @@ function toSession(snapshot: DocumentSnapshot<DocumentData>): PracticumSession {
     } } : { locationSnapshot: null }),
     ...(policy && typeof policy === 'object' ? { policySnapshot: {
       graceMinutes: typeof policy.graceMinutes === 'number' ? policy.graceMinutes : null,
+      ...(policy.scheduledStartAt ? { scheduledStartAt: asTimestamp(policy.scheduledStartAt) } : {}),
+      ...(typeof policy.courseId === 'string' ? { courseId: policy.courseId } : {}),
+      ...(typeof policy.labId === 'string' ? { labId: policy.labId } : {}),
     } } : { policySnapshot: null }),
   };
 }
@@ -268,6 +271,9 @@ function toAttendance(snapshot: DocumentSnapshot<DocumentData>): PracticumAttend
     userId: asString(data.userId),
     status: 'present',
     recordedAt: asTimestamp(data.recordedAt),
+    ...(typeof data.isLate === 'boolean' ? { isLate: data.isLate } : {}),
+    ...(data.scheduledStartAt ? { scheduledStartAt: asTimestamp(data.scheduledStartAt) } : {}),
+    ...(Number.isInteger(data.graceMinutes) ? { graceMinutes: data.graceMinutes } : {}),
     latitude: typeof data.latitude === 'number' ? data.latitude : null,
     longitude: typeof data.longitude === 'number' ? data.longitude : null,
     accuracyMeters: typeof data.accuracyMeters === 'number' ? data.accuracyMeters : null,
@@ -613,7 +619,12 @@ export function createPracticumRepository(db: Firestore) {
           labId: schedule.labId, name: lab.name,
           latitude: lab.latitude, longitude: lab.longitude, radiusMeters: lab.radiusMeters,
         };
-        patch.policySnapshot = { graceMinutes };
+        patch.policySnapshot = {
+          graceMinutes,
+          scheduledStartAt: schedule.startAt,
+          courseId: classItem.courseId ?? courseLabKey(classItem.courseName),
+          labId: schedule.labId,
+        };
         patch.openedAt = serverTimestamp();
         patch.openedBy = actorId;
       }

@@ -24,7 +24,7 @@ function requireDocumentId(value, label) {
   return value.trim();
 }
 
-export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, publicAppUrl = 'techlab://attendance', qrGenerator = QRCode.toDataURL }) {
+export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFeeAmountIdr = null, publicAppUrl = 'techlab://attendance', qrGenerator = QRCode.toDataURL }) {
   const router = Router();
 
   router.use(async (req, _res, next) => {
@@ -50,6 +50,44 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, public
 
   function requireRole(req, allowed) {
     if (!allowed.includes(req.identity.role)) throw new HttpError(403, 'permission-denied', 'Akun tidak memiliki hak untuk tindakan ini.');
+  }
+
+  function attendanceAndOptionalBill({ tx, attendanceRef, session, sessionId, uid, classId, location, distance, snapshot, source, attendanceCode }) {
+    const recordedAt = Timestamp.now();
+    const scheduledStartAt = session.policySnapshot?.scheduledStartAt ?? session.startAt;
+    const graceMinutes = session.policySnapshot?.graceMinutes;
+    const boundary = millis(scheduledStartAt) + (Number.isInteger(graceMinutes) && graceMinutes >= 0 ? graceMinutes : 0) * 60_000;
+    const isLate = Number.isFinite(boundary) && millis(recordedAt) > boundary;
+    const billRef = db.doc(`bills/${attendanceRef.id}`);
+    const billSnapPromise = isLate && Number.isSafeInteger(lateFeeAmountIdr) && lateFeeAmountIdr > 0
+      ? tx.get(billRef) : Promise.resolve(null);
+    return billSnapPromise.then((billSnap) => {
+      tx.create(attendanceRef, {
+        sessionId, classId, userId: uid, status: 'present', recordedAt,
+        latitude: location.latitude, longitude: location.longitude,
+        accuracyMeters: typeof location.accuracy === 'number' ? location.accuracy : null,
+        distanceMeters: Math.round(distance * 10) / 10,
+        allowedRadiusMeters: snapshot.radiusMeters, locationValidated: true,
+        labName: snapshot.name, source, attendanceCode,
+        isLate, scheduledStartAt, graceMinutes: Number.isInteger(graceMinutes) && graceMinutes >= 0 ? graceMinutes : 0,
+        lateFeeStatus: isLate ? (Number.isSafeInteger(lateFeeAmountIdr) && lateFeeAmountIdr > 0 ? 'bill-created' : 'configuration-required') : 'not-applicable',
+      });
+      if (isLate && Number.isSafeInteger(lateFeeAmountIdr) && lateFeeAmountIdr > 0 && !billSnap.exists) {
+        const classCourseId = session.policySnapshot?.courseId;
+        const labId = session.policySnapshot?.labId ?? snapshot.labId ?? null;
+        tx.create(billRef, {
+          billId: attendanceRef.id, studentUid: uid, attendanceId: attendanceRef.id,
+          sessionId, scheduleId: session.scheduleId ?? null, labId, courseId: classCourseId ?? null,
+          amountIdr: lateFeeAmountIdr, status: 'unpaid',
+          archiveLabel: session.title ?? session.name ?? null,
+          activeOrderId: null, activeCheckoutUrl: null, latestOrderId: null,
+          latestGatewayStatus: null, paidOrderId: null, paidAmountIdr: null,
+          paymentType: null, reconciliationNote: null, duplicatePaymentDetected: false,
+          duplicatePaidOrderIds: [], createdAt: recordedAt, paidAt: null, updatedAt: recordedAt,
+        });
+      }
+      return { recordedAt, isLate };
+    });
   }
 
   async function assistantCanManage(req, classId, tx) {
@@ -179,16 +217,8 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, public
         if (attendanceSnap.exists) throw new HttpError(409, 'already-recorded', 'Kamu sudah presensi pada sesi ini.');
         if (permissionSnap.exists && ['pending', 'approved'].includes(permissionSnap.data().status))
           throw new HttpError(409, 'permission-pending', 'Presensi tidak tersedia karena pengajuan izin sedang menunggu atau disetujui.');
-        const now = Timestamp.now();
-        tx.create(attendanceRef, {
-          sessionId, classId: qr.classId, userId: req.identity.uid, status: 'present',
-          recordedAt: FieldValue.serverTimestamp(), latitude: location.latitude, longitude: location.longitude,
-          accuracyMeters: typeof location.accuracy === 'number' ? location.accuracy : null,
-          distanceMeters: Math.round(distance * 10) / 10,
-          allowedRadiusMeters: snapshot.radiusMeters, locationValidated: true,
-          labName: snapshot.name, source: 'qr', attendanceCode,
-        });
-        result = { alreadyRecorded: false, attendanceTime: now.toDate().toISOString(), sessionId };
+        const saved = await attendanceAndOptionalBill({ tx, attendanceRef, session, sessionId, uid: req.identity.uid, classId: qr.classId, location, distance, snapshot, source: 'qr', attendanceCode });
+        result = { alreadyRecorded: false, attendanceTime: saved.recordedAt.toDate().toISOString(), isLate: saved.isLate, sessionId };
       });
       res.json(result);
     } catch (error) { next(error); }
@@ -239,16 +269,8 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, public
         }
         if (permissionSnap.exists && ['pending', 'approved'].includes(permissionSnap.data().status))
           throw new HttpError(409, 'permission-pending', 'Presensi tidak tersedia karena pengajuan izin sedang menunggu atau disetujui.');
-        const now = Timestamp.now();
-        tx.create(attendanceRef, {
-          sessionId: qr.sessionId, classId: qr.classId, userId: req.identity.uid, status: 'present',
-          recordedAt: FieldValue.serverTimestamp(), latitude: location.latitude, longitude: location.longitude,
-          accuracyMeters: typeof location.accuracy === 'number' ? location.accuracy : null,
-          distanceMeters: Math.round(distance * 10) / 10, allowedRadiusMeters: snapshot.radiusMeters,
-          locationValidated: true, labName: snapshot.name, source: 'qr',
-          attendanceCode: currentQr.attendanceCode ?? currentQr.tokenHash,
-        });
-        result = { alreadyRecorded: false, attendanceTime: now.toDate().toISOString(), name: req.identity.name ?? '', nim: req.identity.number ?? '' };
+        const saved = await attendanceAndOptionalBill({ tx, attendanceRef, session, sessionId: qr.sessionId, uid: req.identity.uid, classId: qr.classId, location, distance, snapshot, source: 'qr', attendanceCode: currentQr.attendanceCode ?? currentQr.tokenHash });
+        result = { alreadyRecorded: false, attendanceTime: saved.recordedAt.toDate().toISOString(), isLate: saved.isLate, name: req.identity.name ?? '', nim: req.identity.number ?? '' };
       });
       res.json({ ...result, sessionId: qr.sessionId });
     } catch (error) { next(error); }

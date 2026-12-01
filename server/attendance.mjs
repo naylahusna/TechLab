@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 import { createAttendanceRouter, attendanceErrorHandler } from './attendance-api.mjs';
 import { createAsprakAssignmentRouter } from './asprak-assignments.mjs';
 
-export function createAttendanceApp({ db, auth, fieldValue = FieldValue, timestamp = Timestamp, publicAppUrl, allowedOrigins, qrGenerator }) {
+export function createAttendanceApp({ db, auth, fieldValue = FieldValue, timestamp = Timestamp, lateFeeAmountIdr = null, publicAppUrl, allowedOrigins, qrGenerator }) {
   const app = express();
   const origins = new Set((allowedOrigins ?? []).map((item) => item.trim()).filter(Boolean));
   app.disable('x-powered-by');
@@ -19,7 +19,7 @@ export function createAttendanceApp({ db, auth, fieldValue = FieldValue, timesta
   }, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type'], maxAge: 600 }));
   app.use(express.json({ limit: '16kb' }));
   app.get('/healthz', (_req, res) => res.json({ ok: true }));
-  app.use('/api/attendance', createAttendanceRouter({ db, auth, FieldValue: fieldValue, Timestamp: timestamp, publicAppUrl, qrGenerator }));
+  app.use('/api/attendance', createAttendanceRouter({ db, auth, FieldValue: fieldValue, Timestamp: timestamp, lateFeeAmountIdr, publicAppUrl, qrGenerator }));
   app.use('/api/asprak-assignments', createAsprakAssignmentRouter({ db, auth, FieldValue: fieldValue }));
   app.use(attendanceErrorHandler);
   return app;
@@ -37,7 +37,10 @@ export function startAttendanceServer(env = process.env) {
   const firebaseApp = getApps().length ? getApp() : initializeApp({ credential, projectId });
   const origins = [env.FRONTEND_URL, ...(env.CORS_ALLOWED_ORIGINS ?? '').split(',')].filter(Boolean);
   if (!origins.length) throw new Error('Isi FRONTEND_URL atau CORS_ALLOWED_ORIGINS di server/.env.');
-  const app = createAttendanceApp({ db: getFirestore(firebaseApp), auth: getAuth(firebaseApp), publicAppUrl: env.PUBLIC_APP_URL || 'techlab://attendance', allowedOrigins: origins });
+  const feeRaw = env.LATE_ATTENDANCE_FEE_IDR;
+  const lateFeeAmountIdr = typeof feeRaw === 'string' && /^\d+$/.test(feeRaw) && Number.isSafeInteger(Number(feeRaw)) && Number(feeRaw) > 0
+    ? Number(feeRaw) : null;
+  const app = createAttendanceApp({ db: getFirestore(firebaseApp), auth: getAuth(firebaseApp), lateFeeAmountIdr, publicAppUrl: env.PUBLIC_APP_URL || 'techlab://attendance', allowedOrigins: origins });
   const port = Number(env.PORT || 8788);
   const host = env.HOST || '0.0.0.0';
   const server = app.listen(port, host, () => console.log(`Attendance API listening on http://${host}:${port}`));
