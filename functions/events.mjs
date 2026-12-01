@@ -13,6 +13,8 @@ export function sessionOpened(before, after, classItem, schedule, sessionId) {
     title: 'Presensi praktikum dibuka',
     body: `${classItem.courseName} · ${classItem.className} · ${schedule.title} · ${schedule.location}. Sesi presensi telah dibuka.`,
     path: `/sesi/${sessionId}`,
+    scheduleId: after.scheduleId ?? sessionId,
+    sessionId,
     classId: after.classId,
   };
 }
@@ -26,6 +28,8 @@ export function sessionClosed(before, after, classItem, schedule, sessionId) {
     title: 'Sesi praktikum ditutup',
     body: `${classItem.courseName} · ${classItem.className} · ${schedule.title} · ${schedule.location}. Sesi presensi telah ditutup.`,
     path: `/sesi/${sessionId}`,
+    scheduleId: after.scheduleId ?? sessionId,
+    sessionId,
     classId: after.classId,
   };
 }
@@ -60,6 +64,8 @@ export function scheduleChanged(before, after, classItem, id) {
     body: `${classItem.courseName} · ${classItem.className} · ${after.title}. ${changes.join('. ')}`,
     classId: after.classId,
     path: `/sesi/${id}`,
+    scheduleId: id,
+    sessionId: id,
   };
 }
 export function sessionCancelled(before, after, classItem, schedule, id) {
@@ -79,9 +85,11 @@ export function sessionCancelled(before, after, classItem, schedule, id) {
     body: `${classItem.courseName} · ${classItem.className} · ${schedule.title} · ${schedule.location}. Sesi dibatalkan.`,
     classId: after.classId,
     path: `/sesi/${id}`,
+    scheduleId: after.scheduleId ?? id,
+    sessionId: id,
   };
 }
-export function permissionDecided(before, after, id) {
+export function permissionDecided(before, after, id, scheduleId = null) {
   if (
     !before ||
     !after ||
@@ -96,6 +104,7 @@ export function permissionDecided(before, after, id) {
     title: rejected ? 'Pengajuan izin ditolak' : 'Pengajuan izin disetujui',
     body: `${after.className} · ${after.sessionTitle}. Izin ${rejected ? 'ditolak' : 'disetujui'} oleh asisten.${rejected ? ` Alasan: ${after.decisionReason || 'Lihat catatan asisten pada detail izin.'}` : ''}`,
     path: `/izin/${id}`,
+    ...(scheduleId ? { scheduleId, sessionId: after.sessionId } : {}),
     classId: after.classId,
   };
 }
@@ -114,6 +123,8 @@ export function billCreated(bill, billId) {
     title: 'Tagihan praktikum baru',
     body: `${bill.archiveLabel || 'Denda keterlambatan praktikum'} · ${formatIdr(bill.amountIdr)}. Tagihan baru telah ditambahkan.`,
     path: `/tagihan/${billId}`,
+    ...(bill.scheduleId ? { scheduleId: bill.scheduleId } : {}),
+    ...(bill.sessionId ? { sessionId: bill.sessionId } : {}),
     classId: bill.classId ?? null,
   };
 }
@@ -127,11 +138,13 @@ export function billPaid(before, after, billId) {
     title: 'Pembayaran berhasil',
     body: `${after.archiveLabel || 'Tagihan praktikum'} · ${formatIdr(after.paidAmountIdr ?? after.amountIdr)}. Pembayaran telah dikonfirmasi.`,
     path: `/tagihan/${billId}`,
+    ...(after.scheduleId ? { scheduleId: after.scheduleId } : {}),
+    ...(after.sessionId ? { sessionId: after.sessionId } : {}),
     classId: after.classId ?? null,
   };
 }
 
-export function attendanceOverrideChanged(before, after, id) {
+export function attendanceOverrideChanged(before, after, id, scheduleId = null) {
   if (!after || after.source !== 'assistant-manual' || !after.actionId
     || (before?.actionId && before.actionId === after.actionId)) return null;
   const labels = { present: 'Hadir', excused: 'Izin', absent: 'Tidak Hadir', pending: 'Belum Presensi' };
@@ -141,6 +154,7 @@ export function attendanceOverrideChanged(before, after, id) {
     title: 'Status presensi diperbarui',
     body: `Asisten memperbarui status presensimu menjadi ${labels[after.status] ?? 'Belum Presensi'}. Alasan: ${after.reason || 'Tidak dicantumkan.'}`,
     path: `/sesi/${after.sessionId}`,
+    ...(scheduleId ? { scheduleId, sessionId: after.sessionId } : {}),
     classId: after.classId,
     source: after.source,
     actionId: after.actionId,

@@ -1,9 +1,11 @@
 import { initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { onDocumentUpdated, onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { sessionOpened, sessionClosed, scheduleChanged, sessionCancelled, permissionDecided, attendanceOverrideChanged, billCreated, billPaid } from './events.mjs';
 import { enqueue, deliver, checkReceipts, maintainDeliveries } from './delivery.mjs';
+import { cleanupDeletedSchedule } from './schedule-cleanup.mjs';
 
 initializeApp();
 const db = getFirestore();
@@ -40,23 +42,70 @@ export const notifyScheduleChanged = onDocumentUpdated(
   async (event) => {
     const before = event.data.before.data(),
       after = event.data.after.data();
+    if (after.deletedAt || after.archivedAt) return;
     const klass = await db.doc(`classes/${after.classId}`).get();
     if (klass.exists)
       await enqueue(db, event.id, scheduleChanged(before, after, klass.data(), event.params.id));
   },
 );
+export const cleanupScheduleDeletion = onDocumentUpdated(
+  { ...options, timeoutSeconds: 540, memory: '1GiB', document: 'schedules/{id}' },
+  async (event) => {
+    const before = event.data.before.data();
+    const after = event.data.after.data();
+    if (!after.deletedAt || before.deletedAt || after.cleanupCompletedAt) return;
+    await cleanupDeletedSchedule(db, event.params.id);
+  },
+);
+export const deleteSchedule = onCall({ region: options.region }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Silakan login kembali.');
+  const scheduleId = request.data?.scheduleId;
+  if (typeof scheduleId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(scheduleId))
+    throw new HttpsError('invalid-argument', 'Jadwal tidak valid.');
+
+  const scheduleRef = db.doc(`schedules/${scheduleId}`);
+  const result = await db.runTransaction(async (tx) => {
+    const scheduleSnap = await tx.get(scheduleRef);
+    if (!scheduleSnap.exists) throw new HttpsError('not-found', 'Jadwal tidak ditemukan.');
+    const schedule = scheduleSnap.data();
+    const [userSnap, classSnap, scopeSnap] = await Promise.all([
+      tx.get(db.doc(`users/${uid}`)),
+      tx.get(db.doc(`classes/${schedule.classId}`)),
+      tx.get(db.doc(`aslabScopes/${uid}`)),
+    ]);
+    const courses = scopeSnap.data()?.courseNames;
+    if (userSnap.data()?.role !== 'admin' || !classSnap.exists
+      || classSnap.data()?.archivedAt != null || !Array.isArray(courses)
+      || !courses.includes(classSnap.data()?.courseName))
+      throw new HttpsError('permission-denied', 'Jadwal berada di luar cakupan Aslab.');
+    if (schedule.deletedAt) return { alreadyDeleted: true };
+
+    tx.update(scheduleRef, {
+      archivedAt: schedule.archivedAt ?? FieldValue.serverTimestamp(),
+      deletedAt: FieldValue.serverTimestamp(),
+      deletedBy: uid,
+      deletionId: `delete-${scheduleId}`,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return { alreadyDeleted: false };
+  });
+  return { ok: true, ...result };
+});
 export const dispatchPush = onDocumentCreated(
   { ...options, document: 'notificationDeliveries/{id}' },
   async (event) => deliver(db, event.data.ref),
 );
 export const notifyPermissionDecided = onDocumentUpdated(
   { ...options, document: 'permissions/{id}' },
-  async (event) =>
-    enqueue(
-      db,
-      event.id,
-      permissionDecided(event.data.before.data(), event.data.after.data(), event.params.id),
-    ),
+  async (event) => {
+    const after = event.data.after.data();
+    const session = await db.doc(`sessions/${after.sessionId}`).get();
+    if (!session.exists) return;
+    await enqueue(db, event.id, permissionDecided(
+      event.data.before.data(), after, event.params.id, session.data().scheduleId,
+    ));
+  },
 );
 export const notifyBillCreated = onDocumentCreated(
   { ...options, document: 'bills/{id}' },
@@ -75,7 +124,11 @@ export const notifyAttendanceOverrideChanged = onDocumentWritten(
   async (event) => {
     const before = event.data?.before.exists ? event.data.before.data() : null;
     const after = event.data?.after.exists ? event.data.after.data() : null;
-    await enqueue(db, event.id, attendanceOverrideChanged(before, after, event.params.id));
+    const session = after?.sessionId ? await db.doc(`sessions/${after.sessionId}`).get() : null;
+    if (!session?.exists) return;
+    await enqueue(db, event.id, attendanceOverrideChanged(
+      before, after, event.params.id, session.data().scheduleId,
+    ));
   },
 );
 export const monitorPushDelivery = onSchedule(
