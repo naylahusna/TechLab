@@ -4,9 +4,13 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { StatusChip } from '../../components/StatusChip';
 import { Text } from '../../components/Text';
+import { roleLabels } from '../../core/roles';
 import { colors, radius, spacing } from '../../theme/tokens';
+import { useAuth } from '../auth/AuthProvider';
 import { PracticumHeader } from '../practicum/components/PracticumHeader';
 import { EmptyState, ErrorState, LoadingState } from '../practicum/components/StateViews';
+import { initialsFor } from '../practicum/profile-view';
+import { ScreenHeader } from '../practitioner/components/ScreenHeader';
 import { useMyBills } from './hooks';
 import {
   billArchiveNotice,
@@ -18,8 +22,9 @@ import {
 } from './summary';
 import { billStatusLabels, formatIdr, formatPaymentDateTime } from './types';
 
-export function BillListScreen() {
+export function BillListScreen({ embeddedInTab = false }: { embeddedInTab?: boolean }) {
   const router = useRouter();
+  const { profile } = useAuth();
   const resource = useMyBills();
   const [activeFilter, setActiveFilter] = useState<BillFilter>('all');
 
@@ -30,15 +35,25 @@ export function BillListScreen() {
 
   return (
     <View style={styles.screen}>
-      <PracticumHeader
-        title="Tagihan & riwayat."
-        eyebrow="Praktikan · Pembayaran denda"
-        subtitle="Rincian tagihan dan riwayat percobaan pembayaran persisten dari server."
-        onBack={() => {
-          if (router.canGoBack()) router.back();
-          else router.replace('/profil');
-        }}
-      />
+      {embeddedInTab ? (
+        <ScreenHeader
+          title="Tagihan & Riwayat"
+          subtitle="Pantau denda keterlambatan, checkout Midtrans Sandbox, dan riwayat pembayaran terverifikasi."
+          roleLabel={profile ? roleLabels[profile.role] : 'Praktikan'}
+          greeting={profile?.name}
+          initials={profile ? initialsFor(profile.name) : undefined}
+        />
+      ) : (
+        <PracticumHeader
+          title="Tagihan & riwayat."
+          eyebrow="Praktikan · Pembayaran denda"
+          subtitle="Rincian tagihan dan riwayat percobaan pembayaran persisten dari server."
+          onBack={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/profil');
+          }}
+        />
+      )}
       <ScrollView contentContainerStyle={styles.content}>
         {resource.status === 'loading' && <LoadingState message="Memuat daftar tagihan…" />}
         {resource.status === 'error' && (

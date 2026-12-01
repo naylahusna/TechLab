@@ -23,7 +23,7 @@ export function noticeMeta(type: unknown): { label: string; tone: NoticeTone } {
 }
 
 const DETAIL_PATH = /^\/(sesi|izin|tagihan)\/[A-Za-z0-9_.-]+$/;
-const LIST_PATHS = new Set(['/jadwal', '/tagihan']);
+const LIST_PATHS = new Set(['/jadwal', '/tagihan', '/dashboard-aslab']);
 
 /** Only in-app routes we know are safe to open from an inbox record. */
 export function noticeLink(path: unknown): { path: string; label: string } | null {
@@ -32,7 +32,15 @@ export function noticeLink(path: unknown): { path: string; label: string } | nul
     return { path, label: path.startsWith('/tagihan/') ? 'Lihat tagihan' : 'Lihat detail' };
   }
   if (LIST_PATHS.has(path)) {
-    return { path, label: path === '/jadwal' ? 'Lihat jadwal' : 'Lihat tagihan' };
+    return {
+      path,
+      label:
+        path === '/jadwal'
+          ? 'Lihat jadwal'
+          : path === '/dashboard-aslab'
+            ? 'Lihat dashboard'
+            : 'Lihat tagihan',
+    };
   }
   return null;
 }

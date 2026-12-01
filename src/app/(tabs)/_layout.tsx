@@ -14,8 +14,18 @@ export default function TabsLayout() {
   const pathname = usePathname();
   if (!currentUser) return <Redirect href="/" />;
   const isAdmin = currentUser.role === 'admin';
-  if (isAdmin && ['/jadwal', '/catatan', '/izin'].includes(pathname)) {
+  const isPractitioner = currentUser.role === 'praktikan';
+  if (isAdmin && ['/jadwal', '/catatan', '/izin', '/tagihan'].includes(pathname)) {
     return <Redirect href="/kelola-pengguna" />;
+  }
+  if (
+    !isAdmin &&
+    ['/dashboard-aslab', '/kelola-kelas', '/kelola-pengguna', '/lokasi'].includes(pathname)
+  ) {
+    return <Redirect href="/jadwal" />;
+  }
+  if (!isPractitioner && pathname === '/tagihan') {
+    return <Redirect href="/jadwal" />;
   }
   const navigation = navigationFor(currentUser.role);
   return (
@@ -28,12 +38,12 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: colors.muted,
         tabBarLabelStyle: {
           fontFamily: typography.family,
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: '700',
-          marginTop: 5,
+          marginTop: 4,
         },
         tabBarStyle: {
-          height: 76 + insets.bottom,
+          height: 74 + insets.bottom,
           paddingBottom: Math.max(insets.bottom, spacing.sm),
           paddingTop: spacing.sm,
           backgroundColor: colors.white,
@@ -44,6 +54,17 @@ export default function TabsLayout() {
         sceneStyle: { backgroundColor: colors.background },
       }}
     >
+      <Tabs.Screen
+        name="dashboard-aslab"
+        options={{
+          title: 'Dasbor',
+          href: isAdmin ? undefined : null,
+          tabBarButtonTestID: 'tab-dashboard-aslab',
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon kind="dashboard" color={color} selected={focused} />
+          ),
+        }}
+      />
       <Tabs.Screen
         name="jadwal"
         options={{
@@ -80,7 +101,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="izin"
         options={{
-          title: currentUser.role === 'asisten' ? 'Tinjau Izin' : 'Izin Saya',
+          title: 'Izin',
           href: isAdmin ? null : undefined,
           tabBarButtonTestID: 'tab-izin',
           tabBarIcon: ({ color, focused }) => (
@@ -89,9 +110,20 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="tagihan"
+        options={{
+          title: 'Tagihan',
+          href: isPractitioner ? undefined : null,
+          tabBarButtonTestID: 'tab-tagihan',
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon kind="tagihan" color={color} selected={focused} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="kelola-pengguna"
         options={{
-          title: 'Kelola Pengguna',
+          title: 'Pengguna',
           href: isAdmin ? undefined : null,
           tabBarButtonTestID: 'tab-kelola-pengguna',
           tabBarIcon: ({ color, focused }) => (
