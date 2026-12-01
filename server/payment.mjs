@@ -10,6 +10,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { createMidtransClient, MIDTRANS_SANDBOX_API_URL, MIDTRANS_SANDBOX_SNAP_URL } from './midtrans.mjs';
 import { createPaymentRouter, paymentErrorHandler } from './payment-api.mjs';
+import { createPaymentInboxWriter } from './payment-notifications.mjs';
 
 dns.setDefaultResultOrder('ipv4first');
 
@@ -35,6 +36,7 @@ export function createPaymentApp({
   finishUrl,
   now,
   orderIdFactory,
+  notifyPaymentStatus,
 }) {
   const app = express();
   const origins = new Set(allowedOrigins.map((item) => item.trim()).filter(Boolean));
@@ -65,6 +67,7 @@ export function createPaymentApp({
       finishUrl,
       now,
       orderIdFactory,
+      notifyPaymentStatus,
     }),
   );
   app.use(paymentErrorHandler);
@@ -114,12 +117,19 @@ export function buildPaymentAppFromEnv(env = process.env, { requireMidtransKey =
     : null;
 
   const origins = [env.FRONTEND_URL, ...(env.CORS_ALLOWED_ORIGINS ?? '').split(',')].filter(Boolean);
+  const db = getFirestore(firebaseApp);
   return createPaymentApp({
-    db: getFirestore(firebaseApp),
+    db,
     auth: getAuth(firebaseApp),
     midtrans,
     allowedOrigins: origins,
     finishUrl: env.MIDTRANS_FINISH_URL || undefined,
+    // SRS-22 / D06: set to 'off' once Cloud Functions (Blaze) own payment notifications and push.
+    notifyPaymentStatus: createPaymentInboxWriter({
+      db,
+      FieldValue,
+      enabled: (env.PAYMENT_INBOX_NOTIFICATIONS ?? 'on').trim().toLowerCase() !== 'off',
+    }),
   });
 }
 
