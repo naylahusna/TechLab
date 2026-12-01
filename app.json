@@ -6,21 +6,27 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/logo.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "imageWidth": 240,
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFFFF"
+    },
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/logo.png",
-        "monochromeImage": "./assets/logo.png"
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/logo-foreground.png",
+        "monochromeImage": "./assets/logo-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.TechLab"
     },
     "web": {
-      "favicon": "./assets/logo.png"
+      "favicon": "./assets/favicon.png"
     },
     "plugins": [
       "expo-notifications",
