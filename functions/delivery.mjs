@@ -1,20 +1,52 @@
 import { createHash } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 
+import { isTombstoned } from './events.mjs';
+
 const key = (value) => createHash('sha256').update(value).digest('hex');
+/** Inbox document id. Shared with server/payment-notifications.mjs so both writers dedupe each other. */
+export const inboxId = (eventKey, uid) => key(`${eventKey}:${uid}`);
+const ACTIVE_ROLES = ['praktikan', 'asisten', 'admin'];
+const PRACTITIONER_ONLY_TYPES = new Set([
+  'session-opened',
+  'session-closed',
+  'bill-created',
+  'bill-paid',
+  'payment-status',
+  'manual-attendance',
+  'attendance-manual-updated',
+]);
+const RELATION_FIELDS = ['classId', 'scheduleId', 'sessionId', 'billId', 'targetId'];
+// These events announce the deletion itself, so a tombstoned/archived schedule must not block them.
+const TOMBSTONE_EXEMPT = new Set(['schedule-cancelled', 'class-cancelled']);
+
 export async function enqueue(db, eventId, event) {
   if (!event) return;
-  if (event.scheduleId) {
+  // C06: re-read the schedule right before writing; a deletion/archive that raced the trigger wins.
+  if (event.scheduleId && !TOMBSTONE_EXEMPT.has(event.type)) {
     const schedule = await db.doc(`schedules/${event.scheduleId}`).get();
-    if (!schedule.exists || schedule.data()?.deletedAt || schedule.data()?.archivedAt) return;
+    if (!schedule.exists || isTombstoned(schedule.data()) || schedule.data()?.archivedAt != null)
+      return;
   }
+  const eventKey = event.dedupKey ?? eventId;
+  const allowedRoles =
+    event.roles ?? (PRACTITIONER_ONLY_TYPES.has(event.type) ? ['praktikan'] : ACTIVE_ROLES);
+  const relations = Object.fromEntries(
+    RELATION_FIELDS.filter((field) => typeof event[field] === 'string' && event[field]).map(
+      (field) => [field, event[field]],
+    ),
+  );
+  const auditFields = {
+    ...(event.source ? { source: event.source } : {}),
+    ...(event.actionId ? { actionId: event.actionId } : {}),
+    ...(typeof event.version === 'number' ? { version: event.version } : {}),
+  };
   for (const uid of event.recipients) {
     const profile = await db.doc(`users/${uid}`).get();
-    if (!['praktikan', 'asisten', 'admin'].includes(profile.data()?.role)) continue;
-    if (['session-opened', 'session-closed', 'bill-created', 'bill-paid'].includes(event.type)
-      && profile.data().role !== 'praktikan') continue;
+    const role = profile.data()?.role;
+    if (!ACTIVE_ROLES.includes(role) || !allowedRoles.includes(role)) continue;
     const tokens = await db.collection('userPushTokens').where('uid', '==', uid).get();
-    const id = key(`${eventId}:${uid}`);
+    const id = inboxId(eventKey, uid);
     const inbox = db.doc(`users/${uid}/notifications/${id}`);
     await db.runTransaction(async (tx) => {
       if ((await tx.get(inbox)).exists) return;
@@ -22,12 +54,9 @@ export async function enqueue(db, eventId, event) {
         title: event.title,
         body: event.body.slice(0, 2000),
         path: event.path,
-        ...(event.scheduleId ? { scheduleId: event.scheduleId } : {}),
-        ...(event.sessionId ? { sessionId: event.sessionId } : {}),
         type: event.type,
-        ...(event.source ? { source: event.source } : {}),
-        ...(event.actionId ? { actionId: event.actionId } : {}),
-        ...(typeof event.version === 'number' ? { version: event.version } : {}),
+        ...relations,
+        ...auditFields,
         createdAt: FieldValue.serverTimestamp(),
         delivery: tokens.empty ? 'no-device' : 'queued',
       });
@@ -36,14 +65,12 @@ export async function enqueue(db, eventId, event) {
           uid,
           inboxPath: inbox.path,
           token: token.id,
+          type: event.type,
           title: event.title,
           body: event.body.slice(0, 2000),
           path: event.path,
-          ...(event.scheduleId ? { scheduleId: event.scheduleId } : {}),
-          ...(event.sessionId ? { sessionId: event.sessionId } : {}),
-          ...(event.source ? { source: event.source } : {}),
-          ...(event.actionId ? { actionId: event.actionId } : {}),
-          ...(typeof event.version === 'number' ? { version: event.version } : {}),
+          ...relations,
+          ...auditFields,
           state: 'queued',
           attempts: 0,
           createdAt: FieldValue.serverTimestamp(),
@@ -69,7 +96,13 @@ export async function sendPush(payload, fetcher = fetch) {
       body: [...String(payload.body ?? '')].slice(0, 500).join(''),
       sound: 'default',
       channelId: 'practicum',
-      data: { path: payload.path, ownerId: payload.uid, source: payload.source ?? null, actionId: payload.actionId ?? null, version: payload.version ?? null },
+      data: {
+        path: payload.path,
+        ownerId: payload.uid,
+        source: payload.source ?? null,
+        actionId: payload.actionId ?? null,
+        version: payload.version ?? null,
+      },
     }),
   });
   if (!response.ok) throw new Error('push-unavailable');
@@ -84,15 +117,18 @@ export async function deliver(db, ref, sender = sendPush) {
     const snap = await tx.get(ref);
     if (!snap.exists || snap.data().state !== 'queued') return null;
     const data = snap.data();
+    const checkSchedule = Boolean(data.scheduleId) && !TOMBSTONE_EXEMPT.has(data.type);
     const inboxRef = db.doc(data.inboxPath);
     const reads = await Promise.all([
       tx.get(inboxRef),
-      ...(data.scheduleId ? [tx.get(db.doc(`schedules/${data.scheduleId}`))] : []),
+      ...(checkSchedule ? [tx.get(db.doc(`schedules/${data.scheduleId}`))] : []),
     ]);
     const inbox = reads[0];
     const schedule = reads[1];
-    if (!inbox.exists || (data.scheduleId && (!schedule?.exists
-      || schedule.data()?.deletedAt || schedule.data()?.archivedAt))) {
+    if (
+      !inbox.exists ||
+      (checkSchedule && (!schedule?.exists || isTombstoned(schedule.data()) || schedule.data()?.archivedAt != null))
+    ) {
       tx.update(ref, { state: 'inactive', updatedAt: FieldValue.serverTimestamp() });
       return null;
     }
@@ -112,11 +148,17 @@ export async function deliver(db, ref, sender = sendPush) {
       await db.doc(job.inboxPath).update({ delivery: 'inactive' });
       return;
     }
-    if (job.scheduleId) {
+    if (job.scheduleId && !TOMBSTONE_EXEMPT.has(job.type)) {
       const [schedule, inbox] = await Promise.all([
-        db.doc(`schedules/${job.scheduleId}`).get(), db.doc(job.inboxPath).get(),
+        db.doc(`schedules/${job.scheduleId}`).get(),
+        db.doc(job.inboxPath).get(),
       ]);
-      if (!schedule.exists || schedule.data()?.deletedAt || schedule.data()?.archivedAt || !inbox.exists) {
+      if (
+        !schedule.exists ||
+        isTombstoned(schedule.data()) ||
+        schedule.data()?.archivedAt != null ||
+        !inbox.exists
+      ) {
         await ref.update({ state: 'inactive', updatedAt: FieldValue.serverTimestamp() });
         return;
       }
@@ -132,9 +174,9 @@ export async function deliver(db, ref, sender = sendPush) {
       .doc(job.inboxPath)
       .update({ delivery: result.status === 'ok' ? 'accepted' : 'failed' });
     if (result.details?.error === 'DeviceNotRegistered') {
-      const ref = db.doc(`userPushTokens/${job.token}`);
+      const tokenRef = db.doc(`userPushTokens/${job.token}`);
       await db.runTransaction(async (tx) => {
-        if ((await tx.get(ref)).data()?.uid === job.uid) tx.delete(ref);
+        if ((await tx.get(tokenRef)).data()?.uid === job.uid) tx.delete(tokenRef);
       });
     }
   } catch {
@@ -183,14 +225,15 @@ export async function checkReceipts(db, fetcher = fetch) {
     await job.ref.update({ state, error: state === 'failed' ? 'delivery-unconfirmed' : null });
     await db.doc(data.inboxPath).update({ delivery: state });
     if (receipt?.details?.error === 'DeviceNotRegistered') {
-      const ref = db.doc(`userPushTokens/${data.token}`);
+      const tokenRef = db.doc(`userPushTokens/${data.token}`);
       await db.runTransaction(async (tx) => {
-        const current = await tx.get(ref);
-        if (current.data()?.uid === data.uid) tx.delete(ref);
+        const current = await tx.get(tokenRef);
+        if (current.data()?.uid === data.uid) tx.delete(tokenRef);
       });
     }
   }
 }
+
 export async function maintainDeliveries(db) {
   const jobs = await db
     .collection('notificationDeliveries')

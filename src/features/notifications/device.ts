@@ -74,7 +74,8 @@ export function registerDevicePush(uid: string, notify: (state: PushState) => vo
           permission: n.getPermissionsAsync,
           request: n.requestPermissionsAsync,
           token: async () => {
-            const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+            const projectId =
+              Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
             if (!projectId) throw new Error('Missing project');
             return (await n.getExpoPushTokenAsync({ projectId })).data;
           },
