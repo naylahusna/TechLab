@@ -11,6 +11,7 @@ class MemoryDb {
   doc(path) {
     return {
       path,
+      id: path.split('/').at(-1),
       get: async () => this.snapshot(path),
       set: async (value) => this.values.set(path, value),
       update: async (value) => this.values.set(path, { ...this.values.get(path), ...value }),
@@ -43,7 +44,7 @@ class MemoryDb {
   }
 }
 
-async function setup({ enrolled = true, stubQr = true } = {}) {
+async function setup({ enrolled = true, stubQr = true, lateFeeAmountIdr = null } = {}) {
   const now = Date.now();
   const db = new MemoryDb();
   db.values.set('users/asst', { role: 'asisten', name: 'Asisten', number: 'A1' });
@@ -58,7 +59,7 @@ async function setup({ enrolled = true, stubQr = true } = {}) {
     if (!['assistant-token', 'student-token', 'other-token'].includes(token)) throw new Error('invalid token');
     return { uid: token === 'assistant-token' ? 'asst' : token === 'other-token' ? 'other' : 'student' };
   } };
-  const appOptions = { db, auth, FieldValue, Timestamp, allowedOrigins: ['http://localhost:8081'] };
+  const appOptions = { db, auth, FieldValue, Timestamp, lateFeeAmountIdr, allowedOrigins: ['http://localhost:8081'] };
   if (stubQr) appOptions.qrGenerator = async (payload) => { qrPayload = payload; return 'data:image/png;base64,cXJ0ZXN0'; };
   const app = createAttendanceApp(appOptions);
   const server = app.listen(0, '127.0.0.1');
@@ -143,6 +144,25 @@ test('TechLab QR submission checks location on the server and records once', asy
     const duplicate = await ctx.request('submit-code', 'student-token', { attendanceCode, sessionId: 's1', location });
     assert.equal(duplicate.status, 409);
     assert.equal(duplicate.body.code, 'already-recorded');
+  } finally { await closeServer(ctx.server); }
+});
+
+test('late attendance bill uses the schedule title when the session has no title', async () => {
+  const ctx = await setup({ lateFeeAmountIdr: 15000 });
+  try {
+    ctx.db.values.set('schedules/s1', { title: 'Modul Uji Tanpa Seed', location: 'Lab Fisika' });
+    const attendanceCode = 'TL-ABC-ABCDEFGH';
+    ctx.db.values.set(`attendanceQrCodes/${attendanceCode}`, {
+      attendanceCode, sessionId: 's1', classId: 'c1', assistantId: 'asst', status: 'active',
+      expiresAt: stamp(Date.now() + 600_000),
+    });
+    const response = await ctx.request('submit-code', 'student-token', {
+      attendanceCode, sessionId: 's1', location: { latitude: 0, longitude: 0, accuracy: 4 },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(ctx.db.values.get('attendances/s1_student')?.isLate, true, JSON.stringify({ body: response.body, attendance: ctx.db.values.get('attendances/s1_student') }));
+    assert.equal(ctx.db.values.get('sessions/s1').title, undefined);
+    assert.equal(ctx.db.values.get('bills/s1_student').archiveLabel, 'Modul Uji Tanpa Seed');
   } finally { await closeServer(ctx.server); }
 });
 
