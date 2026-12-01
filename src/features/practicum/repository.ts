@@ -1406,6 +1406,160 @@ export function createPracticumRepository(db: Firestore) {
       };
     },
 
+    subscribeToAdminMapActivity(
+      adminUid: string,
+      onChange: (data: { classes: PracticumClass[]; schedules: PracticumSchedule[]; sessions: PracticumSession[] }, fromCache: boolean) => void,
+      onError: SubscriptionErrorHandler,
+    ) {
+      type CourseClassesFeed = {
+        classes?: PracticumClass[];
+        fromCache: boolean;
+        stop: () => void;
+      };
+      type ClassActivityFeed = {
+        schedules?: PracticumSchedule[];
+        sessions?: PracticumSession[];
+        scheduleCache: boolean;
+        sessionCache: boolean;
+        stop: (() => void)[];
+      };
+      const courseFeeds = new Map<string, CourseClassesFeed>();
+      const classFeeds = new Map<string, ClassActivityFeed>();
+      let scopedCourses: string[] | null = null;
+      let scopeCache = true;
+      let active = true;
+      let failed = false;
+
+      function fail(error: Error) {
+        if (active && !failed) {
+          failed = true;
+          onError(error);
+        }
+      }
+
+      function visibleClasses(): PracticumClass[] {
+        const byId = new Map<string, PracticumClass>();
+        for (const feed of courseFeeds.values()) {
+          for (const course of feed.classes ?? []) {
+            if (!course.archivedAt) byId.set(course.id, course);
+          }
+        }
+        return [...byId.values()];
+      }
+
+      function emit() {
+        if (!active || failed || scopedCourses === null) return;
+        const courseEntries = [...courseFeeds.values()];
+        if (courseEntries.some((entry) => entry.classes === undefined)) return;
+        const activityEntries = [...classFeeds.values()];
+        if (activityEntries.some((entry) => !entry.schedules || !entry.sessions)) return;
+        onChange(
+          {
+            classes: visibleClasses(),
+            schedules: activityEntries.flatMap((entry) => entry.schedules ?? []),
+            sessions: activityEntries.flatMap((entry) => entry.sessions ?? []),
+          },
+          scopeCache ||
+            courseEntries.some((entry) => entry.fromCache) ||
+            activityEntries.some((entry) => entry.scheduleCache || entry.sessionCache),
+        );
+      }
+
+      function syncClassFeeds() {
+        const current = visibleClasses();
+        const visibleIds = new Set(current.map((course) => course.id));
+        for (const [id, feed] of classFeeds) {
+          if (visibleIds.has(id)) continue;
+          classFeeds.delete(id);
+          feed.stop.forEach((unsubscribe) => unsubscribe());
+        }
+        for (const id of visibleIds) {
+          if (classFeeds.has(id)) continue;
+          const feed: ClassActivityFeed = { scheduleCache: true, sessionCache: true, stop: [] };
+          classFeeds.set(id, feed);
+          feed.stop.push(
+            onSnapshot(
+              query(schedules, where('classId', '==', id), orderBy('startAt', 'asc')),
+              { includeMetadataChanges: true },
+              (update) => {
+                if (classFeeds.get(id) !== feed || !active) return;
+                feed.schedules = update.docs.map(toSchedule);
+                feed.scheduleCache = update.metadata.fromCache;
+                emit();
+              },
+              (error) => {
+                if (classFeeds.get(id) === feed) fail(error);
+              },
+            ),
+          );
+          feed.stop.push(
+            onSnapshot(
+              query(sessions, where('classId', '==', id), orderBy('startAt', 'asc')),
+              { includeMetadataChanges: true },
+              (update) => {
+                if (classFeeds.get(id) !== feed || !active) return;
+                feed.sessions = update.docs.map(toSession);
+                feed.sessionCache = update.metadata.fromCache;
+                emit();
+              },
+              (error) => {
+                if (classFeeds.get(id) === feed) fail(error);
+              },
+            ),
+          );
+        }
+        emit();
+      }
+
+      const stopScope = onSnapshot(
+        doc(db, 'aslabScopes', adminUid),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (!active || failed) return;
+          scopeCache = snapshot.metadata.fromCache;
+          const raw: unknown = snapshot.data()?.courseNames;
+          scopedCourses = Array.isArray(raw)
+            ? [...new Set(raw.filter((value): value is string => typeof value === 'string' && value.trim().length > 0))]
+            : [];
+          const desired = new Set(scopedCourses);
+          for (const [courseName, feed] of courseFeeds) {
+            if (desired.has(courseName)) continue;
+            courseFeeds.delete(courseName);
+            feed.stop();
+          }
+          for (const courseName of desired) {
+            if (courseFeeds.has(courseName)) continue;
+            const feed: CourseClassesFeed = { fromCache: true, stop: () => {} };
+            courseFeeds.set(courseName, feed);
+            feed.stop = onSnapshot(
+              query(classes, where('courseName', '==', courseName)),
+              { includeMetadataChanges: true },
+              (update) => {
+                if (courseFeeds.get(courseName) !== feed || !active) return;
+                feed.classes = update.docs.map(toClass);
+                feed.fromCache = update.metadata.fromCache;
+                syncClassFeeds();
+              },
+              (error) => {
+                if (courseFeeds.get(courseName) === feed) fail(error);
+              },
+            );
+          }
+          syncClassFeeds();
+        },
+        fail,
+      );
+
+      return () => {
+        active = false;
+        stopScope();
+        for (const feed of courseFeeds.values()) feed.stop();
+        courseFeeds.clear();
+        for (const feed of classFeeds.values()) feed.stop.forEach((unsubscribe) => unsubscribe());
+        classFeeds.clear();
+      };
+    },
+
     subscribeToScheduleOverview(
       memberId: string,
       onChange: SubscriptionListener,

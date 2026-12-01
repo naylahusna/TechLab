@@ -64,6 +64,8 @@ export function BillDetailScreen({ billId }: { billId: string }) {
       paymentApiConfigured,
   );
   const archiveNote = bill ? billArchiveNotice(bill) : null;
+  // `/tagihan` is Praktikan-only; Aslab reaches bill details from the SRS-20 dashboard.
+  const fallbackRoute = isLabAdmin ? '/dashboard-aslab' : '/tagihan';
 
   async function handleStartCheckout() {
     if (!bill || actionGuard.current) return;
@@ -155,7 +157,7 @@ export function BillDetailScreen({ billId }: { billId: string }) {
         onBack={() => {
           if (busyAction) return;
           if (router.canGoBack()) router.back();
-          else router.replace('/tagihan');
+          else router.replace(fallbackRoute);
         }}
       />
       <ScrollView contentContainerStyle={styles.content}>
@@ -167,8 +169,8 @@ export function BillDetailScreen({ billId }: { billId: string }) {
           <EmptyState
             title="Tagihan tidak tersedia"
             message="Tagihan ini tidak ditemukan, sudah dihapus, atau bukan milik akun kamu."
-            actionLabel="Kembali ke daftar tagihan"
-            onAction={() => router.replace('/tagihan')}
+            actionLabel={isLabAdmin ? 'Kembali ke dashboard Aslab' : 'Kembali ke daftar tagihan'}
+            onAction={() => router.replace(fallbackRoute)}
           />
         )}
         {resource.cached && (
