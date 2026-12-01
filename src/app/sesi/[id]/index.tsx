@@ -207,7 +207,7 @@ export default function SesiRoute() {
             secondary
             disabled={
               session.status === 'cancelled' ||
-              !!detail.attendance.length ||
+              practitionerSession.myAttendance.status === 'hadir' ||
               permissionResource.status !== 'ready'
             }
             onPress={() =>
