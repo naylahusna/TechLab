@@ -3,8 +3,9 @@ import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { ActionButton } from '../../components/ActionButton';
+import { StatusChip } from '../../components/StatusChip';
 import { Text } from '../../components/Text';
-import { colors } from '../../theme/tokens';
+import { colors, radius, spacing } from '../../theme/tokens';
 import { useAuth } from '../auth/AuthProvider';
 import { PracticumHeader } from '../practicum/components/PracticumHeader';
 import { EmptyState, ErrorState, LoadingState } from '../practicum/components/StateViews';
@@ -13,35 +14,23 @@ import { CheckoutModal } from './CheckoutModal';
 import { paymentApi, paymentApiConfigured } from './client';
 import { useBillDetail } from './hooks';
 import {
+  attemptStatusTone,
+  billArchiveNotice,
+  billStatusTone,
+  resolveBillCheckoutAction,
+} from './summary';
+import {
   attemptStatusLabels,
   billStatusExplanation,
   billStatusLabels,
   formatIdr,
   formatPaymentDateTime,
-  isPayableBill,
-  type BillStatus,
   type CheckoutSession,
 } from './types';
 
-function badgeStyleForStatus(status: BillStatus) {
-  switch (status) {
-    case 'paid':
-      return { backgroundColor: colors.lime, color: colors.success };
-    case 'pending':
-      return { backgroundColor: colors.paleBlue, color: colors.blue };
-    case 'unpaid':
-      return { backgroundColor: colors.peach, color: colors.navy };
-    case 'void':
-    case 'cancelled':
-    case 'expired':
-    case 'failed':
-      return { backgroundColor: colors.line, color: colors.danger };
-  }
-}
-
 export function BillDetailScreen({ billId }: { billId: string }) {
   const router = useRouter();
-  const { profile } = useAuth();
+  const { profile, isLabAdmin } = useAuth();
   const resource = useBillDetail(billId);
   const bill = resource.bill;
 
@@ -58,12 +47,23 @@ export function BillDetailScreen({ billId }: { billId: string }) {
     };
   }, []);
 
+  const canViewBill = Boolean(
+    bill && (isLabAdmin || (profile && bill.studentUid === profile.uid)),
+  );
   const isPractitionerOwner = Boolean(
     profile?.role === 'praktikan' && bill && bill.studentUid === profile.uid,
   );
+  const checkoutAction = bill
+    ? resolveBillCheckoutAction(bill, resource.attempts)
+    : { kind: 'none' as const, label: '' };
   const canPay = Boolean(
-    bill && isPractitionerOwner && isPayableBill(bill) && !resource.cached && paymentApiConfigured,
+    bill &&
+      isPractitionerOwner &&
+      checkoutAction.kind !== 'none' &&
+      !resource.cached &&
+      paymentApiConfigured,
   );
+  const archiveNote = bill ? billArchiveNotice(bill) : null;
 
   async function handleStartCheckout() {
     if (!bill || actionGuard.current) return;
@@ -114,7 +114,10 @@ export function BillDetailScreen({ billId }: { billId: string }) {
           tone: 'info',
           text: 'Status di Midtrans Sandbox masih menunggu pembayaran (pending).',
         });
-      } else if (result.attemptStatus && ['failed', 'expired', 'cancelled'].includes(result.attemptStatus)) {
+      } else if (
+        result.attemptStatus &&
+        ['failed', 'expired', 'cancelled'].includes(result.attemptStatus)
+      ) {
         setFeedback({
           tone: 'info',
           text: `Percobaan sebelumnya berstatus ${attemptStatusLabels[result.attemptStatus].toLowerCase()}. Kamu dapat memulai checkout baru.`,
@@ -147,8 +150,8 @@ export function BillDetailScreen({ billId }: { billId: string }) {
     <View style={styles.screen}>
       <PracticumHeader
         title="Detail tagihan."
-        eyebrow="Midtrans Sandbox · Pembayaran denda"
-        subtitle="Nominal dan status lunas diverifikasi langsung oleh server."
+        eyebrow="Midtrans Sandbox · Tagihan & riwayat"
+        subtitle="Status tagihan dan riwayat percobaan pembayaran diverifikasi server."
         onBack={() => {
           if (busyAction) return;
           if (router.canGoBack()) router.back();
@@ -160,10 +163,12 @@ export function BillDetailScreen({ billId }: { billId: string }) {
         {resource.status === 'error' && (
           <ErrorState message={resource.error ?? 'Gagal memuat tagihan.'} onRetry={resource.retry} />
         )}
-        {resource.status === 'ready' && !bill && (
+        {resource.status === 'ready' && (!bill || !canViewBill) && (
           <EmptyState
-            title="Tagihan tidak ditemukan"
-            message="Tagihan ini tidak tersedia atau bukan milik akun kamu."
+            title="Tagihan tidak tersedia"
+            message="Tagihan ini tidak ditemukan, sudah dihapus, atau bukan milik akun kamu."
+            actionLabel="Kembali ke daftar tagihan"
+            onAction={() => router.replace('/tagihan')}
           />
         )}
         {resource.cached && (
@@ -183,21 +188,15 @@ export function BillDetailScreen({ billId }: { billId: string }) {
           </View>
         )}
 
-        {resource.status === 'ready' && bill && (
+        {resource.status === 'ready' && bill && canViewBill && (
           <>
             <View style={styles.card}>
               <View style={styles.rowBetween}>
-                <Text style={styles.eyebrow}>RINGKASAN TAGIHAN</Text>
-                <View
-                  style={[
-                    styles.badge,
-                    { backgroundColor: badgeStyleForStatus(bill.status).backgroundColor },
-                  ]}
-                >
-                  <Text style={[styles.badgeText, { color: badgeStyleForStatus(bill.status).color }]}>
-                    {billStatusLabels[bill.status]}
-                  </Text>
-                </View>
+                <Text style={styles.eyebrow}>INFORMASI TAGIHAN</Text>
+                <StatusChip
+                  label={billStatusLabels[bill.status]}
+                  tone={billStatusTone(bill.status)}
+                />
               </View>
               <Text style={styles.amount}>{formatIdr(bill.amountIdr)}</Text>
               <Text style={styles.heading}>
@@ -208,24 +207,28 @@ export function BillDetailScreen({ billId }: { billId: string }) {
               </Text>
               <View style={styles.metaBlock}>
                 <Text style={styles.meta}>ID Tagihan · {bill.billId}</Text>
-                <Text style={styles.meta}>Dibuat · {formatPaymentDateTime(bill.createdAt)}</Text>
+                <Text style={styles.meta}>
+                  Tanggal Tagihan · {formatPaymentDateTime(bill.createdAt)}
+                </Text>
+                {bill.sessionId && <Text style={styles.meta}>ID Sesi · {bill.sessionId}</Text>}
                 {bill.paidAt && (
-                  <Text style={styles.meta}>Lunas · {formatPaymentDateTime(bill.paidAt)}</Text>
+                  <Text style={styles.meta}>
+                    Waktu Lunas Terverifikasi · {formatPaymentDateTime(bill.paidAt)}
+                  </Text>
+                )}
+                {bill.paidAmountIdr && (
+                  <Text style={styles.meta}>
+                    Nominal Terverifikasi · {formatIdr(bill.paidAmountIdr)}
+                  </Text>
                 )}
                 {bill.paidOrderId && (
-                  <Text style={styles.meta}>Order Lunas · {bill.paidOrderId}</Text>
+                  <Text style={styles.meta}>Order Pelunasan · {bill.paidOrderId}</Text>
                 )}
-                {bill.paymentType && (
-                  <Text style={styles.meta}>Metode · {bill.paymentType}</Text>
-                )}
+                {bill.paymentType && <Text style={styles.meta}>Metode · {bill.paymentType}</Text>}
               </View>
-              {(bill.reconciliationNote === 'settled-after-void' ||
-                bill.reconciliationNote === 'settled-after-void-and-duplicate') && (
+              {archiveNote && (
                 <View style={styles.auditNote}>
-                  <Text style={styles.auditText}>
-                    Catatan rekonsiliasi: Pembayaran Midtrans tercatat lunas setelah tagihan
-                    dibatalkan. Bukti transaksi tetap disimpan untuk audit admin.
-                  </Text>
+                  <Text style={styles.auditText}>{archiveNote}</Text>
                 </View>
               )}
               {(bill.duplicatePaymentDetected ||
@@ -269,15 +272,13 @@ export function BillDetailScreen({ billId }: { billId: string }) {
             )}
 
             <View style={styles.actions}>
-              {isPractitionerOwner && isPayableBill(bill) && (
+              {isPractitionerOwner && checkoutAction.kind !== 'none' && (
                 <ActionButton
                   testID="payment-checkout-button"
                   title={
                     busyAction === 'checkout'
                       ? 'Menyiapkan Midtrans Sandbox…'
-                      : bill.status === 'pending' && bill.activeOrderId
-                        ? 'Lanjutkan Pembayaran Midtrans Sandbox'
-                        : 'Bayar via Midtrans Sandbox'
+                      : checkoutAction.label
                   }
                   disabled={!canPay || busyAction !== null}
                   onPress={() => {
@@ -285,7 +286,7 @@ export function BillDetailScreen({ billId }: { billId: string }) {
                   }}
                 />
               )}
-              {bill.status !== 'paid' && bill.status !== 'void' && (
+              {bill.status !== 'paid' && bill.status !== 'void' && bill.status !== 'cancelled' && (
                 <ActionButton
                   testID="payment-reconcile-button"
                   secondary
@@ -303,38 +304,52 @@ export function BillDetailScreen({ billId }: { billId: string }) {
             </View>
 
             <View style={styles.card}>
-              <Text style={styles.eyebrow}>RIWAYAT PERCOBAAN PEMBAYARAN</Text>
+              <View style={styles.rowBetween}>
+                <Text style={styles.eyebrow}>RIWAYAT PERCOBAAN PEMBAYARAN</Text>
+                <Text style={styles.meta}>{resource.attempts.length} percobaan</Text>
+              </View>
               {resource.attempts.length === 0 ? (
                 <Text style={styles.mutedCopy}>
                   Belum ada percobaan checkout untuk tagihan ini.
                 </Text>
               ) : (
-                resource.attempts.map((attempt) => (
-                  <View key={attempt.attemptId} style={styles.attemptRow}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.attemptOrder} numberOfLines={1}>
-                        {attempt.orderId}
+                resource.attempts.map((attempt) => {
+                  const isSettledOrder = bill.paidOrderId === attempt.orderId;
+                  return (
+                    <View key={attempt.attemptId} style={styles.attemptRow}>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.attemptOrder} numberOfLines={1}>
+                          {attempt.orderId}
+                        </Text>
+                        <StatusChip
+                          label={attemptStatusLabels[attempt.status]}
+                          tone={attemptStatusTone(attempt.status)}
+                        />
+                      </View>
+                      <Text style={styles.meta}>
+                        {formatIdr(attempt.amountIdr)}
+                        {attempt.paymentType ? ` · ${attempt.paymentType}` : ''}
+                        {attempt.gatewayStatus ? ` · gateway: ${attempt.gatewayStatus}` : ''}
                       </Text>
-                      <Text style={styles.attemptStatus}>
-                        {attemptStatusLabels[attempt.status]}
+                      <Text style={styles.meta}>
+                        Dibuat {formatPaymentDateTime(attempt.createdAt)}
+                        {attempt.paidAt
+                          ? ` · Lunas ${formatPaymentDateTime(attempt.paidAt)}`
+                          : attempt.status === 'pending' && attempt.expiresAt
+                            ? ` · Batas ${formatPaymentDateTime(attempt.expiresAt)}`
+                            : ''}
                       </Text>
+                      {isSettledOrder && (
+                        <Text style={styles.settledTag}>Pelunasan resmi terverifikasi</Text>
+                      )}
+                      {attempt.duplicatePayment && (
+                        <Text style={styles.duplicateTag}>
+                          Pembayaran ganda terverifikasi · perlu rekonsiliasi/refund
+                        </Text>
+                      )}
                     </View>
-                    <Text style={styles.meta}>
-                      {formatIdr(attempt.amountIdr)}
-                      {attempt.paymentType ? ` · ${attempt.paymentType}` : ''}
-                      {attempt.gatewayStatus ? ` · ${attempt.gatewayStatus}` : ''}
-                    </Text>
-                    <Text style={styles.meta}>
-                      Dibuat {formatPaymentDateTime(attempt.createdAt)}
-                      {attempt.paidAt ? ` · Lunas ${formatPaymentDateTime(attempt.paidAt)}` : ''}
-                    </Text>
-                    {attempt.duplicatePayment && (
-                      <Text style={styles.duplicateTag}>
-                        Pembayaran ganda terverifikasi · perlu rekonsiliasi/refund
-                      </Text>
-                    )}
-                  </View>
-                ))
+                  );
+                })
               )}
               <Text style={styles.footnote}>
                 Pembayaran denda hanya melunasi tagihan dan tidak mengubah catatan presensi
@@ -351,23 +366,30 @@ export function BillDetailScreen({ billId }: { billId: string }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 16, gap: 14, paddingBottom: 32, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  content: {
+    padding: spacing.lg,
+    gap: spacing.md,
+    paddingBottom: spacing.xxxl,
+    maxWidth: 720,
+    width: '100%',
+    alignSelf: 'center',
+  },
   card: {
     backgroundColor: colors.white,
-    borderRadius: 24,
+    borderRadius: radius.xl,
     borderWidth: 1,
     borderColor: colors.line,
-    padding: 20,
-    gap: 10,
+    padding: spacing.xl,
+    gap: spacing.md,
   },
   noticeCard: {
     backgroundColor: colors.lavender,
-    borderRadius: 20,
-    padding: 16,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
   },
   feedbackCard: {
-    borderRadius: 20,
-    padding: 16,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
     borderWidth: 1,
   },
   feedbackInfo: { backgroundColor: colors.paleBlue, borderColor: colors.line },
@@ -377,7 +399,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: spacing.md,
   },
   eyebrow: {
     color: colors.muted,
@@ -385,12 +407,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.9,
   },
-  badge: {
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  badgeText: { fontSize: 12, fontWeight: '800' },
   amount: {
     color: colors.navy,
     fontSize: 30,
@@ -403,29 +419,29 @@ const styles = StyleSheet.create({
   navyText: { color: colors.navy },
   errorText: { color: colors.danger, fontWeight: '600' },
   metaBlock: {
-    marginTop: 4,
-    paddingTop: 10,
+    marginTop: spacing.xs,
+    paddingTop: spacing.md,
     borderTopWidth: 1,
     borderTopColor: colors.line,
-    gap: 4,
+    gap: spacing.xs,
   },
   meta: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   auditNote: {
     backgroundColor: colors.peach,
-    borderRadius: 14,
-    padding: 12,
-    marginTop: 4,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.xs,
   },
   auditText: { color: colors.navy, fontSize: 12, lineHeight: 18, fontWeight: '600' },
-  actions: { gap: 10 },
+  actions: { gap: spacing.md },
   attemptRow: {
     borderTopWidth: 1,
     borderTopColor: colors.line,
-    paddingTop: 10,
-    gap: 3,
+    paddingTop: spacing.md,
+    gap: spacing.xs,
   },
   attemptOrder: { color: colors.navy, fontSize: 13, fontWeight: '700', flex: 1 },
-  attemptStatus: { color: colors.blue, fontSize: 12, fontWeight: '800' },
+  settledTag: { color: colors.success, fontSize: 12, fontWeight: '800' },
   duplicateTag: { color: colors.danger, fontSize: 12, fontWeight: '800' },
   footnote: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
 });

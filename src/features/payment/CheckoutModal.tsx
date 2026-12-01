@@ -1,8 +1,9 @@
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Linking, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '../../components/Text';
 import { colors } from '../../theme/tokens';
+import { isAllowedMidtransCheckoutUrl } from './api';
 import { CheckoutWebView } from './CheckoutWebView';
 import { formatIdr, type CheckoutSession } from './types';
 
@@ -14,6 +15,13 @@ type Props = {
 export function CheckoutModal({ session, onCloseAndVerify }: Props) {
   const insets = useSafeAreaInsets();
   if (!session) return null;
+
+  function handleOpenExternalBrowser() {
+    if (!session || !isAllowedMidtransCheckoutUrl(session.redirectUrl)) return;
+    void Linking.openURL(session.redirectUrl).catch(() => {
+      Alert.alert('Buka di Browser', 'Gagal membuka tautan Midtrans Sandbox di browser.');
+    });
+  }
 
   return (
     <Modal
@@ -30,14 +38,24 @@ export function CheckoutModal({ session, onCloseAndVerify }: Props) {
               {formatIdr(session.amountIdr)} · {session.orderId}
             </Text>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Tutup checkout dan periksa status pembayaran"
-            onPress={onCloseAndVerify}
-            style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
-          >
-            <Text style={styles.closeLabel}>Selesai</Text>
-          </Pressable>
+          <View style={styles.barActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Buka halaman Midtrans di browser perangkat"
+              onPress={handleOpenExternalBrowser}
+              style={({ pressed }) => [styles.browserBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.browserLabel}>Browser</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Tutup checkout dan periksa status pembayaran"
+              onPress={onCloseAndVerify}
+              style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.closeLabel}>Selesai</Text>
+            </Pressable>
+          </View>
         </View>
         <View style={styles.notice}>
           <Text style={styles.noticeText}>
@@ -64,6 +82,15 @@ const styles = StyleSheet.create({
   meta: { flex: 1, gap: 2 },
   title: { color: colors.white, fontSize: 16, fontWeight: '800' },
   subtitle: { color: colors.onBlue, fontSize: 12, fontWeight: '600' },
+  barActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  browserBtn: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#FFFFFF55',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  browserLabel: { color: colors.white, fontSize: 12, fontWeight: '700' },
   closeBtn: {
     backgroundColor: colors.lime,
     borderRadius: 16,
