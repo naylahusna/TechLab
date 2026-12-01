@@ -64,7 +64,7 @@ export function validateScheduleInput(input: PracticumScheduleInput) {
 
 export type SessionOpenWindowResult =
   | Readonly<{ ok: true }>
-  | Readonly<{ ok: false; reason: 'too-late'; message: string }>;
+  | Readonly<{ ok: false; reason: 'too-early' | 'too-late'; message: string }>;
 
 export function validateSessionOpenWindow(
   scheduleWindow: {
@@ -73,11 +73,22 @@ export function validateSessionOpenWindow(
   },
   now: Date = new Date(),
 ): SessionOpenWindowResult {
+  const start =
+    scheduleWindow.startAt instanceof Date
+      ? scheduleWindow.startAt
+      : scheduleWindow.startAt.toDate();
   const end =
     scheduleWindow.endAt instanceof Date
       ? scheduleWindow.endAt
       : scheduleWindow.endAt.toDate();
   const nowMs = now.getTime();
+  if (nowMs < start.getTime()) {
+    return {
+      ok: false,
+      reason: 'too-early',
+      message: 'Status sesi belum masuk waktu praktikum.',
+    };
+  }
   if (nowMs > end.getTime()) {
     return {
       ok: false,

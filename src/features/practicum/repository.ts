@@ -563,7 +563,7 @@ export function createPracticumRepository(db: Firestore) {
       if (!allowed)
         throw new PracticumError(
           'INVALID_TRANSITION',
-          'Status sesi tidak dapat diubah dari kondisi saat ini.',
+          'Sesi hanya dapat dibuka saat statusnya Belum Dibuka.',
         );
 
       if (next === 'open') {
