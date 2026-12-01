@@ -943,6 +943,28 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // SRS-17 & SRS-18: Authoritative billing and Midtrans Sandbox payment records.
+    // All mutations happen via trusted server/Admin SDK endpoints (checkout & webhook verification).
+    match /bills/{billId} {
+      allow get: if isActiveAccount()
+        && (isAdmin() || (resource != null && resource.data.studentUid == request.auth.uid));
+      allow list: if isActiveAccount()
+        && (isAdmin() || resource.data.studentUid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /paymentAttempts/{orderId} {
+      allow get: if isActiveAccount()
+        && (isAdmin() || (resource != null && resource.data.studentUid == request.auth.uid));
+      allow list: if isActiveAccount()
+        && (isAdmin() || resource.data.studentUid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /paymentWebhookLogs/{logId} {
+      allow read, write: if false;
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }
