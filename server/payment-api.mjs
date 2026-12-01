@@ -8,6 +8,7 @@ import {
   parseGrossAmountIdr,
   verifyMidtransSignature,
 } from './midtrans.mjs';
+import { buildPaymentNotification, createPaymentInboxWriter } from './payment-notifications.mjs';
 
 const BILLS_COLLECTION = 'bills';
 const ATTEMPTS_COLLECTION = 'paymentAttempts';
@@ -145,8 +146,10 @@ export function createPaymentRouter({
   finishUrl,
   now = () => Date.now(),
   orderIdFactory = buildOrderId,
+  notifyPaymentStatus = null,
 }) {
   const router = Router();
+  const writePaymentNotice = notifyPaymentStatus ?? createPaymentInboxWriter({ db, FieldValue });
 
   async function authenticate(req) {
     const match = req.get('authorization')?.match(/^Bearer\s+(.+)$/i);
@@ -177,7 +180,14 @@ export function createPaymentRouter({
    * Authoritative, idempotent reconciliation transaction shared by both Midtrans webhook (SRS-18)
    * and owner status refresh/reconcile (SRS-17/18). Never mutates attendances/{attendanceId}.
    */
-  async function reconcilePayment({ orderId, verified, source, rawPayloadMeta = null }) {
+  async function reconcilePayment(args) {
+    const { result, notice } = await reconcilePaymentTransaction(args);
+    // SRS-22: best-effort and after commit — the writer never throws, so a notice can never undo `paid`.
+    if (notice) await writePaymentNotice(notice);
+    return result;
+  }
+
+  async function reconcilePaymentTransaction({ orderId, verified, source, rawPayloadMeta = null }) {
     const mappedStatus = mapMidtransStatus(verified.transactionStatus, verified.fraudStatus);
     if (!mappedStatus) {
       throw new PaymentHttpError(422, 'unsupported-gateway-status', 'Status pembayaran dari gateway tidak dikenali.');
@@ -242,7 +252,7 @@ export function createPaymentRouter({
             ...(rawPayloadMeta ? { payloadMeta: rawPayloadMeta } : {}),
           });
         }
-        return {
+        return { notice: null, result: {
           ok: true,
           ignored: 'already-paid',
           duplicatePayment: Boolean(attempt.duplicatePayment),
@@ -255,7 +265,7 @@ export function createPaymentRouter({
           expiresAt: toIso(attempt.expiresAt),
           amountIdr: billAmount,
           reconciliationNote: attempt.reconciliationNote ?? bill.reconciliationNote ?? null,
-        };
+        } };
       }
 
       // Guard 2: Per-attempt transition guard.
@@ -276,7 +286,7 @@ export function createPaymentRouter({
             receivedAt: serverNow,
           });
         }
-        return {
+        return { notice: null, result: {
           ok: true,
           ignored: 'stale-transition',
           duplicatePayment: Boolean(attempt.duplicatePayment),
@@ -289,7 +299,7 @@ export function createPaymentRouter({
           expiresAt: toIso(attempt.expiresAt),
           amountIdr: billAmount,
           reconciliationNote: bill.reconciliationNote ?? null,
-        };
+        } };
       }
 
       const verifiedPaidAt =
@@ -469,7 +479,27 @@ export function createPaymentRouter({
         });
       }
 
-      return {
+      const notice = buildPaymentNotification({
+        billId: attempt.billId,
+        orderId,
+        studentUid: attempt.studentUid,
+        amountIdr: expectedAmount,
+        previousStatus: attempt.status,
+        nextStatus: mappedStatus,
+        duplicatePayment: isDuplicateSettlement,
+        gatewayStatus: verified.transactionStatus,
+        billAfter: {
+          ...bill,
+          status: nextBillStatus,
+          paidOrderId:
+            mappedStatus === 'paid' && !isDuplicateSettlement && bill.status !== 'paid'
+              ? orderId
+              : (bill.paidOrderId ?? null),
+          activeOrderId: bill.activeOrderId === orderId ? null : (bill.activeOrderId ?? null),
+        },
+      });
+
+      return { notice, result: {
         ok: true,
         ignored: null,
         duplicatePayment: isDuplicateSettlement,
@@ -483,7 +513,7 @@ export function createPaymentRouter({
         amountIdr: expectedAmount,
         paymentType: verified.paymentType ?? null,
         reconciliationNote: nextReconciliationNote,
-      };
+      } };
     });
   }
 
