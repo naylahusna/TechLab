@@ -54,11 +54,12 @@ export default function AttendanceRoute() {
     detail.schedule,
     detail.attendance,
     auth.profile.uid,
+    detail.attendanceOverrides.find((item) => item.userId === auth.profile!.uid) ?? null,
   );
   const myPermission = permissionResource.data.find(
     (permission) => permission.sessionId === detail.session!.id && permission.userId === auth.profile!.uid,
   );
-  if (myPermission && session.myAttendance.status !== 'hadir') {
+  if (!detail.attendanceOverrides.some((item) => item.userId === auth.profile!.uid) && myPermission && session.myAttendance.status !== 'hadir') {
     if (myPermission.status === 'approved') session.myAttendance.status = 'izin';
     if (myPermission.status === 'pending') session.myAttendance.status = 'izin-menunggu';
   }

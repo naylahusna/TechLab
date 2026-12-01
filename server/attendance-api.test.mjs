@@ -49,7 +49,7 @@ async function setup({ enrolled = true, stubQr = true } = {}) {
   db.values.set('users/asst', { role: 'asisten', name: 'Asisten', number: 'A1' });
   db.values.set('users/student', { role: 'praktikan', name: 'Praktikan', number: 'S1' });
   db.values.set('users/other', { role: 'asisten', name: 'Asisten Lain', number: 'A2' });
-  db.values.set('sessions/s1', { classId: 'c1', scheduleId: 's1', status: 'open', startAt: stamp(now - 60_000), endAt: stamp(now + 600_000) });
+  db.values.set('sessions/s1', { classId: 'c1', scheduleId: 's1', status: 'open', startAt: stamp(now - 60_000), endAt: stamp(now + 600_000), locationSnapshot: { labId: 'lab1', name: 'Lab Fisika', latitude: 0, longitude: 0, radiusMeters: 100 } });
   db.values.set('classes/c1', { className: 'A', courseName: 'Fisika', assistantIds: ['asst'], studentIds: ['student'] });
   db.values.set('schedules/s1', { title: 'Sesi 1', location: 'Lab Fisika' });
   if (enrolled) db.values.set('participants/c1_student', { leftAt: null });
@@ -114,12 +114,52 @@ test('valid QR verifies and submits once; repeat scan returns original time', as
     await ctx.request('qr', 'assistant-token', { sessionId: 's1' });
     const token = new URL(ctx.getQrPayload()).searchParams.get('token');
     assert.equal((await ctx.request('verify', 'student-token', { token })).body.valid, true);
-    const submitted = await ctx.request('submit', 'student-token', { token });
+    const location = { latitude: 0, longitude: 0, accuracy: 5 };
+    const submitted = await ctx.request('submit', 'student-token', { token, location });
     assert.equal(submitted.status, 200);
     assert.equal(submitted.body.alreadyRecorded, false);
-    const duplicate = await ctx.request('submit', 'student-token', { token });
+    const duplicate = await ctx.request('submit', 'student-token', { token, location });
     assert.equal(duplicate.status, 200);
     assert.equal(duplicate.body.alreadyRecorded, true);
+  } finally { await closeServer(ctx.server); }
+});
+
+test('TechLab QR submission checks location on the server and records once', async () => {
+  const ctx = await setup();
+  try {
+    const attendanceCode = 'TL-ABC-ABCDEFGH';
+    ctx.db.values.set(`attendanceQrCodes/${attendanceCode}`, {
+      attendanceCode, sessionId: 's1', classId: 'c1', assistantId: 'asst', status: 'active',
+      expiresAt: stamp(Date.now() + 600_000),
+    });
+    const location = { latitude: 0, longitude: 0, accuracy: 4 };
+    const response = await ctx.request('submit-code', 'student-token', { attendanceCode, sessionId: 's1', location });
+    assert.equal(response.status, 200);
+    const attendance = ctx.db.values.get('attendances/s1_student');
+    assert.equal(attendance.source, 'qr');
+    assert.equal(attendance.locationValidated, true);
+    assert.equal(attendance.distanceMeters, 0);
+    assert.equal(attendance.recordedAt instanceof Object, true);
+    const duplicate = await ctx.request('submit-code', 'student-token', { attendanceCode, sessionId: 's1', location });
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.body.code, 'already-recorded');
+  } finally { await closeServer(ctx.server); }
+});
+
+test('TechLab QR submission rejects an out-of-radius location without writing attendance', async () => {
+  const ctx = await setup();
+  try {
+    const attendanceCode = 'TL-ABC-ABCDEFGH';
+    ctx.db.values.set(`attendanceQrCodes/${attendanceCode}`, {
+      attendanceCode, sessionId: 's1', classId: 'c1', assistantId: 'asst', status: 'active',
+      expiresAt: stamp(Date.now() + 600_000),
+    });
+    const response = await ctx.request('submit-code', 'student-token', {
+      attendanceCode, sessionId: 's1', location: { latitude: 1, longitude: 1, accuracy: 3 },
+    });
+    assert.equal(response.status, 403);
+    assert.equal(response.body.code, 'outside-radius');
+    assert.equal(ctx.db.values.has('attendances/s1_student'), false);
   } finally { await closeServer(ctx.server); }
 });
 

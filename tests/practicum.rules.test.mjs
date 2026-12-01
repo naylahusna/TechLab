@@ -403,7 +403,7 @@ test('assistant opens and closes a session; closed session cannot be reopened', 
   );
 });
 
-test('attendance is one record per session and only for enrolled practitioners in open sessions', async () => {
+test('attendance writes are server-only, so direct Firestore writes cannot bypass QR and location validation', async () => {
   await seedUser('asisten-1', 'asisten');
   await seedUser('praktikan-1');
   await seedUser('praktikan-2');
@@ -414,7 +414,7 @@ test('attendance is one record per session and only for enrolled practitioners i
 
   const practitioner = env.authenticatedContext('praktikan-1').firestore();
   const attendanceRef = doc(practitioner, 'attendances', 'schedule-1_praktikan-1');
-  await assertSucceeds(
+  await assertFails(
     setDoc(attendanceRef, {
       sessionId: 'schedule-1',
       classId: 'class-1',
@@ -511,8 +511,53 @@ test('attendance is one record per session and only for enrolled practitioners i
   const saved = await assertSucceeds(
     getDoc(doc(assistant, 'attendances', 'schedule-1_praktikan-1')),
   );
-  assert.equal(saved.exists(), true);
-  assert.equal(saved.data().userId, 'praktikan-1');
+  assert.equal(saved.exists(), false);
+});
+
+test('manual attendance requires an assigned Asprak and a paired immutable audit record', async () => {
+  await seedUser('asisten-1', 'asisten');
+  await seedUser('asisten-2', 'asisten');
+  await seedUser('praktikan-1');
+  await seedClass('class-1', 'asisten-1', ['praktikan-1']);
+  await seedParticipant('class-1', 'praktikan-1', '240101001');
+  await seedSchedule('schedule-1', 'class-1');
+  await seedSession('schedule-1', 'schedule-1', 'class-1', 'open', ['praktikan-1']);
+
+  const assistant = env.authenticatedContext('asisten-1').firestore();
+  const overrideRef = doc(assistant, 'attendanceStatusOverrides', 'schedule-1_praktikan-1');
+  const auditRef = doc(assistant, 'attendanceManualChanges', 'manual-action-1');
+  await assertSucceeds(runTransaction(assistant, async (transaction) => {
+    await Promise.all([
+      transaction.get(doc(assistant, 'sessions', 'schedule-1')),
+      transaction.get(doc(assistant, 'participants', 'class-1_praktikan-1')),
+      transaction.get(overrideRef),
+      transaction.get(doc(assistant, 'attendances', 'schedule-1_praktikan-1')),
+      transaction.get(doc(assistant, 'permissions', 'schedule-1_praktikan-1')),
+    ]);
+    transaction.set(overrideRef, {
+      sessionId: 'schedule-1', classId: 'class-1', userId: 'praktikan-1',
+      status: 'present', beforeStatus: 'pending', reason: 'Hadir terkonfirmasi oleh asisten.',
+      source: 'assistant-manual', actionId: 'manual-action-1', version: 1,
+      updatedBy: 'asisten-1', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    transaction.set(auditRef, {
+      actionId: 'manual-action-1', version: 1, action: 'status-change', source: 'assistant-manual',
+      sessionId: 'schedule-1', classId: 'class-1', userId: 'praktikan-1', actorId: 'asisten-1',
+      beforeStatus: 'pending', afterStatus: 'present', reason: 'Hadir terkonfirmasi oleh asisten.',
+      createdAt: serverTimestamp(),
+    });
+  }));
+  const savedAudit = await assertSucceeds(getDoc(auditRef));
+  assert.equal(savedAudit.data().version, 1);
+
+  const otherAssistant = env.authenticatedContext('asisten-2').firestore();
+  await assertFails(setDoc(doc(otherAssistant, 'attendanceStatusOverrides', 'schedule-1_praktikan-1'), {
+    sessionId: 'schedule-1', classId: 'class-1', userId: 'praktikan-1',
+    status: 'absent', beforeStatus: 'pending', reason: 'Tanpa penugasan.',
+    source: 'assistant-manual', actionId: 'manual-action-2', version: 2,
+    updatedBy: 'asisten-2', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(auditRef, { reason: 'Mengubah log lama.' }));
 });
 
 test('scoped Aslab creates class, sets roster lab, and adds participant via transaction', async () => {

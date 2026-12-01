@@ -99,6 +99,8 @@ export type PracticumAttendance = Readonly<{
   allowedRadiusMeters: number | null;
   locationValidated: boolean;
   labName: string | null;
+  source?: 'qr';
+  attendanceCode?: string;
 }>;
 
 export type AttendanceOverrideStatus = 'present' | 'excused' | 'absent' | 'pending';
@@ -110,6 +112,11 @@ export type PracticumAttendanceOverride = Readonly<{
   userId: string;
   status: AttendanceOverrideStatus;
   updatedBy: string;
+  source: 'assistant-manual';
+  actionId: string;
+  version: number;
+  beforeStatus: AttendanceOverrideStatus;
+  reason: string;
   updatedAt: Timestamp;
   createdAt: Timestamp;
 }>;

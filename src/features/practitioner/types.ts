@@ -36,6 +36,13 @@ export type AttendanceInfo = {
 /** View model untuk detail sesi praktikan (SRS-07). */
 export type SessionDetail = SessionListItem & {
   myAttendance: AttendanceInfo;
+  labLocationSnapshot?: Readonly<{
+    labId: string;
+    name: string;
+    latitude: number;
+    longitude: number;
+    radiusMeters: number;
+  }> | null;
 };
 
 export type PraktikanIdentity = {

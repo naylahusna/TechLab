@@ -5,6 +5,14 @@ import QRCode from 'qrcode';
 const qrCollection = 'attendanceQrSessions';
 const hashToken = (token) => createHash('sha256').update(token).digest('hex');
 const millis = (value) => value?.toMillis?.() ?? (value instanceof Date ? value.getTime() : NaN);
+function distanceMeters(from, to) {
+  const radians = (degrees) => degrees * Math.PI / 180;
+  const latDelta = radians(to.latitude - from.latitude);
+  const lonDelta = radians(to.longitude - from.longitude);
+  const a = Math.sin(latDelta / 2) ** 2
+    + Math.cos(radians(from.latitude)) * Math.cos(radians(to.latitude)) * Math.sin(lonDelta / 2) ** 2;
+  return 6_371_000 * 2 * Math.asin(Math.sqrt(a));
+}
 
 class HttpError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -121,9 +129,79 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, public
     } catch (error) { next(error); }
   });
 
+  router.post('/submit-code', async (req, res, next) => {
+    try {
+      requireRole(req, ['praktikan']);
+      const attendanceCode = typeof req.body?.attendanceCode === 'string'
+        ? req.body.attendanceCode.trim().toUpperCase() : '';
+      if (!/^TL-[A-Z0-9]{1,12}-[A-Z0-9]{8}$/.test(attendanceCode))
+        throw new HttpError(400, 'invalid-code', 'Barcode presensi tidak valid.');
+      const sessionId = requireDocumentId(req.body?.sessionId, 'Sesi');
+      const location = req.body?.location;
+      if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)
+        || location.latitude < -90 || location.latitude > 90 || location.longitude < -180 || location.longitude > 180
+        || (location.accuracy != null && (!Number.isFinite(location.accuracy) || location.accuracy < 0)))
+        throw new HttpError(400, 'invalid-location', 'Koordinat lokasi perangkat tidak valid.');
+
+      const qrRef = db.doc(`attendanceQrCodes/${attendanceCode}`);
+      const sessionRef = db.doc(`sessions/${sessionId}`);
+      const attendanceRef = db.doc(`attendances/${sessionId}_${req.identity.uid}`);
+      let result;
+      await db.runTransaction(async (tx) => {
+        const qrSnap = await tx.get(qrRef);
+        if (!qrSnap.exists) throw new HttpError(404, 'invalid-token', 'Barcode presensi tidak ditemukan.');
+        const qr = qrSnap.data();
+        if (qr.attendanceCode !== attendanceCode || qr.sessionId !== sessionId || qr.status !== 'active')
+          throw new HttpError(410, 'qr-disabled', 'Barcode presensi tidak aktif atau bukan untuk sesi ini.');
+        const [sessionSnap, classSnap, participantSnap, profileSnap, attendanceSnap, permissionSnap] = await Promise.all([
+          tx.get(sessionRef), tx.get(db.doc(`classes/${qr.classId}`)),
+          tx.get(db.doc(`participants/${qr.classId}_${req.identity.uid}`)),
+          tx.get(db.doc(`users/${req.identity.uid}`)), tx.get(attendanceRef),
+          tx.get(db.doc(`permissions/${sessionId}_${req.identity.uid}`)),
+        ]);
+        if (!sessionSnap.exists) throw new HttpError(404, 'not-found', 'Sesi praktikum tidak ditemukan.');
+        const session = sessionSnap.data();
+        if (profileSnap.data()?.role !== 'praktikan' || session.classId !== qr.classId
+          || !classSnap.data()?.studentIds?.includes(req.identity.uid)
+          || !participantSnap.exists || participantSnap.data().leftAt)
+          throw new HttpError(403, 'not-enrolled', 'Praktikan tidak terdaftar aktif pada kelas ini.');
+        const assistantIds = classSnap.data()?.assistantIds;
+        if (!Array.isArray(assistantIds) || !assistantIds.includes(qr.assistantId))
+          throw new HttpError(403, 'invalid-qr-owner', 'QR tidak dibuat oleh asisten kelas yang ditugaskan.');
+        await validateLiveQr(qr, session);
+        const snapshot = session.locationSnapshot;
+        if (!snapshot || typeof snapshot.latitude !== 'number' || typeof snapshot.longitude !== 'number'
+          || typeof snapshot.radiusMeters !== 'number' || snapshot.radiusMeters < 1)
+          throw new HttpError(409, 'location-unavailable', 'Lokasi tepercaya sesi belum tersedia. Minta asisten memperbarui sesi.');
+        const distance = distanceMeters(location, snapshot);
+        if (distance > snapshot.radiusMeters)
+          throw new HttpError(403, 'outside-radius', `Kamu berada di luar radius laboratorium (${Math.round(distance)} m; batas ${snapshot.radiusMeters} m).`);
+        if (attendanceSnap.exists) throw new HttpError(409, 'already-recorded', 'Kamu sudah presensi pada sesi ini.');
+        if (permissionSnap.exists && ['pending', 'approved'].includes(permissionSnap.data().status))
+          throw new HttpError(409, 'permission-pending', 'Presensi tidak tersedia karena pengajuan izin sedang menunggu atau disetujui.');
+        const now = Timestamp.now();
+        tx.create(attendanceRef, {
+          sessionId, classId: qr.classId, userId: req.identity.uid, status: 'present',
+          recordedAt: FieldValue.serverTimestamp(), latitude: location.latitude, longitude: location.longitude,
+          accuracyMeters: typeof location.accuracy === 'number' ? location.accuracy : null,
+          distanceMeters: Math.round(distance * 10) / 10,
+          allowedRadiusMeters: snapshot.radiusMeters, locationValidated: true,
+          labName: snapshot.name, source: 'qr', attendanceCode,
+        });
+        result = { alreadyRecorded: false, attendanceTime: now.toDate().toISOString(), sessionId };
+      });
+      res.json(result);
+    } catch (error) { next(error); }
+  });
+
   router.post('/submit', async (req, res, next) => {
     try {
       requireRole(req, ['praktikan']);
+      const location = req.body?.location;
+      if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)
+        || location.latitude < -90 || location.latitude > 90 || location.longitude < -180 || location.longitude > 180
+        || (location.accuracy != null && (!Number.isFinite(location.accuracy) || location.accuracy < 0)))
+        throw new HttpError(400, 'invalid-location', 'Koordinat lokasi perangkat tidak valid.');
       const qrRef = await locateToken(req.body?.token);
       const qrSnap = await qrRef.get();
       const qr = qrSnap.data();
@@ -148,6 +226,13 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, public
           || currentQr.sessionId !== qr.sessionId || session.classId !== qr.classId
           || !classSnap.data()?.studentIds?.includes(req.identity.uid)
           || !participantSnap.exists || participantSnap.data().leftAt) throw new HttpError(403, 'not-enrolled', 'Praktikan tidak terdaftar pada kelas ini.');
+        const snapshot = session.locationSnapshot;
+        if (!snapshot || typeof snapshot.latitude !== 'number' || typeof snapshot.longitude !== 'number'
+          || typeof snapshot.radiusMeters !== 'number' || snapshot.radiusMeters < 1)
+          throw new HttpError(409, 'location-unavailable', 'Lokasi tepercaya sesi belum tersedia. Minta asisten memperbarui sesi.');
+        const distance = distanceMeters(location, snapshot);
+        if (distance > snapshot.radiusMeters)
+          throw new HttpError(403, 'outside-radius', `Kamu berada di luar radius laboratorium (${Math.round(distance)} m; batas ${snapshot.radiusMeters} m).`);
         if (attendanceSnap.exists) {
           result = { alreadyRecorded: true, attendanceTime: attendanceSnap.data().recordedAt?.toDate?.()?.toISOString?.() ?? null };
           return;
@@ -155,7 +240,14 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, public
         if (permissionSnap.exists && ['pending', 'approved'].includes(permissionSnap.data().status))
           throw new HttpError(409, 'permission-pending', 'Presensi tidak tersedia karena pengajuan izin sedang menunggu atau disetujui.');
         const now = Timestamp.now();
-        tx.create(attendanceRef, { sessionId: qr.sessionId, classId: qr.classId, userId: req.identity.uid, status: 'present', recordedAt: now, latitude: null, longitude: null, accuracyMeters: null, distanceMeters: null, allowedRadiusMeters: null, locationValidated: false, labName: null });
+        tx.create(attendanceRef, {
+          sessionId: qr.sessionId, classId: qr.classId, userId: req.identity.uid, status: 'present',
+          recordedAt: FieldValue.serverTimestamp(), latitude: location.latitude, longitude: location.longitude,
+          accuracyMeters: typeof location.accuracy === 'number' ? location.accuracy : null,
+          distanceMeters: Math.round(distance * 10) / 10, allowedRadiusMeters: snapshot.radiusMeters,
+          locationValidated: true, labName: snapshot.name, source: 'qr',
+          attendanceCode: currentQr.attendanceCode ?? currentQr.tokenHash,
+        });
         result = { alreadyRecorded: false, attendanceTime: now.toDate().toISOString(), name: req.identity.name ?? '', nim: req.identity.number ?? '' };
       });
       res.json({ ...result, sessionId: qr.sessionId });

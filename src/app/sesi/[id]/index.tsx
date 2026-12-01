@@ -119,8 +119,8 @@ export default function SesiRoute() {
       }
     }
 
-    async function setParticipantStatus(participantId: string, status: AttendanceOverrideStatus) {
-      await getPracticumRepository().setAttendanceOverride(session.id, classItem.id, participantId, status);
+    async function setParticipantStatus(participantId: string, status: AttendanceOverrideStatus, reason: string) {
+      await getPracticumRepository().setAttendanceOverride(session.id, classItem.id, participantId, status, reason);
       await detail.reload();
     }
 
@@ -153,11 +153,12 @@ export default function SesiRoute() {
     schedule,
     detail.attendance,
     userId,
+    detail.attendanceOverrides.find((item) => item.userId === userId) ?? null,
   );
   const myPermission = permissionResource.data.find(
     (p) => p.sessionId === session.id && p.userId === userId,
   );
-  if (myPermission && practitionerSession.myAttendance.status !== 'hadir') {
+  if (!detail.attendanceOverrides.some((item) => item.userId === userId) && myPermission && practitionerSession.myAttendance.status !== 'hadir') {
     if (myPermission.status === 'approved') practitionerSession.myAttendance.status = 'izin';
     if (myPermission.status === 'pending')
       practitionerSession.myAttendance.status = 'izin-menunggu';
