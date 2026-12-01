@@ -1,6 +1,8 @@
+import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 
 import { Text } from '../../../components/Text';
 import { colors, fontWeights, lineHeights, radius, spacing, typography } from '../theme';
@@ -20,6 +22,7 @@ type ScreenHeaderProps = {
   summary?: ScreenSummaryItem[];
   actionLabel?: string;
   onAction?: () => void;
+  hideNotificationsButton?: boolean;
 };
 
 export function ScreenHeader({
@@ -31,6 +34,7 @@ export function ScreenHeader({
   summary,
   actionLabel,
   onAction,
+  hideNotificationsButton = false,
 }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
 
@@ -59,15 +63,36 @@ export function ScreenHeader({
           </View>
         </View>
 
-        {initials ? (
-          <View
-            style={styles.avatar}
-            accessible={false}
-            importantForAccessibility="no-hide-descendants"
-          >
-            <Text style={styles.avatarText}>{initials}</Text>
-          </View>
-        ) : null}
+        <View style={styles.topActions}>
+          {!hideNotificationsButton ? (
+            <Pressable
+              testID="header-notifications"
+              accessibilityRole="button"
+              accessibilityLabel="Buka kotak masuk pemberitahuan"
+              onPress={() => router.push('/notifikasi')}
+              style={({ pressed }) => [styles.bellButton, pressed && styles.actionPressed]}
+            >
+              <Svg width={19} height={19} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden>
+                <Path
+                  d="M15 17H5.5a1 1 0 0 1-.8-1.6l1.3-1.7V10a6 6 0 1 1 12 0v3.7l1.3 1.7a1 1 0 0 1-.8 1.6H15Zm0 0a3 3 0 0 1-6 0"
+                  stroke={colors.white}
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </Svg>
+            </Pressable>
+          ) : null}
+          {initials ? (
+            <View
+              style={styles.avatar}
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Text style={styles.avatarText}>{initials}</Text>
+            </View>
+          ) : null}
+        </View>
       </View>
 
       {greeting ? <Text style={styles.greeting}>Halo, {greeting}</Text> : null}
@@ -206,6 +231,19 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: fontWeights.bold,
     letterSpacing: 0.3,
+  },
+  topActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  bellButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.heroGlass,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   avatar: {
     width: 36,
