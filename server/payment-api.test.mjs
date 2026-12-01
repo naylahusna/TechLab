@@ -10,6 +10,14 @@ import {
   verifyMidtransSignature,
 } from './midtrans.mjs';
 import { createPaymentApp } from './payment.mjs';
+import {
+  buildPaymentNotification,
+  createPaymentInboxWriter,
+  paymentInboxId,
+  paymentNotificationKey,
+} from './payment-notifications.mjs';
+import { paymentNotificationKey as functionsPaymentKey } from '../functions/events.mjs';
+import { createHash } from 'node:crypto';
 
 const SERVER_KEY = 'SB-Mid-server-TEST_UNIT_KEY_123456';
 const SERVER_TIMESTAMP_SENTINEL = Symbol('serverTimestamp');
@@ -180,6 +188,7 @@ async function startHarness({
   signatureSecretKey,
   nowFn,
   orderIdFactory,
+  notifyPaymentStatus,
 } = {}) {
   let clockMs = 1_764_300_000_000;
   const now = nowFn ?? (() => clockMs);
@@ -240,6 +249,7 @@ async function startHarness({
     timestamp: FakeTimestamp,
     now,
     orderIdFactory,
+    notifyPaymentStatus,
   });
 
   const server = await new Promise((resolve) => {
@@ -1367,4 +1377,239 @@ test('SRS-18: updates every attempt status after bill is paid and flags duplicat
   } finally {
     await harness.close();
   }
+});
+
+function inboxDocs(db, uid) {
+  const prefix = `users/${uid}/notifications/`;
+  return [...db.store.entries()].filter(([path]) => path.startsWith(prefix));
+}
+
+function gatewayHarnessFetcher(getState, orderId) {
+  return async (url) => {
+    if (String(url).includes('/snap/v1/transactions')) {
+      return new Response(
+        JSON.stringify({ token: 'snap-n', redirect_url: 'https://app.sandbox.midtrans.com/snap/v4/redirection/snap-n' }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response(JSON.stringify({ order_id: orderId, ...getState() }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+}
+
+async function postWebhook(baseUrl, orderId, statusCode, transactionStatus) {
+  return fetch(`${baseUrl}/api/payments/midtrans/webhook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      order_id: orderId,
+      status_code: statusCode,
+      gross_amount: '15000.00',
+      signature_key: signWebhook(orderId, statusCode, '15000.00'),
+      transaction_status: transactionStatus,
+    }),
+  });
+}
+
+test('SRS-22: payment notice rules and dedup key stay in sync with Cloud Functions', () => {
+  assert.equal(paymentNotificationKey('bill-1', 'ORD-1', 'paid'), 'pay:bill-1:ORD-1:paid');
+  assert.equal(functionsPaymentKey('bill-1', 'ORD-1', 'paid'), paymentNotificationKey('bill-1', 'ORD-1', 'paid'));
+  // functions/delivery.mjs `inboxId` = sha256(`${eventKey}:${uid}`); the server must derive the same id.
+  assert.equal(
+    paymentInboxId('pay:bill-1:ORD-1:paid', 'alice'),
+    createHash('sha256').update('pay:bill-1:ORD-1:paid:alice').digest('hex'),
+  );
+
+  const base = { billId: 'bill-1', orderId: 'ORD-1', studentUid: 'alice', amountIdr: 15000, previousStatus: 'pending' };
+  const paid = buildPaymentNotification({
+    ...base,
+    nextStatus: 'paid',
+    billAfter: { studentUid: 'alice', status: 'paid', paidOrderId: 'ORD-1', archiveLabel: 'Modul 1 · PPK' },
+  });
+  assert.equal(paid.uid, 'alice');
+  assert.equal(paid.path, '/tagihan/bill-1');
+  assert.match(paid.body, /Modul 1 · PPK · Rp 15\.000.*lunas/);
+
+  const expired = buildPaymentNotification({
+    ...base,
+    nextStatus: 'expired',
+    billAfter: { studentUid: 'alice', status: 'unpaid', activeOrderId: null },
+  });
+  assert.equal(expired.dedupKey, 'pay:bill-1:ORD-1:expired');
+
+  assert.equal(buildPaymentNotification({ ...base, nextStatus: 'pending' }), null);
+  assert.equal(buildPaymentNotification({ ...base, previousStatus: 'paid', nextStatus: 'paid' }), null);
+  assert.equal(buildPaymentNotification({ ...base, nextStatus: 'paid', duplicatePayment: true }), null);
+  assert.equal(
+    buildPaymentNotification({ ...base, nextStatus: 'cancelled', gatewayStatus: 'bill-void', billAfter: { status: 'unpaid' } }),
+    null,
+  );
+  assert.equal(
+    buildPaymentNotification({
+      ...base,
+      nextStatus: 'expired',
+      billAfter: { studentUid: 'alice', status: 'pending', activeOrderId: 'ORD-2' },
+    }),
+    null,
+  );
+  assert.equal(
+    buildPaymentNotification({ ...base, nextStatus: 'failed', billAfter: { studentUid: 'alice', status: 'void' } }),
+    null,
+  );
+  assert.equal(
+    buildPaymentNotification({ ...base, nextStatus: 'paid', billAfter: { studentUid: 'mallory', status: 'paid' } }),
+    null,
+  );
+  // D05: settled after void still informs the owner, with an archive note.
+  assert.match(
+    buildPaymentNotification({
+      ...base,
+      nextStatus: 'paid',
+      billAfter: { studentUid: 'alice', status: 'void', paidOrderId: 'ORD-1' },
+    }).body,
+    /diarsipkan/,
+  );
+});
+
+test('SRS-22: verified settlement writes exactly one inbox notice for the owner; replays and late callbacks add none', async () => {
+  let state = { status_code: '201', transaction_status: 'pending', gross_amount: '15000.00', payment_type: 'qris' };
+  const harness = await startHarness({
+    orderIdFactory: () => 'TLB-NOTIF-001',
+    midtransFetcher: gatewayHarnessFetcher(() => state, 'TLB-NOTIF-001'),
+  });
+  try {
+    const checkout = await fetch(`${harness.baseUrl}/api/payments/checkout`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok-alice', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ billId: 'bill-1' }),
+    });
+    assert.equal(checkout.status, 200);
+
+    assert.equal((await postWebhook(harness.baseUrl, 'TLB-NOTIF-001', '201', 'pending')).status, 200);
+    assert.equal(inboxDocs(harness.db, 'alice').length, 0, 'pending is not a final state');
+
+    state = { ...state, status_code: '200', transaction_status: 'settlement', settlement_time: '2026-11-28 20:15:00' };
+    const settled = await postWebhook(harness.baseUrl, 'TLB-NOTIF-001', '200', 'settlement');
+    assert.equal(settled.status, 200);
+    assert.equal((await settled.json()).billStatus, 'paid');
+
+    const notices = inboxDocs(harness.db, 'alice');
+    assert.equal(notices.length, 1);
+    const [path, notice] = notices[0];
+    assert.equal(
+      path,
+      `users/alice/notifications/${paymentInboxId(paymentNotificationKey('bill-1', 'TLB-NOTIF-001', 'paid'), 'alice')}`,
+    );
+    assert.equal(notice.type, 'payment-status');
+    assert.equal(notice.path, '/tagihan/bill-1');
+    assert.equal(notice.billId, 'bill-1');
+    assert.equal(notice.targetId, 'TLB-NOTIF-001');
+    assert.equal(notice.delivery, 'inbox-only');
+    assert.ok(notice.createdAt instanceof FakeTimestamp);
+
+    // Replay and an out-of-order expire after paid: ignored, no extra notice, still paid.
+    await postWebhook(harness.baseUrl, 'TLB-NOTIF-001', '200', 'settlement');
+    state = { ...state, status_code: '202', transaction_status: 'expire' };
+    await postWebhook(harness.baseUrl, 'TLB-NOTIF-001', '202', 'expire');
+    assert.equal(inboxDocs(harness.db, 'alice').length, 1);
+    assert.equal(harness.db.read('bills/bill-1').status, 'paid');
+
+    // Nobody else receives the notice.
+    for (const uid of ['bob', 'admin', 'asisten']) assert.equal(inboxDocs(harness.db, uid).length, 0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test('SRS-22: expired active attempt notifies the owner that the bill can be paid again', async () => {
+  let state = { status_code: '201', transaction_status: 'pending', gross_amount: '15000.00', payment_type: 'qris' };
+  const harness = await startHarness({
+    orderIdFactory: () => 'TLB-NOTIF-EXP',
+    midtransFetcher: gatewayHarnessFetcher(() => state, 'TLB-NOTIF-EXP'),
+  });
+  try {
+    await fetch(`${harness.baseUrl}/api/payments/checkout`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok-alice', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ billId: 'bill-1' }),
+    });
+    await postWebhook(harness.baseUrl, 'TLB-NOTIF-EXP', '201', 'pending');
+    state = { ...state, status_code: '202', transaction_status: 'expire' };
+    const expired = await postWebhook(harness.baseUrl, 'TLB-NOTIF-EXP', '202', 'expire');
+    assert.equal(expired.status, 200);
+    assert.equal(harness.db.read('bills/bill-1').status, 'unpaid');
+    const notices = inboxDocs(harness.db, 'alice');
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0][1].title, 'Batas waktu pembayaran habis');
+    assert.match(notices[0][1].body, /dapat dibayar ulang/);
+  } finally {
+    await harness.close();
+  }
+});
+
+test('SRS-22: an inbox write failure never undoes a verified payment and the writer never throws', async () => {
+  const warnings = [];
+  const brokenDb = {
+    doc() {
+      throw new Error('firestore-unavailable');
+    },
+  };
+  const writer = createPaymentInboxWriter({
+    db: brokenDb,
+    FieldValue: FakeFieldValue,
+    logger: { warn: (message) => warnings.push(message) },
+  });
+  assert.equal(await writer({ uid: 'alice', dedupKey: 'pay:x:y:paid', body: 'x' }), 'failed');
+  assert.equal(await writer(null), 'skipped');
+  const disabled = createPaymentInboxWriter({ db: brokenDb, FieldValue: FakeFieldValue, enabled: false });
+  assert.equal(await disabled({ uid: 'alice', dedupKey: 'pay:x:y:paid', body: 'x' }), 'skipped');
+
+  let state = { status_code: '201', transaction_status: 'pending', gross_amount: '15000.00', payment_type: 'qris' };
+  const harness = await startHarness({
+    orderIdFactory: () => 'TLB-NOTIF-FAIL',
+    midtransFetcher: gatewayHarnessFetcher(() => state, 'TLB-NOTIF-FAIL'),
+    notifyPaymentStatus: writer,
+  });
+  try {
+    await fetch(`${harness.baseUrl}/api/payments/checkout`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok-alice', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ billId: 'bill-1' }),
+    });
+    state = { ...state, status_code: '200', transaction_status: 'settlement', settlement_time: '2026-11-28 20:15:00' };
+    const settled = await postWebhook(harness.baseUrl, 'TLB-NOTIF-FAIL', '200', 'settlement');
+    assert.equal(settled.status, 200);
+    assert.equal(harness.db.read('bills/bill-1').status, 'paid');
+    assert.equal(harness.db.read('paymentAttempts/TLB-NOTIF-FAIL').status, 'paid');
+    assert.equal(inboxDocs(harness.db, 'alice').length, 0);
+    assert.ok(warnings.some((message) => message.includes('pay:bill-1:TLB-NOTIF-FAIL:paid')));
+  } finally {
+    await harness.close();
+  }
+});
+
+test('SRS-22: inbox writer skips non-practitioner recipients and is idempotent per dedup key', async () => {
+  const db = createFakeFirestore({
+    'users/alice': { role: 'praktikan' },
+    'users/admin': { role: 'admin' },
+  });
+  const writer = createPaymentInboxWriter({ db, FieldValue: FakeFieldValue });
+  const notice = {
+    uid: 'alice',
+    type: 'payment-status',
+    title: 'Pembayaran denda terverifikasi',
+    body: 'Lunas',
+    path: '/tagihan/bill-1',
+    billId: 'bill-1',
+    targetId: 'ORD-1',
+    dedupKey: 'pay:bill-1:ORD-1:paid',
+  };
+  assert.equal(await writer(notice), 'written');
+  assert.equal(await writer(notice), 'exists');
+  assert.equal(await writer({ ...notice, uid: 'admin' }), 'skipped');
+  assert.equal(await writer({ ...notice, uid: 'ghost' }), 'skipped');
+  assert.equal(inboxDocs(db, 'alice').length, 1);
+  assert.equal(inboxDocs(db, 'admin').length, 0);
 });
