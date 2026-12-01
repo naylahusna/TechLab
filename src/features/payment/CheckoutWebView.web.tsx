@@ -25,6 +25,15 @@ export function CheckoutWebView({ redirectUrl, onReturnDetected }: Props) {
             void Linking.openURL(redirectUrl);
           }}
         />
+        {redirectUrl.includes('.sandbox.midtrans.com') && (
+          <ActionButton
+            secondary
+            title="Buka Midtrans Simulator (VA / QRIS)"
+            onPress={() => {
+              void Linking.openURL('https://simulator.sandbox.midtrans.com/');
+            }}
+          />
+        )}
         <ActionButton
           secondary
           title="Saya sudah selesai — Periksa status"

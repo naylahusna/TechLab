@@ -40,7 +40,7 @@ test('SRS-01 route access guards isolate unauthenticated, restricted, Praktikan,
   assert.equal(homeRouteForRole(null), '/');
 
   for (const blockedRole of [undefined, null, 'calon_asprak', 'asprak_ditolak', 'asprak_dicabut'] as const) {
-    for (const access of ['practitioner', 'assistant', 'aslab', 'staff', 'participant-or-assistant', 'active'] as const) {
+    for (const access of ['practitioner', 'assistant', 'aslab', 'staff', 'participant-or-assistant', 'practitioner-or-aslab', 'active'] as const) {
       assert.equal(routeRedirectForRole(blockedRole, access), '/');
     }
   }
@@ -62,4 +62,11 @@ test('SRS-01 route access guards isolate unauthenticated, restricted, Praktikan,
   assert.equal(routeRedirectForRole('admin', 'assistant'), '/lokasi');
   assert.equal(routeRedirectForRole('admin', 'practitioner'), '/kelola-pengguna');
   assert.equal(routeRedirectForRole('admin', 'participant-or-assistant'), '/kelola-pengguna');
+});
+
+test('SRS-19 bill routes: list is Praktikan-only, detail allows Praktikan owner or Aslab, Asprak is redirected', () => {
+  assert.equal(routeRedirectForRole('praktikan', 'practitioner-or-aslab'), null);
+  assert.equal(routeRedirectForRole('admin', 'practitioner-or-aslab'), null);
+  assert.equal(routeRedirectForRole('asisten', 'practitioner-or-aslab'), '/jadwal');
+  assert.equal(routeRedirectForRole('asprak_dicabut', 'practitioner-or-aslab'), '/');
 });

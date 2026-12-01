@@ -14,8 +14,8 @@ import { initialsFor } from '../practicum/profile-view';
 import { ScreenHeader } from '../practitioner/components/ScreenHeader';
 
 export function ProfileScreen() {
-  const router = useRouter();
   const auth = useAuth();
+  const router = useRouter();
   const [draft, setDraft] = useState<{ name: string; number: string } | null>(null);
   const name = draft?.name ?? auth.profile?.name ?? '';
   const number = draft?.number ?? auth.profile?.number ?? '';
@@ -138,9 +138,16 @@ export function ProfileScreen() {
       </View>
       {auth.profile.role === 'praktikan' && (
         <View style={styles.card}>
-          <Text style={styles.role}>Tagihan</Text>
-          <Text style={styles.copy}>Lihat denda keterlambatan praktikum dan status pembayarannya.</Text>
-          <ActionButton title="Buka Tagihan" secondary onPress={() => router.push('/tagihan')} />
+          <Text style={styles.role}>Tagihan & Riwayat Pembayaran</Text>
+          <Text style={styles.copy}>
+            Pantau tagihan denda keterlambatan, lanjutkan checkout Midtrans Sandbox, dan lihat
+            riwayat pembayaran terverifikasi.
+          </Text>
+          <ActionButton
+            testID="profile-open-bills"
+            title="Buka tagihan denda"
+            onPress={() => router.push('/tagihan')}
+          />
         </View>
       )}
       <NotificationSettings />
