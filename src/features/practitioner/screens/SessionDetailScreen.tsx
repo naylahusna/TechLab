@@ -38,6 +38,11 @@ function getAttendanceHint(attendance: AttendanceInfo): string {
     return 'Pengajuan izinmu masih menunggu keputusan asisten.';
   if (attendance.status === 'hadir') {
     const moment = getAttendanceMomentLabel(attendance);
+    if (attendance.isLate) {
+      return moment
+        ? `Presensi tercatat terlambat ${moment}. Cek menu Tagihan di Profil untuk melihat tagihan.`
+        : 'Presensi tercatat terlambat. Cek menu Tagihan di Profil untuk melihat tagihan.';
+    }
     return moment ? `Tercatat hadir ${moment}.` : 'Kehadiranmu berhasil dicatat.';
   }
 

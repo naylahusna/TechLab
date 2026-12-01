@@ -173,6 +173,7 @@ export function AttendanceScreen({
               <View style={styles.attendanceCopy}>
                 <Text style={styles.cardTitle}>Presensi Kamu</Text>
                 {attendedAt ? <Text style={styles.note}>Tercatat {attendedAt}</Text> : <Text style={styles.note}>Status diperbarui mengikuti sesi.</Text>}
+                {attendance.isLate && <Text style={styles.note}>Presensi terlambat · lihat tagihan melalui menu Tagihan di Profil.</Text>}
               </View>
               <Badge label={attendanceStatus.label} tone={attendanceStatus.tone} />
             </View>

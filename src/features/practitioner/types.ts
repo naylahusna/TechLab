@@ -31,6 +31,7 @@ export type AttendanceInfo = {
   status: AttendanceStatus;
   attendedAtLabel: string | null;
   attendedAtDateLabel: string | null;
+  isLate?: boolean;
 };
 
 /** View model untuk detail sesi praktikan (SRS-07). */
@@ -62,6 +63,7 @@ export type RiwayatItem = {
   status: AttendanceStatus;
   attendedAtLabel: string | null;
   attendedAtDateLabel: string | null;
+  isLate?: boolean;
 };
 
 /**

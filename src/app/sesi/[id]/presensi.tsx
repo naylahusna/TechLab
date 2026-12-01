@@ -70,10 +70,7 @@ export default function AttendanceRoute() {
       await detail.reload();
       return { ok: true as const };
     } catch (cause) {
-      const reason = (cause as { code?: string })?.code === 'permission-denied'
-        ? 'Firestore menolak pencatatan. Pastikan Firestore Rules terbaru sudah di-deploy dan akun praktikan masih terdaftar di kelas.'
-        : practicumErrorMessage(cause);
-      return { ok: false as const, reason };
+      return { ok: false as const, reason: practicumErrorMessage(cause) };
     }
   }
 

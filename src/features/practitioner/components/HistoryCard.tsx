@@ -14,11 +14,12 @@ function getAttendanceLabel(item: RiwayatItem): string {
   if (item.status === 'izin') return 'Izin disetujui asisten';
   if (item.status === 'izin-menunggu') return 'Menunggu keputusan asisten';
   if (item.attendedAtLabel) {
+    const prefix = item.isLate ? 'Hadir terlambat' : 'Hadir';
     if (item.attendedAtDateLabel && item.attendedAtDateLabel !== item.dateLabel) {
-      return `Hadir ${item.attendedAtDateLabel} pukul ${item.attendedAtLabel}`;
+      return `${prefix} ${item.attendedAtDateLabel} pukul ${item.attendedAtLabel}`;
     }
 
-    return `Hadir pukul ${item.attendedAtLabel}`;
+    return `${prefix} pukul ${item.attendedAtLabel}`;
   }
 
   return item.status === 'tidak-hadir' ? 'Tidak hadir' : 'Belum ada waktu kehadiran';
