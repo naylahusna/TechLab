@@ -233,6 +233,13 @@ export function BillDetailScreen({ billId }: { billId: string }) {
                   <Text style={styles.auditText}>{archiveNote}</Text>
                 </View>
               )}
+              {bill.attendanceCorrectionReviewRequired && (
+                <View style={styles.auditNote}>
+                  <Text style={styles.auditText}>
+                    Presensi telah dikoreksi menjadi izin setelah pembayaran lunas. Pembayaran tetap tercatat; hubungi pengelola lab untuk meninjau pengembalian dana.
+                  </Text>
+                </View>
+              )}
               {(bill.duplicatePaymentDetected ||
                 bill.reconciliationNote === 'duplicate-settlement' ||
                 bill.reconciliationNote === 'settled-after-void-and-duplicate') && (

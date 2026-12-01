@@ -126,6 +126,7 @@ function serializeBill(id, data) {
     paidAmountIdr: data.paidAmountIdr ?? null,
     paymentType: data.paymentType ?? null,
     reconciliationNote: data.reconciliationNote ?? null,
+    attendanceCorrectionReviewRequired: data.attendanceCorrectionReviewRequired === true,
     duplicatePaymentDetected: Boolean(data.duplicatePaymentDetected || duplicatePaidOrderIds.length > 0),
     duplicatePaidOrderIds,
     duplicatePaidCount: Number.isInteger(data.duplicatePaidCount)

@@ -52,7 +52,7 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
     if (!allowed.includes(req.identity.role)) throw new HttpError(403, 'permission-denied', 'Akun tidak memiliki hak untuk tindakan ini.');
   }
 
-  function attendanceAndOptionalBill({ tx, attendanceRef, session, sessionId, uid, classId, location, distance, snapshot, source, attendanceCode }) {
+  function attendanceAndOptionalBill({ tx, attendanceRef, session, schedule, sessionId, uid, classId, location, distance, snapshot, source, attendanceCode }) {
     const recordedAt = Timestamp.now();
     const scheduledStartAt = session.policySnapshot?.scheduledStartAt ?? session.startAt;
     const graceMinutes = session.policySnapshot?.graceMinutes;
@@ -79,7 +79,7 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
           billId: attendanceRef.id, studentUid: uid, attendanceId: attendanceRef.id,
           sessionId, scheduleId: session.scheduleId ?? null, labId, courseId: classCourseId ?? null,
           amountIdr: lateFeeAmountIdr, status: 'unpaid',
-          archiveLabel: session.title ?? session.name ?? null,
+          archiveLabel: session.title ?? session.name ?? schedule?.title ?? schedule?.name ?? null,
           activeOrderId: null, activeCheckoutUrl: null, latestOrderId: null,
           latestGatewayStatus: null, paidOrderId: null, paidAmountIdr: null,
           paymentType: null, reconciliationNote: null, duplicatePaymentDetected: false,
@@ -222,7 +222,7 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
         if (attendanceSnap.exists) throw new HttpError(409, 'already-recorded', 'Kamu sudah presensi pada sesi ini.');
         if (permissionSnap.exists && ['pending', 'approved'].includes(permissionSnap.data().status))
           throw new HttpError(409, 'permission-pending', 'Presensi tidak tersedia karena pengajuan izin sedang menunggu atau disetujui.');
-        const saved = await attendanceAndOptionalBill({ tx, attendanceRef, session, sessionId, uid: req.identity.uid, classId: qr.classId, location, distance, snapshot, source: 'qr', attendanceCode });
+        const saved = await attendanceAndOptionalBill({ tx, attendanceRef, session, schedule: scheduleSnap.data(), sessionId, uid: req.identity.uid, classId: qr.classId, location, distance, snapshot, source: 'qr', attendanceCode });
         result = { alreadyRecorded: false, attendanceTime: saved.recordedAt.toDate().toISOString(), isLate: saved.isLate, sessionId };
       });
       res.json(result);
@@ -277,7 +277,7 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
         }
         if (permissionSnap.exists && ['pending', 'approved'].includes(permissionSnap.data().status))
           throw new HttpError(409, 'permission-pending', 'Presensi tidak tersedia karena pengajuan izin sedang menunggu atau disetujui.');
-        const saved = await attendanceAndOptionalBill({ tx, attendanceRef, session, sessionId: qr.sessionId, uid: req.identity.uid, classId: qr.classId, location, distance, snapshot, source: 'qr', attendanceCode: currentQr.attendanceCode ?? currentQr.tokenHash });
+        const saved = await attendanceAndOptionalBill({ tx, attendanceRef, session, schedule: scheduleSnap.data(), sessionId: qr.sessionId, uid: req.identity.uid, classId: qr.classId, location, distance, snapshot, source: 'qr', attendanceCode: currentQr.attendanceCode ?? currentQr.tokenHash });
         result = { alreadyRecorded: false, attendanceTime: saved.recordedAt.toDate().toISOString(), isLate: saved.isLate, name: req.identity.name ?? '', nim: req.identity.number ?? '' };
       });
       res.json({ ...result, sessionId: qr.sessionId });

@@ -34,6 +34,7 @@ export type PaymentBill = {
   paidAmountIdr: number | null;
   paymentType: string | null;
   reconciliationNote: string | null;
+  attendanceCorrectionReviewRequired: boolean;
   duplicatePaymentDetected: boolean;
   duplicatePaidOrderIds: string[];
   createdAt: Date | null;
@@ -237,6 +238,7 @@ export function parseBillDocument(id: string, raw: Record<string, unknown>): Pay
     paidAmountIdr: readPositiveInt(raw.paidAmountIdr) || null,
     paymentType: readString(raw.paymentType),
     reconciliationNote: readString(raw.reconciliationNote),
+    attendanceCorrectionReviewRequired: raw.attendanceCorrectionReviewRequired === true,
     duplicatePaymentDetected: Boolean(raw.duplicatePaymentDetected || duplicatePaidOrderIds.length > 0),
     duplicatePaidOrderIds,
     createdAt: parseDate(raw.createdAt),

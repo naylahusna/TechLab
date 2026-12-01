@@ -161,6 +161,73 @@ export const notifyAttendanceOverrideChanged = onDocumentWritten(
   },
 );
 
+// Keep roster snapshots on active sessions in sync even when the client's
+// best-effort update fails after a class roster transaction has committed.
+export const syncActiveSessionRosters = onDocumentUpdated(
+  { ...options, document: 'classes/{classId}' },
+  async (event) => {
+    const before = event.data.before.data();
+    const after = event.data.after.data();
+    if (JSON.stringify(before.studentIds ?? []) === JSON.stringify(after.studentIds ?? [])) return;
+    const classRef = event.data.after.ref;
+    const sessions = await db.collection('sessions').where('classId', '==', event.params.classId).get();
+    for (const snapshot of sessions.docs) {
+      await db.runTransaction(async (tx) => {
+        const [classSnap, sessionSnap] = await Promise.all([tx.get(classRef), tx.get(snapshot.ref)]);
+        if (!classSnap.exists || !sessionSnap.exists) return;
+        const currentClass = classSnap.data();
+        const session = sessionSnap.data();
+        if (!['scheduled', 'open'].includes(session.status)) return;
+        const studentIds = currentClass.studentIds ?? [];
+        if (JSON.stringify(session.studentIds ?? []) === JSON.stringify(studentIds)) return;
+        tx.update(snapshot.ref, { studentIds, updatedAt: FieldValue.serverTimestamp() });
+      });
+    }
+  },
+);
+
+// A correction from late attendance to excused voids an unpaid fine. Settled
+// money stays recorded and is flagged for manual reconciliation/refund review.
+export const reconcileLateBillAfterExcusedCorrection = onDocumentWritten(
+  { ...options, document: 'attendanceStatusOverrides/{id}' },
+  async (event) => {
+    const before = event.data?.before.exists ? event.data.before.data() : null;
+    const after = event.data?.after.exists ? event.data.after.data() : null;
+    if (!after || after.status !== 'excused' || before?.status === 'excused') return;
+    const attendanceRef = db.doc(`attendances/${after.sessionId}_${after.userId}`);
+    const billRef = db.doc(`bills/${after.sessionId}_${after.userId}`);
+    await db.runTransaction(async (tx) => {
+      const [attendanceSnap, billSnap] = await Promise.all([tx.get(attendanceRef), tx.get(billRef)]);
+      if (!attendanceSnap.exists || attendanceSnap.data().isLate !== true || !billSnap.exists) return;
+      const bill = billSnap.data();
+      const now = FieldValue.serverTimestamp();
+      if (bill.status === 'paid' || bill.paidOrderId) {
+        if (bill.attendanceCorrectionReviewRequired === true) return;
+        tx.update(billRef, {
+          attendanceCorrectionReviewRequired: true,
+          attendanceCorrectedAt: now,
+          updatedAt: now,
+        });
+        return;
+      }
+      if (bill.status === 'void') return;
+      if (!['unpaid', 'pending'].includes(bill.status ?? 'unpaid')) return;
+      tx.update(billRef, {
+        status: 'void',
+        voidReason: 'attendance-corrected-to-excused',
+        voidedAt: bill.voidedAt ?? now,
+        activeOrderId: null,
+        activeAttemptId: null,
+        activeSnapToken: null,
+        activeCheckoutUrl: null,
+        activeAttemptExpiresAt: null,
+        checkoutClaim: null,
+        updatedAt: now,
+      });
+    });
+  },
+);
+
 export const notifyBillCreated = onDocumentCreated(
   { ...options, document: 'bills/{id}' },
   async (event) => enqueue(db, `bill:${event.params.id}`, billCreated(event.data.data(), event.params.id)),
