@@ -53,6 +53,10 @@ export function validateScheduleInput(input: PracticumScheduleInput) {
     throw new Error('Waktu mulai tidak valid.');
   if (!(input.endAt instanceof Date) || Number.isNaN(input.endAt.getTime()))
     throw new Error('Waktu selesai tidak valid.');
+  const startMinutes = input.startAt.getHours() * 60 + input.startAt.getMinutes();
+  const endMinutes = input.endAt.getHours() * 60 + input.endAt.getMinutes();
+  if (startMinutes < 7 * 60 || endMinutes > 22 * 60)
+    throw new Error('Jadwal hanya boleh dimulai pukul 07.00 dan selesai paling lambat pukul 22.00.');
   if (input.startAt.getTime() >= input.endAt.getTime())
     throw new Error('Waktu selesai harus setelah waktu mulai.');
   return { classId, title, startAt: input.startAt, endAt: input.endAt, location, ...(labId ? { labId } : {}) };
@@ -84,9 +88,10 @@ export function validateSessionOpenWindow(
   return { ok: true };
 }
 
-export const SCHEDULE_TIME_OPTIONS: readonly string[] = Array.from({ length: 1440 }, (_, index) => {
-  const hour = Math.floor(index / 60);
-  const minute = index % 60;
+export const SCHEDULE_TIME_OPTIONS: readonly string[] = Array.from({ length: 15 * 60 + 1 }, (_, index) => {
+  const totalMinutes = 7 * 60 + index;
+  const hour = Math.floor(totalMinutes / 60);
+  const minute = totalMinutes % 60;
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 });
 
