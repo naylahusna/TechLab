@@ -9,8 +9,10 @@ import { useAuth } from '../auth/AuthProvider';
 import { useScheduleOverview } from '../practicum';
 import { PracticumHeader } from '../practicum/components/PracticumHeader';
 import { ErrorState, LoadingState, EmptyState } from '../practicum/components/StateViews';
+import { permissionAiConfigured } from './ai';
 import { permissionError, validateSubmission, type PermissionKind } from './model';
 import { getPermissionRepository, usePermissions } from './hooks';
+import { PermissionAiConsent } from './PermissionAiControls';
 import { dateTime, InfoCard, ui } from './ui';
 import { useSubmissionAttendance } from './useSubmissionAttendance';
 import { classifySavedPermission } from './classification-service';
@@ -19,6 +21,7 @@ type SubmissionPreview = {
   sessionId: string;
   reason: string;
   kind: PermissionKind;
+  aiConsent: boolean;
   description: string;
 };
 
@@ -42,6 +45,7 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
   const permissions = usePermissions();
   const [sessionId, setSessionId] = useState(initialSessionId ?? '');
   const [reason, setReason] = useState('');
+  const [aiConsent, setAiConsent] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<SubmissionPreview | null>(null);
   const [busy, setBusy] = useState(false);
@@ -105,10 +109,16 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
       if (unavailable) throw new Error(unavailable);
       // AI results remain separate from the applicant's reason and human decision.
       const clean = validateSubmission(reason, 'lainnya');
+      const aiSummary = aiConsent
+        ? permissionAiConfigured
+          ? 'Analisis sentimen & kategori akan dijalankan melalui API AI setelah pengajuan tersimpan.'
+          : 'Persetujuan analisis AI disimpan, namun layanan API AI belum aktif (tinjauan manual).'
+        : 'Analisis AI tidak digunakan. Pengajuan akan ditinjau secara manual oleh asisten.';
       setConfirmation({
         sessionId: selected.id,
         ...clean,
-        description: `${profile?.name} · ${profile?.number}\n${title}\n${className}\nMulai: ${dateTime(selected.startAt)}\nSelesai: ${dateTime(selected.endAt)}\nSentimen alasan akan dianalisis lokal di perangkat\n\n${clean.reason}\n\nAnalisis dijalankan setelah pengajuan tersimpan.\nStatus awal akan menjadi Menunggu.`,
+        aiConsent,
+        description: `${profile?.name} · ${profile?.number}\n${title}\n${className}\nMulai: ${dateTime(selected.startAt)}\nSelesai: ${dateTime(selected.endAt)}\n\n${clean.reason}\n\n${aiSummary}\nStatus awal akan menjadi Menunggu.`,
       });
     } catch (cause) {
       setError(permissionError(cause));
@@ -130,10 +140,12 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
         sessionId: confirmation.sessionId,
         reason: confirmation.reason,
         kind: confirmation.kind,
-        aiConsent: false,
+        aiConsent: confirmation.aiConsent,
       });
-      // Persist first. Local model failures never roll back the permission request.
-      void classifySavedPermission(id, profile, confirmation.reason).catch(() => {});
+      if (confirmation.aiConsent && permissionAiConfigured) {
+        // Persist first. API AI failures never roll back the permission request.
+        void classifySavedPermission(id, profile).catch(() => {});
+      }
       if (mounted.current) router.replace({ pathname: '/izin/[id]', params: { id, created: '1' } });
     } catch (cause) {
       if (mounted.current) setError(permissionError(cause));
@@ -245,16 +257,7 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
           </Text>
         </InfoCard> : null}
         {selected && !unavailable ? (
-          <InfoCard label="ANALISIS SENTIMEN · DI PERANGKAT" tone="lavender">
-            <Text style={ui.copy}>
-              Setelah pengajuan tersimpan, model sentimen menganalisis alasan langsung di perangkat.
-              Teks alasan tidak dikirim ke layanan AI eksternal.
-            </Text>
-            <Text style={ui.meta}>
-              Model ini masih eksperimental dan dilatih dari komentar evaluasi kuliah, bukan alasan
-              izin praktikum. Hasilnya hanya petunjuk; Asprak tetap meninjau dan memutuskan.
-            </Text>
-          </InfoCard>
+          <PermissionAiConsent checked={aiConsent} onChange={setAiConsent} disabled={busy} />
         ) : null}
         {permissions.status === 'error' && (
           <ErrorState message={permissions.error!} onRetry={permissions.retry} />

@@ -10,7 +10,7 @@ import {
   startAfter,
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { AppPage } from '../../components/AppPage';
 import { Text } from '../../components/Text';
 import { ActionButton } from '../../components/ActionButton';
@@ -66,66 +66,102 @@ export function NotificationInbox() {
   return <Inbox key={account.uid} uid={account.uid} />;
 }
 
+type InboxSnapshot = {
+  requestKey: string;
+  items: Notice[];
+  olderItems: Notice[];
+  cursor: QueryDocumentSnapshot | null;
+  hasMore: boolean;
+  error: boolean;
+  olderError: boolean;
+  cached: boolean;
+};
+
 function Inbox({ uid }: { uid: string }) {
   const router = useRouter();
-  const [items, setItems] = useState<Notice[]>([]);
-  const [olderItems, setOlderItems] = useState<Notice[]>([]);
-  const [cursor, setCursor] = useState<QueryDocumentSnapshot | null>(null);
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState(false);
-  const [olderError, setOlderError] = useState(false);
-  const [cached, setCached] = useState(false);
   const [retry, setRetry] = useState(0);
+  const requestKey = `${uid}:${retry}`;
+  const [snapshot, setSnapshot] = useState<InboxSnapshot | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const inbox = useMemo(
     () => collection(getFirebaseFirestore(), 'users', uid, 'notifications'),
     [uid],
   );
 
   useEffect(() => {
-    setLoading(true);
-    setItems([]);
-    setOlderItems([]);
-    setCursor(null);
-    setHasMore(false);
-    setOlderError(false);
     return onSnapshot(
       query(inbox, orderBy('createdAt', 'desc'), limit(PAGE_SIZE)),
       { includeMetadataChanges: true },
-      (snapshot) => {
-        setItems(snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id }) as Notice));
-        setCursor(snapshot.docs.at(-1) ?? null);
-        setHasMore(snapshot.docs.length === PAGE_SIZE);
-        setLoading(false);
-        setError(false);
-        setCached(snapshot.metadata.fromCache);
+      (snap) => {
+        setSnapshot((prev) => {
+          const sameRequest = prev?.requestKey === requestKey;
+          const keepPagination = sameRequest && prev.olderItems.length > 0;
+          return {
+            requestKey,
+            items: snap.docs.map((doc) => ({ ...doc.data(), id: doc.id }) as Notice),
+            olderItems: sameRequest ? prev.olderItems : [],
+            cursor: keepPagination ? prev.cursor : (snap.docs.at(-1) ?? null),
+            hasMore: keepPagination ? prev.hasMore : snap.docs.length === PAGE_SIZE,
+            error: false,
+            olderError: sameRequest ? prev.olderError : false,
+            cached: snap.metadata.fromCache,
+          };
+        });
       },
       () => {
-        setError(true);
-        setLoading(false);
+        setSnapshot({
+          requestKey,
+          items: [],
+          olderItems: [],
+          cursor: null,
+          hasMore: false,
+          error: true,
+          olderError: false,
+          cached: false,
+        });
       },
     );
-  }, [inbox, retry]);
+  }, [inbox, requestKey]);
+
+  const active = snapshot?.requestKey === requestKey ? snapshot : null;
+  const loading = active === null;
+  const items = active?.items ?? [];
+  const olderItems = active?.olderItems ?? [];
+  const cursor = active?.cursor ?? null;
+  const hasMore = active?.hasMore ?? false;
+  const error = active?.error ?? false;
+  const olderError = active?.olderError ?? false;
+  const cached = active?.cached ?? false;
 
   async function loadOlder() {
     if (!cursor || loadingMore || !hasMore) return;
+    const currentKey = requestKey;
     setLoadingMore(true);
-    setOlderError(false);
+    setSnapshot((prev) =>
+      prev?.requestKey === currentKey ? { ...prev, olderError: false } : prev,
+    );
     try {
-      const snapshot = await getDocs(
+      const snap = await getDocs(
         query(inbox, orderBy('createdAt', 'desc'), startAfter(cursor), limit(PAGE_SIZE)),
       );
-      setOlderItems((current) => {
-        const known = new Set([...items, ...current].map((item) => item.id));
-        return [...current, ...snapshot.docs
+      setSnapshot((prev) => {
+        if (!prev || prev.requestKey !== currentKey) return prev;
+        const knownIds = new Set([...prev.items, ...prev.olderItems].map((item) => item.id));
+        const appended = snap.docs
           .map((doc) => ({ ...doc.data(), id: doc.id }) as Notice)
-          .filter((item) => !known.has(item.id))];
+          .filter((item) => !knownIds.has(item.id));
+        return {
+          ...prev,
+          olderItems: [...prev.olderItems, ...appended],
+          cursor: snap.docs.at(-1) ?? prev.cursor,
+          hasMore: snap.docs.length === PAGE_SIZE,
+          olderError: false,
+        };
       });
-      setCursor(snapshot.docs.at(-1) ?? cursor);
-      setHasMore(snapshot.docs.length === PAGE_SIZE);
     } catch {
-      setOlderError(true);
+      setSnapshot((prev) =>
+        prev?.requestKey === currentKey ? { ...prev, olderError: true } : prev,
+      );
     } finally {
       setLoadingMore(false);
     }

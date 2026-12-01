@@ -106,6 +106,61 @@ export function toPractitionerSessionListItem(
   };
 }
 
+const manualOverrideStatus: Record<PracticumAttendanceOverride['status'], AttendanceStatus> = {
+  present: 'hadir',
+  excused: 'izin',
+  absent: 'tidak-hadir',
+  pending: 'belum-presensi',
+};
+
+export function derivePractitionerAttendance(
+  session: PracticumSession,
+  record: PracticumAttendance | null,
+  permission: PracticumPermission | null,
+  manualOverride?: PracticumAttendanceOverride | null,
+): SessionDetail['myAttendance'] {
+  if (manualOverride) {
+    const showRecorded = manualOverride.status === 'present' && record !== null;
+    return {
+      status: manualOverrideStatus[manualOverride.status],
+      attendedAtLabel: showRecorded ? timestampTimeLabel(record.recordedAt) : null,
+      attendedAtDateLabel: showRecorded ? timestampDateLabel(record.recordedAt) : null,
+      isLate: showRecorded && record.isLate === true,
+    };
+  }
+  if (record) {
+    return {
+      status: 'hadir',
+      attendedAtLabel: timestampTimeLabel(record.recordedAt),
+      attendedAtDateLabel: timestampDateLabel(record.recordedAt),
+      isLate: record.isLate === true,
+    };
+  }
+  if (permission?.status === 'approved') {
+    return {
+      status: 'izin',
+      attendedAtLabel: null,
+      attendedAtDateLabel: null,
+      isLate: false,
+    };
+  }
+  if (permission?.status === 'pending') {
+    return {
+      status: 'izin-menunggu',
+      attendedAtLabel: null,
+      attendedAtDateLabel: null,
+      isLate: false,
+    };
+  }
+  const closed = session.status === 'closed' || session.status === 'cancelled';
+  return {
+    status: closed ? 'tidak-hadir' : 'belum-presensi',
+    attendedAtLabel: null,
+    attendedAtDateLabel: null,
+    isLate: false,
+  };
+}
+
 export function toPractitionerSessionDetail(
   session: PracticumSession,
   classItem: PracticumClass,
@@ -113,39 +168,15 @@ export function toPractitionerSessionDetail(
   attendance: PracticumAttendance[],
   userId: string,
   manualOverride?: PracticumAttendanceOverride | null,
+  permission?: PracticumPermission | null,
 ): SessionDetail {
   const record = attendance.find((item) => item.userId === userId) ?? null;
-  const closed = session.status === 'closed' || session.status === 'cancelled';
-  const manualStatus: Record<PracticumAttendanceOverride['status'], AttendanceStatus> = {
-    present: 'hadir', excused: 'izin', absent: 'tidak-hadir', pending: 'belum-presensi',
-  };
-  const myAttendance = manualOverride
-    ? {
-        status: manualStatus[manualOverride.status],
-        attendedAtLabel: manualOverride.status === 'present' && record ? timestampTimeLabel(record.recordedAt) : null,
-        attendedAtDateLabel: manualOverride.status === 'present' && record ? timestampDateLabel(record.recordedAt) : null,
-        isLate: manualOverride.status === 'present' && record?.isLate === true,
-      }
-    : record
-    ? {
-        status: 'hadir' as const,
-        attendedAtLabel: timestampTimeLabel(record.recordedAt),
-        attendedAtDateLabel: timestampDateLabel(record.recordedAt),
-        isLate: record.isLate === true,
-      }
-    : closed
-      ? {
-          status: 'tidak-hadir' as const,
-          attendedAtLabel: null,
-          attendedAtDateLabel: null,
-          isLate: false,
-        }
-      : {
-          status: 'belum-presensi' as const,
-          attendedAtLabel: null,
-          attendedAtDateLabel: null,
-          isLate: false,
-        };
+  const myAttendance = derivePractitionerAttendance(
+    session,
+    record,
+    permission ?? null,
+    manualOverride ?? null,
+  );
 
   return {
     id: session.id,
@@ -172,6 +203,7 @@ export function toPractitionerHistoryItems(
   attendanceBySession: Readonly<Record<string, readonly PracticumAttendance[]>>,
   userId: string,
   permissions: readonly PracticumPermission[] = [],
+  overridesBySession: Readonly<Record<string, PracticumAttendanceOverride | null | undefined>> = {},
 ): RiwayatItem[] {
   const classById = new Map(classes.map((item) => [item.id, item]));
   const scheduleById = new Map(schedules.map((item) => [item.id, item]));
@@ -182,8 +214,10 @@ export function toPractitionerHistoryItems(
       const hasRecord = (attendanceBySession[session.id] ?? []).some(
         (item) => item.userId === userId,
       );
+      const hasOverride = !!overridesBySession[session.id];
       return (
         hasRecord ||
+        hasOverride ||
         permissions.some((p) => p.sessionId === session.id && p.userId === userId) ||
         session.status === 'closed' ||
         session.status === 'cancelled'
@@ -195,17 +229,10 @@ export function toPractitionerHistoryItems(
       if (!classItem) return [];
       const record =
         (attendanceBySession[session.id] ?? []).find((item) => item.userId === userId) ?? null;
-      const closed = session.status === 'closed' || session.status === 'cancelled';
-      const permission = permissions.find((p) => p.sessionId === session.id && p.userId === userId);
-      const status: AttendanceStatus = record
-        ? 'hadir'
-        : permission?.status === 'approved'
-          ? 'izin'
-          : permission?.status === 'pending'
-            ? 'izin-menunggu'
-            : closed
-              ? 'tidak-hadir'
-              : 'belum-presensi';
+      const permission =
+        permissions.find((p) => p.sessionId === session.id && p.userId === userId) ?? null;
+      const manualOverride = overridesBySession[session.id] ?? null;
+      const effective = derivePractitionerAttendance(session, record, permission, manualOverride);
       return [
         {
           id: `${session.id}:${userId}`,
@@ -214,10 +241,10 @@ export function toPractitionerHistoryItems(
           meetingLabel: scheduleById.get(session.scheduleId)?.title ?? 'Sesi Praktikum',
           dateLabel: timestampDateLabel(session.startAt),
           startsAt: session.startAt.toDate().toISOString(),
-          status,
-          attendedAtLabel: record ? timestampTimeLabel(record.recordedAt) : null,
-          attendedAtDateLabel: record ? timestampDateLabel(record.recordedAt) : null,
-          isLate: record?.isLate === true,
+          status: effective.status,
+          attendedAtLabel: effective.attendedAtLabel,
+          attendedAtDateLabel: effective.attendedAtDateLabel,
+          isLate: effective.isLate,
         },
       ];
     });

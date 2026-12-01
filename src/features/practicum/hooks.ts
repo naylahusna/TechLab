@@ -478,9 +478,11 @@ export function usePractitionerHistory() {
     error: null,
     refreshing: false,
   });
+  const [trackedSessionIdsKey, setTrackedSessionIdsKey] = useState('');
 
   const load = useCallback(async () => {
     if (!userId) {
+      setTrackedSessionIdsKey('');
       setState({ status: 'ready', items: [], error: null, refreshing: false });
       return;
     }
@@ -498,16 +500,26 @@ export function usePractitionerHistory() {
     try {
       const repository = getPracticumRepository();
       const { classes, schedules, sessions } = await repository.listPractitionerHistoryData(userId);
+      const relevantSessions = sessions.filter(
+        (session) => session.studentIds.includes(userId) && session.status !== 'scheduled',
+      );
       const attendanceBySession: Record<string, PracticumAttendance[]> = {};
+      const overridesBySession: Record<string, PracticumAttendanceOverride | null> = {};
       await Promise.all(
-        sessions
-          .filter(
-            (session) => session.studentIds.includes(userId) && session.status !== 'scheduled',
-          )
-          .map(async (session) => {
-            const record = await repository.getAttendance(session.id, userId);
-            attendanceBySession[session.id] = record ? [record] : [];
-          }),
+        relevantSessions.map(async (session) => {
+          const [record, override] = await Promise.all([
+            repository.getAttendance(session.id, userId),
+            repository.getOwnAttendanceOverride(session.id, userId),
+          ]);
+          attendanceBySession[session.id] = record ? [record] : [];
+          overridesBySession[session.id] = override;
+        }),
+      );
+      setTrackedSessionIdsKey(
+        relevantSessions
+          .map((session) => session.id)
+          .sort()
+          .join('|'),
       );
       setState({
         status: 'ready',
@@ -518,6 +530,7 @@ export function usePractitionerHistory() {
           attendanceBySession,
           userId,
           permissionResource.data,
+          overridesBySession,
         ),
         error: null,
         refreshing: false,
@@ -555,6 +568,32 @@ export function usePractitionerHistory() {
       false,
     );
   }, [userId, load]);
+
+  useEffect(() => {
+    if (!userId || !trackedSessionIdsKey) return;
+    const repository = getPracticumRepository();
+    const sessionIds = trackedSessionIdsKey.split('|').filter(Boolean);
+    const stops = sessionIds.map((sessionId) => {
+      let initialized = false;
+      return repository.subscribeToOwnAttendanceOverride(
+        sessionId,
+        userId,
+        () => {
+          if (!initialized) {
+            initialized = true;
+            return;
+          }
+          void load();
+        },
+        () => {
+          // Non-fatal: manual pull-to-refresh or focus reload still reconciles overrides.
+        },
+      );
+    });
+    return () => {
+      stops.forEach((stop) => stop());
+    };
+  }, [userId, trackedSessionIdsKey, load]);
 
   return {
     ...state,

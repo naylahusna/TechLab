@@ -201,13 +201,17 @@ function PermissionListContent() {
                   {permissionStatusExplanation(item.status, resource.cached)}
                 </Text>
                 <View style={styles.sentimentPreview}>
-                  <Text style={ui.eyebrow}>ANALISIS SENTIMEN AI</Text>
+                  <Text style={ui.eyebrow}>ANALISIS AI</Text>
                   <Text accessibilityLiveRegion="polite" style={styles.sentimentValue}>
                     {item.aiStatus === 'processing'
                       ? 'Sedang dianalisis'
                       : item.aiSentiment
                         ? `Sentimen: ${item.aiSentiment.charAt(0).toLocaleUpperCase('id-ID')}${item.aiSentiment.slice(1)}`
-                        : 'Hasil belum tersedia'}
+                        : item.aiCategory
+                          ? `Kategori: ${item.aiCategory}`
+                          : item.aiConsent
+                            ? 'Hasil belum tersedia'
+                            : 'Tidak digunakan (tinjauan manual)'}
                   </Text>
                 </View>
               </>

@@ -6,11 +6,17 @@ function timestampOf(value: string | undefined): number {
   return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
 }
 
-/** Sesi dibuka diprioritaskan; tanggal di tiap kelompok terbaru ke terlama. */
+const statusPriority: Record<SessionListItem['status'], number> = {
+  dibuka: 0,
+  'belum-dibuka': 1,
+  ditutup: 2,
+};
+
+/** Urutan dibuka -> belum dibuka -> ditutup; tanggal di tiap kelompok terbaru ke terlama. */
 export function sortSessionsForSchedule(sessions: SessionListItem[]): SessionListItem[] {
   return [...sessions].sort((a, b) => {
-    const openPriority = Number(b.status === 'dibuka') - Number(a.status === 'dibuka');
-    return openPriority || timestampOf(b.startsAt) - timestampOf(a.startsAt);
+    const byStatus = statusPriority[a.status] - statusPriority[b.status];
+    return byStatus || timestampOf(b.startsAt) - timestampOf(a.startsAt);
   });
 }
 

@@ -560,6 +560,83 @@ test('manual attendance requires an assigned Asprak and a paired immutable audit
   await assertFails(updateDoc(auditRef, { reason: 'Mengubah log lama.' }));
 });
 
+test('manual attendance overrides and audit records are blocked once schedule is marked deleted or archived', async () => {
+  await seedUser('asisten-1', 'asisten');
+  await seedUser('praktikan-1');
+  await seedClass('class-1', 'asisten-1', ['praktikan-1']);
+  await seedParticipant('class-1', 'praktikan-1', '240101001');
+  await seedSchedule('schedule-del', 'class-1');
+  await seedSession('schedule-del', 'schedule-del', 'class-1', 'open', ['praktikan-1']);
+  await seedSchedule('schedule-arch', 'class-1');
+  await seedSession('schedule-arch', 'schedule-arch', 'class-1', 'open', ['praktikan-1']);
+
+  const assistant = env.authenticatedContext('asisten-1').firestore();
+
+  // Baseline: override succeeds while schedule is active.
+  await assertSucceeds(runTransaction(assistant, async (transaction) => {
+    const overrideRef = doc(assistant, 'attendanceStatusOverrides', 'schedule-del_praktikan-1');
+    const auditRef = doc(assistant, 'attendanceManualChanges', 'manual-active-1');
+    await transaction.get(overrideRef);
+    transaction.set(overrideRef, {
+      sessionId: 'schedule-del', classId: 'class-1', userId: 'praktikan-1',
+      status: 'present', beforeStatus: 'pending', reason: 'Hadir saat jadwal masih aktif.',
+      source: 'assistant-manual', actionId: 'manual-active-1', version: 1,
+      updatedBy: 'asisten-1', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    transaction.set(auditRef, {
+      actionId: 'manual-active-1', version: 1, action: 'status-change', source: 'assistant-manual',
+      sessionId: 'schedule-del', classId: 'class-1', userId: 'praktikan-1', actorId: 'asisten-1',
+      beforeStatus: 'pending', afterStatus: 'present', reason: 'Hadir saat jadwal masih aktif.',
+      createdAt: serverTimestamp(),
+    });
+  }));
+
+  // Mark schedules deleted / archived (simulating schedule deletion while cleanup is pending).
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await updateDoc(doc(db, 'schedules', 'schedule-del'), { deletedAt: Timestamp.now() });
+    await updateDoc(doc(db, 'schedules', 'schedule-arch'), { archivedAt: Timestamp.now() });
+  });
+
+  // Updating existing override on deleted schedule must fail.
+  await assertFails(runTransaction(assistant, async (transaction) => {
+    const overrideRef = doc(assistant, 'attendanceStatusOverrides', 'schedule-del_praktikan-1');
+    const auditRef = doc(assistant, 'attendanceManualChanges', 'manual-deleted-2');
+    const current = await transaction.get(overrideRef);
+    transaction.set(overrideRef, {
+      sessionId: 'schedule-del', classId: 'class-1', userId: 'praktikan-1',
+      status: 'excused', beforeStatus: 'present', reason: 'Koreksi saat jadwal dihapus.',
+      source: 'assistant-manual', actionId: 'manual-deleted-2', version: 2,
+      updatedBy: 'asisten-1', createdAt: current.data().createdAt, updatedAt: serverTimestamp(),
+    });
+    transaction.set(auditRef, {
+      actionId: 'manual-deleted-2', version: 2, action: 'status-change', source: 'assistant-manual',
+      sessionId: 'schedule-del', classId: 'class-1', userId: 'praktikan-1', actorId: 'asisten-1',
+      beforeStatus: 'present', afterStatus: 'excused', reason: 'Koreksi saat jadwal dihapus.',
+      createdAt: serverTimestamp(),
+    });
+  }));
+
+  // Creating new override on archived schedule must also fail.
+  await assertFails(runTransaction(assistant, async (transaction) => {
+    const overrideRef = doc(assistant, 'attendanceStatusOverrides', 'schedule-arch_praktikan-1');
+    const auditRef = doc(assistant, 'attendanceManualChanges', 'manual-archived-1');
+    await transaction.get(overrideRef);
+    transaction.set(overrideRef, {
+      sessionId: 'schedule-arch', classId: 'class-1', userId: 'praktikan-1',
+      status: 'excused', beforeStatus: 'pending', reason: 'Koreksi saat jadwal diarsipkan.',
+      source: 'assistant-manual', actionId: 'manual-archived-1', version: 1,
+      updatedBy: 'asisten-1', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    transaction.set(auditRef, {
+      actionId: 'manual-archived-1', version: 1, action: 'status-change', source: 'assistant-manual',
+      sessionId: 'schedule-arch', classId: 'class-1', userId: 'praktikan-1', actorId: 'asisten-1',
+      beforeStatus: 'pending', afterStatus: 'excused', reason: 'Koreksi saat jadwal diarsipkan.',
+      createdAt: serverTimestamp(),
+    });
+  }));
+});
+
 test('scoped Aslab creates class, sets roster lab, and adds participant via transaction', async () => {
   await seedAslab('admin-1', ['Basis Data']);
   await seedUser('praktikan-1', 'praktikan', '240101001');
