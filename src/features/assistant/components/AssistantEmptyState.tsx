@@ -22,7 +22,7 @@ const EMPTY_STATE_CONFIG: Record<
   },
   rekap: {
     title: 'Belum Ada Rekap Sesi',
-    message: 'Rekap kehadiran akan tampil setelah ada sesi yang ditugaskan kepadamu.',
+    message: 'Rekap tampil setelah sesi dibuka atau ditutup.',
     badge: 'REKAP KOSONG',
   },
   peserta: {

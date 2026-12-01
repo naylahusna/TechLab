@@ -76,6 +76,7 @@ export function toAssistantSessionItem(
     lab: session.locationSnapshot?.name ?? schedule?.location ?? '-',
     dateLabel: timestampDateLabel(session.startAt),
     timeRangeLabel: sessionTimeRange(session),
+    startsAt: session.startAt.toDate().toISOString(),
     status: assistantStatus[session.status],
     statusLabel: sessionStatusLabel[session.status],
     studentCount: session.studentIds.length,

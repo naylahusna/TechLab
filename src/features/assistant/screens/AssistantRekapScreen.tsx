@@ -5,6 +5,7 @@ import { ScreenHeader } from '../../practitioner/components/ScreenHeader';
 import { AssistantBadge } from '../components/AssistantBadge';
 import { AssistantEmptyState } from '../components/AssistantEmptyState';
 import { getSessionStatusTone } from '../lib/assistant-mapping';
+import { sortAssistantRecaps } from '../lib/session-sort';
 import { colors, fontWeights, radius, spacing, typography } from '../theme';
 import type { SessionWithSummary } from '../types';
 
@@ -21,15 +22,16 @@ export function AssistantRekapScreen({
   assistantInitials,
   onSelectSession,
 }: AssistantRekapScreenProps) {
-  const isEmpty = items.length === 0;
+  const sortedItems = sortAssistantRecaps(items);
+  const isEmpty = sortedItems.length === 0;
 
-  const totalAttendees = items.reduce((acc, curr) => acc + curr.summary.present, 0);
-  const totalStudents = items.reduce((acc, curr) => acc + curr.summary.total, 0);
+  const totalAttendees = sortedItems.reduce((acc, curr) => acc + curr.summary.present, 0);
+  const totalStudents = sortedItems.reduce((acc, curr) => acc + curr.summary.total, 0);
 
   const summary = isEmpty
     ? undefined
     : [
-        { value: String(items.length), label: 'sesi' },
+        { value: String(sortedItems.length), label: 'sesi' },
         {
           value: `${totalAttendees}/${totalStudents}`,
           label: 'hadir',
@@ -41,7 +43,7 @@ export function AssistantRekapScreen({
     <View style={styles.screen}>
       <ScreenHeader
         title="Rekap Kehadiran"
-        subtitle="Pantau kehadiran praktikan pada seluruh sesi praktikum penugasanmu."
+        subtitle="Pantau kehadiran pada sesi yang sudah dibuka atau ditutup."
         roleLabel="Asprak"
         greeting={assistantName}
         initials={assistantInitials}
@@ -49,7 +51,7 @@ export function AssistantRekapScreen({
       />
 
       <FlatList
-        data={items}
+        data={sortedItems}
         keyExtractor={(item) => item.session.id}
         contentContainerStyle={isEmpty ? styles.emptyContent : styles.listContent}
         ListEmptyComponent={<AssistantEmptyState kind="rekap" />}
