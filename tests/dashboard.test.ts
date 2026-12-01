@@ -318,3 +318,61 @@ test('SRS-20 / SRS-08: lab and session statuses map to shared StatusChip labels 
   assert.deepEqual(sessionStatusChip('closed'), { label: 'Selesai', tone: 'neutral' });
   assert.deepEqual(sessionStatusChip('cancelled'), { label: 'Dibatalkan', tone: 'danger' });
 });
+
+test('SRS-20 / C01 / SRS-15: matches bills tagged with courseLabKey(courseName) ("course-...") and excludes out-of-scope keys', () => {
+  const nowMs = wibMs(2026, 12, 1, 11, 0, 0);
+  const bills = [
+    parseBillDocument('bill-keyed-in-scope', {
+      studentUid: 'u1',
+      courseId: 'course-Pengembangan Platform Khusus',
+      labId: 'lab-informatika-b',
+      amountIdr: 20000,
+      paidAmountIdr: 20000,
+      status: 'paid',
+      paidAt: new Date(wibMs(2026, 12, 1, 9, 0, 0)),
+      archiveLabel: 'Modul 4 · PPK',
+    }),
+    parseBillDocument('bill-keyed-encoded', {
+      studentUid: 'u2',
+      courseId: 'course-AI%2FML 100%25',
+      labId: 'lab-informatika-d',
+      amountIdr: 15000,
+      paidAmountIdr: 15000,
+      status: 'paid',
+      paidAt: new Date(wibMs(2026, 12, 1, 10, 0, 0)),
+      archiveLabel: 'Modul Encoded',
+    }),
+    parseBillDocument('bill-keyed-out-of-scope', {
+      studentUid: 'u3',
+      courseId: 'course-Fisika Dasar',
+      labId: 'lab-fisika',
+      amountIdr: 99000,
+      paidAmountIdr: 99000,
+      status: 'paid',
+      paidAt: new Date(wibMs(2026, 12, 1, 9, 30, 0)),
+      archiveLabel: 'Modul Fisika',
+    }),
+  ];
+
+  const metrics = buildAslabDashboardMetrics({
+    scopedCourseNames: ['Pengembangan Platform Khusus', 'AI/ML 100%'],
+    labs: [{ id: 'lab-informatika-b', name: 'Lab Informatika B' }],
+    courseSettings: [{ courseName: 'Pengembangan Platform Khusus', labIds: ['lab-informatika-b'] }],
+    classes: [],
+    schedules: [],
+    sessions: [],
+    bills,
+    period: 'day',
+    nowMs,
+  });
+
+  assert.equal(metrics.verifiedPaidCount, 2);
+  assert.equal(metrics.verifiedRevenueIdr, 35000);
+  assert.deepEqual(
+    metrics.verifiedTransactions.map((t) => ({ id: t.billId, course: t.courseName })),
+    [
+      { id: 'bill-keyed-encoded', course: 'AI/ML 100%' },
+      { id: 'bill-keyed-in-scope', course: 'Pengembangan Platform Khusus' },
+    ],
+  );
+});

@@ -1,4 +1,4 @@
-import { labHasName } from '../assistant/lab-location-policy';
+import { courseLabKey, labHasName } from '../assistant/lab-location-policy';
 import type { PaymentBill } from '../payment/types';
 
 export const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -232,6 +232,12 @@ export function buildAslabDashboardMetrics({
 }): AslabDashboardMetrics {
   const normalizedCourses = [...new Set(scopedCourseNames.map((c) => c.trim()).filter(Boolean))];
   const scopeSet = new Set(normalizedCourses);
+  // C01 / SRS-15: bills.courseId uses courseLabKey(courseName) ("course-..."), while legacy/test records may store raw courseName.
+  const scopeCourseById = new Map<string, string>();
+  for (const courseName of normalizedCourses) {
+    scopeCourseById.set(courseName, courseName);
+    scopeCourseById.set(courseLabKey(courseName), courseName);
+  }
   const { startMs: periodStartMs, endMs: periodEndMs, label: periodLabel } = getWibPeriodBounds(
     period,
     nowMs,
@@ -367,10 +373,10 @@ export function buildAslabDashboardMetrics({
 
   for (const bill of bills) {
     // Reject bills explicitly tagged with a course outside this Aslab's scope.
-    if (bill.courseId && !scopeSet.has(bill.courseId)) continue;
+    if (bill.courseId && !scopeCourseById.has(bill.courseId)) continue;
     let resolvedCourse: string | null = null;
-    if (bill.courseId && scopeSet.has(bill.courseId)) {
-      resolvedCourse = bill.courseId;
+    if (bill.courseId) {
+      resolvedCourse = scopeCourseById.get(bill.courseId) ?? null;
     }
     if (!resolvedCourse && bill.scheduleId) {
       resolvedCourse = allScheduleCourseMap.get(bill.scheduleId) ?? null;
