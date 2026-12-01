@@ -842,7 +842,7 @@ service cloud.firestore {
         && (d.aiSource == null || (d.aiSource is string && d.aiSource.size() <= 500))
         && (d.aiClassifiedAt == null || d.aiClassifiedAt is timestamp)
         && (d.aiError == null || (d.aiError is string && d.aiError.size() <= 300))
-        && (d.aiStatus != 'completed' || ((d.aiCategory is string || d.get('aiSentiment', null) is string) && d.aiConsent && d.aiSource is string && d.aiClassifiedAt is timestamp))
+        && (d.aiStatus != 'completed' || ((d.aiCategory is string || d.get('aiSentiment', null) is string) && d.aiSource is string && d.aiClassifiedAt is timestamp))
         && d.createdAt is timestamp && d.updatedAt is timestamp;
     }
     function eligiblePermission(d) {

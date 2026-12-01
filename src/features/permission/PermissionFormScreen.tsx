@@ -12,7 +12,6 @@ import { ErrorState, LoadingState, EmptyState } from '../practicum/components/St
 import { permissionAiConfigured } from './ai';
 import { permissionError, validateSubmission, type PermissionKind } from './model';
 import { getPermissionRepository, usePermissions } from './hooks';
-import { PermissionAiConsent } from './PermissionAiControls';
 import { dateTime, InfoCard, ui } from './ui';
 import { useSubmissionAttendance } from './useSubmissionAttendance';
 import { classifySavedPermission } from './classification-service';
@@ -45,7 +44,6 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
   const permissions = usePermissions();
   const [sessionId, setSessionId] = useState(initialSessionId ?? '');
   const [reason, setReason] = useState('');
-  const [aiConsent, setAiConsent] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<SubmissionPreview | null>(null);
   const [busy, setBusy] = useState(false);
@@ -109,15 +107,13 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
       if (unavailable) throw new Error(unavailable);
       // AI results remain separate from the applicant's reason and human decision.
       const clean = validateSubmission(reason, 'lainnya');
-      const aiSummary = aiConsent
-        ? permissionAiConfigured
-          ? 'Analisis sentimen & kategori akan dijalankan melalui API AI setelah pengajuan tersimpan.'
-          : 'Persetujuan analisis AI disimpan, namun layanan API AI belum aktif (tinjauan manual).'
-        : 'Analisis AI tidak digunakan. Pengajuan akan ditinjau secara manual oleh asisten.';
+      const aiSummary = permissionAiConfigured
+        ? 'Analisis sentimen & kategori akan dijalankan otomatis melalui API AI setelah pengajuan tersimpan.'
+        : 'Layanan API AI belum aktif; pengajuan tetap tersimpan dan ditinjau secara manual oleh asisten.';
       setConfirmation({
         sessionId: selected.id,
         ...clean,
-        aiConsent,
+        aiConsent: true,
         description: `${profile?.name} · ${profile?.number}\n${title}\n${className}\nMulai: ${dateTime(selected.startAt)}\nSelesai: ${dateTime(selected.endAt)}\n\n${clean.reason}\n\n${aiSummary}\nStatus awal akan menjadi Menunggu.`,
       });
     } catch (cause) {
@@ -237,8 +233,9 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
         </InfoCard>
         {selected && !unavailable ? <InfoCard label="02 / CERITAKAN ALASANMU">
           <Text style={ui.copy}>
-            Tulis alasan ketidakhadiranmu secara lengkap. Jika kamu setuju, AI menganalisis sentimen
-            dan kategori alasan sebagai informasi pendukung untuk pemeriksaan asisten.
+            Tulis alasan ketidakhadiranmu secara lengkap. Setelah dikirim, AI akan menganalisis
+            sentimen dan kategori alasan secara otomatis sebagai informasi pendukung untuk
+            pemeriksaan asisten.
           </Text>
           <TextInput
             accessibilityLabel="Alasan izin"
@@ -257,7 +254,17 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
           </Text>
         </InfoCard> : null}
         {selected && !unavailable ? (
-          <PermissionAiConsent checked={aiConsent} onChange={setAiConsent} disabled={busy} />
+          <InfoCard label="ANALISIS ALASAN · API AI" tone="lavender">
+            <Text style={ui.copy}>
+              {permissionAiConfigured
+                ? 'Setelah pengajuan tersimpan, alasanmu akan dikirim ke server perantara API AI untuk menganalisis sentimen dan kategori secara otomatis sebagai informasi pendukung asisten.'
+                : 'Layanan API AI belum aktif saat ini. Pengajuan tetap tersimpan dan dapat ditinjau secara manual oleh asisten.'}
+            </Text>
+            <Text style={ui.meta}>
+              AI tidak menentukan izin diterima atau ditolak. Keputusan akhir tetap dibuat oleh
+              asisten.
+            </Text>
+          </InfoCard>
         ) : null}
         {permissions.status === 'error' && (
           <ErrorState message={permissions.error!} onRetry={permissions.retry} />
