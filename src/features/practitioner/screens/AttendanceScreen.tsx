@@ -74,6 +74,37 @@ export function AttendanceScreen({
     location.state.coordinates,
     labLocation,
   );
+  const locationStatusTitle =
+    location.state.status === 'loading'
+      ? 'Memuat Lokasi'
+      : location.state.status === 'ready'
+        ? locationValidation.status === 'inside' ? 'Lokasi Sesuai' : 'Di Luar Radius'
+        : location.state.status === 'permission-denied'
+          ? 'Izin Lokasi Ditolak'
+          : location.state.status === 'services-off'
+            ? 'GPS Mati'
+            : location.state.status === 'network-off'
+              ? 'Jaringan Bermasalah'
+              : location.state.status === 'native-unavailable'
+                ? 'Modul Lokasi Tidak Tersedia'
+                : 'Koordinat Belum Tersedia';
+  const statusTitle = succeeded
+    ? 'Presensi berhasil'
+    : qrCode && location.state.status === 'ready' && locationValidation.status === 'inside'
+      ? 'Barcode valid · Lokasi sesuai'
+      : locationStatusTitle;
+  const statusMessage = succeeded
+    ? 'Kehadiranmu sudah tercatat untuk sesi ini.'
+    : [
+        qrCode ? 'Barcode valid.' : 'Barcode belum dipindai.',
+        location.state.status === 'ready' ? locationValidation.message : location.state.message,
+        location.state.status === 'ready' && locationValidation.status === 'inside' && qrCode
+          ? 'Siap catat presensi.'
+          : null,
+      ].filter(Boolean).join('\n');
+  const statusTone = succeeded || (location.state.status === 'ready' && locationValidation.status === 'inside')
+    ? 'success' as const
+    : 'error' as const;
 
   async function confirmAttendance() {
     if (submittingRef.current || !qrCode) return;
@@ -147,33 +178,7 @@ export function AttendanceScreen({
             </View>
           </View>
 
-          <FeedbackBanner
-            tone={location.state.status === 'ready' ? 'success' : 'error'}
-            title={
-              location.state.status === 'loading'
-                ? 'Memuat Lokasi'
-                : location.state.status === 'ready'
-                  ? 'Lokasi Perangkat Siap'
-                  : location.state.status === 'permission-denied'
-                    ? 'Izin Lokasi Ditolak'
-                    : location.state.status === 'services-off'
-                      ? 'GPS/Location Mati'
-                      : location.state.status === 'network-off'
-                        ? 'Koneksi Jaringan Bermasalah'
-                        : location.state.status === 'native-unavailable'
-                          ? 'Modul Lokasi Tidak Tersedia'
-                          : 'Koordinat Belum Tersedia'
-            }
-            message={location.state.message}
-          />
-
-          {location.state.status === 'ready' ? (
-            <FeedbackBanner
-              tone={locationValidation.status === 'inside' ? 'success' : 'error'}
-              title={locationValidation.status === 'inside' ? 'Di Dalam Radius' : 'Di Luar Radius'}
-              message={locationValidation.message}
-            />
-          ) : null}
+          <FeedbackBanner tone={statusTone} title={statusTitle} message={statusMessage} />
 
           <View style={styles.locationActions}>
             {(location.state.status === 'permission-denied' || location.state.status === 'services-off') ? (
@@ -195,8 +200,6 @@ export function AttendanceScreen({
             </Pressable>
           </View>
 
-          {qrCode ? <FeedbackBanner tone="success" title="Barcode valid" message="Sekarang periksa lokasi perangkat, lalu catat presensi." /> : null}
-          {succeeded ? <FeedbackBanner tone="success" title="Presensi berhasil" message="Kehadiranmu sudah tercatat untuk sesi ini." /> : null}
           <View style={styles.actionBlock}>
             {!qrCode ? (
               <Button
@@ -230,12 +233,6 @@ export function AttendanceScreen({
               />
             ) : null}
             {attendanceAction.reason ? <Text style={styles.reason}>{attendanceAction.reason}</Text> : null}
-            {qrCode && locationValidation.status === 'outside' ? (
-              <Text style={styles.reason}>
-                Jarak yang terbaca {Math.round(locationValidation.distanceMeters)} m; batas radius{' '}
-                {locationValidation.allowedRadiusMeters} m. Periksa lokasi laboratorium atau segarkan koordinat GPS.
-              </Text>
-            ) : null}
           </View>
         </View>
       </ScrollView>
