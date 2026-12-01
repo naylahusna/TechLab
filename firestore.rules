@@ -180,9 +180,15 @@ service cloud.firestore {
         && data.locationSnapshot.longitude is number && data.locationSnapshot.longitude >= -180 && data.locationSnapshot.longitude <= 180
         && data.locationSnapshot.radiusMeters is number && data.locationSnapshot.radiusMeters >= 1 && data.locationSnapshot.radiusMeters <= 5000
         && data.policySnapshot is map
-        && data.policySnapshot.keys().hasOnly(['graceMinutes'])
+        && data.policySnapshot.keys().hasOnly(['graceMinutes', 'scheduledStartAt', 'courseId', 'labId'])
         && (data.policySnapshot.graceMinutes == null
-          || (data.policySnapshot.graceMinutes is int && data.policySnapshot.graceMinutes >= 0 && data.policySnapshot.graceMinutes <= 9007199254740991));
+          || (data.policySnapshot.graceMinutes is int && data.policySnapshot.graceMinutes >= 0 && data.policySnapshot.graceMinutes <= 9007199254740991))
+        && (!('scheduledStartAt' in data.policySnapshot)
+          || (data.policySnapshot.scheduledStartAt is timestamp && data.policySnapshot.scheduledStartAt == data.startAt))
+        && (!('courseId' in data.policySnapshot)
+          || (data.policySnapshot.courseId is string && data.policySnapshot.courseId.size() > 0 && data.policySnapshot.courseId.size() <= 128))
+        && (!('labId' in data.policySnapshot)
+          || (data.policySnapshot.labId is string && data.policySnapshot.labId == data.locationSnapshot.labId));
     }
 
     function isValidAttendance(data) {

@@ -67,7 +67,6 @@ export default function AttendanceRoute() {
   async function confirmAttendance(location: { latitude: number; longitude: number; accuracy: number | null }, labLocationId: string, code: string) {
     try {
       await getPracticumRepository().recordAttendance(session.id, auth.profile!.uid, location, labLocationId, code);
-      await detail.reload();
       return { ok: true as const };
     } catch (cause) {
       return { ok: false as const, reason: practicumErrorMessage(cause) };

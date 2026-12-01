@@ -104,7 +104,11 @@ export default function SesiRoute() {
         await detail.reload();
         return { ok: true, message: 'Sesi dibuka.' };
       } catch (cause) {
-        return { ok: false, message: practicumErrorMessage(cause) };
+        const code = (cause as { code?: string })?.code;
+        const message = code === 'permission-denied'
+          ? 'Akses pembukaan sesi ditolak. Pastikan akun Asisten ditugaskan pada kelas dan Firestore Rules terbaru sudah diterapkan.'
+          : practicumErrorMessage(cause);
+        return { ok: false, message };
       }
     }
 
