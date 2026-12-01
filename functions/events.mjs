@@ -86,3 +86,20 @@ export function permissionDecided(before, after, id) {
     classId: after.classId,
   };
 }
+
+export function attendanceOverrideChanged(before, after, id) {
+  if (!after || after.source !== 'assistant-manual' || !after.actionId
+    || (before?.actionId && before.actionId === after.actionId)) return null;
+  const labels = { present: 'Hadir', excused: 'Izin', absent: 'Tidak Hadir', pending: 'Belum Presensi' };
+  return {
+    recipients: [after.userId],
+    type: 'attendance-manual-updated',
+    title: 'Status presensi diperbarui',
+    body: `Asisten memperbarui status presensimu menjadi ${labels[after.status] ?? 'Belum Presensi'}. Alasan: ${after.reason || 'Tidak dicantumkan.'}`,
+    path: `/sesi/${after.sessionId}`,
+    classId: after.classId,
+    source: after.source,
+    actionId: after.actionId,
+    version: after.version,
+  };
+}

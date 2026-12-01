@@ -67,7 +67,9 @@ export function AttendanceScreen({
     session.endsAt,
     now,
   );
-  const labLocation = selectLabForCourse(labLocations, session.practicalName, session.lab, session.labId) ?? null;
+  const labLocation = session.labLocationSnapshot
+    ? { ...session.labLocationSnapshot, id: session.labLocationSnapshot.labId }
+    : (selectLabForCourse(labLocations, session.practicalName, session.lab, session.labId) ?? null);
   const locationValidation = validateAttendanceLocation(
     location.state.coordinates,
     labLocation,

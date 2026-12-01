@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '../../../components/Text';
@@ -42,7 +42,7 @@ type AssistantSessionDetailScreenProps = {
   onOpenRecap?: () => void;
   sessionId?: string;
   classId?: string;
-  onSetParticipantStatus: (userId: string, status: AttendanceOverrideStatus) => Promise<void>;
+  onSetParticipantStatus: (userId: string, status: AttendanceOverrideStatus, reason: string) => Promise<void>;
 };
 
 export function AssistantSessionDetailScreen({
@@ -64,6 +64,8 @@ export function AssistantSessionDetailScreen({
   const [actionError, setActionError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusBusyUser, setStatusBusyUser] = useState<string | null>(null);
+  const [pendingManual, setPendingManual] = useState<{ userId: string; name: string; status: AttendanceOverrideStatus } | null>(null);
+  const [manualReason, setManualReason] = useState('');
 
   const filteredParticipants = filterParticipants(participants, filter);
   const tone = getSessionStatusTone(session.status);
@@ -105,10 +107,20 @@ export function AssistantSessionDetailScreen({
   }
 
   async function handleParticipantStatus(userId: string, status: AttendanceOverrideStatus) {
-    setStatusBusyUser(userId);
+    const participant = participants.find((item) => item.id === userId);
+    if (!participant) return;
+    setStatusError(null);
+    setManualReason('');
+    setPendingManual({ userId, name: participant.name, status });
+  }
+
+  async function confirmManualStatus() {
+    if (!pendingManual || statusBusyUser) return;
+    setStatusBusyUser(pendingManual.userId);
     setStatusError(null);
     try {
-      await onSetParticipantStatus(userId, status);
+      await onSetParticipantStatus(pendingManual.userId, pendingManual.status, manualReason);
+      setPendingManual(null);
     } catch (cause) {
       setStatusError(cause instanceof Error ? cause.message : 'Status praktikan tidak dapat diperbarui.');
     } finally {
@@ -261,6 +273,40 @@ export function AssistantSessionDetailScreen({
         </View>
       </ScrollView>
 
+      <Modal visible={pendingManual !== null} transparent animationType="fade" onRequestClose={() => setPendingManual(null)}>
+        <View style={styles.manualModalBackdrop}>
+          <View style={styles.manualModalCard}>
+            <Text style={styles.cardTitle}>Catat perubahan presensi</Text>
+            <Text style={styles.actionHint}>
+              {pendingManual ? `${pendingManual.name} · status baru: ${pendingManual.status === 'present' ? 'Hadir' : pendingManual.status === 'excused' ? 'Izin' : pendingManual.status === 'absent' ? 'Tidak Hadir' : 'Belum Presensi'}.` : ''}
+            </Text>
+            <TextInput
+              accessibilityLabel="Alasan perubahan presensi"
+              value={manualReason}
+              onChangeText={setManualReason}
+              placeholder="Tulis alasan perubahan (wajib)"
+              multiline
+              maxLength={500}
+              editable={!statusBusyUser}
+              style={styles.manualReasonInput}
+            />
+            {statusError ? <Text style={styles.manualError}>{statusError}</Text> : null}
+            <AssistantButton
+              label={statusBusyUser ? 'Menyimpan...' : 'Simpan perubahan'}
+              variant="primary"
+              disabled={!pendingManual || manualReason.trim().length < 3 || !!statusBusyUser}
+              onPress={() => { void confirmManualStatus(); }}
+            />
+            <AssistantButton
+              label="Batal"
+              variant="secondary"
+              disabled={!!statusBusyUser}
+              onPress={() => setPendingManual(null)}
+            />
+          </View>
+        </View>
+      </Modal>
+
       {modalAction ? (
         <SessionActionModal
           visible={true}
@@ -393,4 +439,8 @@ const styles = StyleSheet.create({
   participantList: {
     gap: spacing.sm,
   },
+  manualModalBackdrop: { flex: 1, justifyContent: 'center', padding: spacing.lg, backgroundColor: 'rgba(15, 23, 42, 0.55)' },
+  manualModalCard: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.md },
+  manualReasonInput: { minHeight: 100, maxHeight: 180, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, color: colors.text, textAlignVertical: 'top', fontSize: typography.body },
+  manualError: { color: colors.danger, fontSize: typography.secondary },
 });

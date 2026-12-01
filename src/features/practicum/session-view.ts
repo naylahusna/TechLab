@@ -111,10 +111,20 @@ export function toPractitionerSessionDetail(
   schedule: PracticumSchedule | null,
   attendance: PracticumAttendance[],
   userId: string,
+  manualOverride?: PracticumAttendanceOverride | null,
 ): SessionDetail {
   const record = attendance.find((item) => item.userId === userId) ?? null;
   const closed = session.status === 'closed' || session.status === 'cancelled';
-  const myAttendance = record
+  const manualStatus: Record<PracticumAttendanceOverride['status'], AttendanceStatus> = {
+    present: 'hadir', excused: 'izin', absent: 'tidak-hadir', pending: 'belum-presensi',
+  };
+  const myAttendance = manualOverride
+    ? {
+        status: manualStatus[manualOverride.status],
+        attendedAtLabel: manualOverride.status === 'present' && record ? timestampTimeLabel(record.recordedAt) : null,
+        attendedAtDateLabel: manualOverride.status === 'present' && record ? timestampDateLabel(record.recordedAt) : null,
+      }
+    : record
     ? {
         status: 'hadir' as const,
         attendedAtLabel: timestampTimeLabel(record.recordedAt),
@@ -146,6 +156,7 @@ export function toPractitionerSessionDetail(
     endsAt: session.endAt.toDate().toISOString(),
     status: practitionerStatus[session.status],
     myAttendance,
+    labLocationSnapshot: session.locationSnapshot ?? null,
   };
 }
 

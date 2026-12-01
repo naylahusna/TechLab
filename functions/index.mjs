@@ -1,8 +1,8 @@
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { onDocumentUpdated, onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { onDocumentUpdated, onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { sessionOpened, scheduleChanged, sessionCancelled, permissionDecided } from './events.mjs';
+import { sessionOpened, scheduleChanged, sessionCancelled, permissionDecided, attendanceOverrideChanged } from './events.mjs';
 import { enqueue, deliver, checkReceipts, maintainDeliveries } from './delivery.mjs';
 
 initializeApp();
@@ -52,6 +52,14 @@ export const notifyPermissionDecided = onDocumentUpdated(
       event.id,
       permissionDecided(event.data.before.data(), event.data.after.data(), event.params.id),
     ),
+);
+export const notifyAttendanceOverrideChanged = onDocumentWritten(
+  { ...options, document: 'attendanceStatusOverrides/{id}' },
+  async (event) => {
+    const before = event.data?.before.exists ? event.data.before.data() : null;
+    const after = event.data?.after.exists ? event.data.after.data() : null;
+    await enqueue(db, event.id, attendanceOverrideChanged(before, after, event.params.id));
+  },
 );
 export const monitorPushDelivery = onSchedule(
   { region: options.region, schedule: 'every 15 minutes' },

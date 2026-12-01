@@ -18,6 +18,9 @@ export async function enqueue(db, eventId, event) {
         body: event.body.slice(0, 2000),
         path: event.path,
         type: event.type,
+        ...(event.source ? { source: event.source } : {}),
+        ...(event.actionId ? { actionId: event.actionId } : {}),
+        ...(typeof event.version === 'number' ? { version: event.version } : {}),
         createdAt: FieldValue.serverTimestamp(),
         delivery: tokens.empty ? 'no-device' : 'queued',
       });
@@ -29,6 +32,9 @@ export async function enqueue(db, eventId, event) {
           title: event.title,
           body: event.body.slice(0, 2000),
           path: event.path,
+          ...(event.source ? { source: event.source } : {}),
+          ...(event.actionId ? { actionId: event.actionId } : {}),
+          ...(typeof event.version === 'number' ? { version: event.version } : {}),
           state: 'queued',
           attempts: 0,
           createdAt: FieldValue.serverTimestamp(),
@@ -54,7 +60,7 @@ export async function sendPush(payload, fetcher = fetch) {
       body: [...String(payload.body ?? '')].slice(0, 500).join(''),
       sound: 'default',
       channelId: 'practicum',
-      data: { path: payload.path, ownerId: payload.uid },
+      data: { path: payload.path, ownerId: payload.uid, source: payload.source ?? null, actionId: payload.actionId ?? null, version: payload.version ?? null },
     }),
   });
   if (!response.ok) throw new Error('push-unavailable');

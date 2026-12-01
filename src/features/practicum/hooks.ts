@@ -664,8 +664,12 @@ export function useSessionDetail(sessionId: string | undefined) {
           repository.listAttendanceOverrides(sessionId, session.classId),
         ]);
       } else {
-        const own = await repository.getAttendance(sessionId, userId);
+        const [own, ownOverride] = await Promise.all([
+          repository.getAttendance(sessionId, userId),
+          repository.getOwnAttendanceOverride(sessionId, userId),
+        ]);
         attendance = own ? [own] : [];
+        attendanceOverrides = ownOverride ? [ownOverride] : [];
       }
       setState({
         status: 'ready',
@@ -716,9 +720,11 @@ export function useSessionDetail(sessionId: string | undefined) {
       onChange,
       onError,
     );
+    const stopOverride = repository.subscribeToOwnAttendanceOverride(sessionId, userId, onChange, onError);
     return () => {
       stopSession();
       stopAttendance();
+      stopOverride();
     };
   }, [sessionId, userId, role, load, subscriptionEpoch]);
 

@@ -1,4 +1,4 @@
-import { courseLabKey, labHasName, resolveCourseLabs } from '../assistant/lab-location-policy';
+import { courseLabKey, resolveCourseLabs } from '../assistant/lab-location-policy';
 import { toLabLocation, toSettings } from '../assistant/lab-locations';
 import { FirebaseError } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
@@ -25,7 +25,7 @@ import {
   type Query,
 } from 'firebase/firestore';
 import { PracticumError } from './errors';
-import { calculateDistanceMeters } from '../practitioner/lib/location-validation';
+import { submitAttendanceToServer } from '../attendance-qr/api';
 import { attendanceId, participantId, PRACTICUM_COLLECTIONS, sessionIdForSchedule } from './ids';
 import type {
   PracticumAttendance,
@@ -200,6 +200,11 @@ function toAttendanceOverride(snapshot: DocumentSnapshot<DocumentData>): Practic
     userId: asString(data.userId),
     status,
     updatedBy: asString(data.updatedBy),
+    source: 'assistant-manual',
+    actionId: asString(data.actionId),
+    version: typeof data.version === 'number' ? data.version : 1,
+    beforeStatus: data.beforeStatus === 'present' || data.beforeStatus === 'excused' || data.beforeStatus === 'absent' || data.beforeStatus === 'pending' ? data.beforeStatus : 'pending',
+    reason: asString(data.reason),
     updatedAt: asTimestamp(data.updatedAt),
     createdAt: asTimestamp(data.createdAt),
   };
@@ -270,6 +275,8 @@ function toAttendance(snapshot: DocumentSnapshot<DocumentData>): PracticumAttend
     allowedRadiusMeters: typeof data.allowedRadiusMeters === 'number' ? data.allowedRadiusMeters : null,
     locationValidated: data.locationValidated === true,
     labName: typeof data.labName === 'string' ? data.labName : null,
+    ...(data.source === 'qr' ? { source: 'qr' as const } : {}),
+    ...(typeof data.attendanceCode === 'string' ? { attendanceCode: data.attendanceCode } : {}),
   };
 }
 
@@ -1185,28 +1192,60 @@ export function createPracticumRepository(db: Firestore) {
       return snapshot.docs.map(toAttendanceOverride);
     },
 
-    async setAttendanceOverride(sessionId: string, classId: string, userId: string, status: AttendanceOverrideStatus): Promise<void> {
+    async getOwnAttendanceOverride(sessionId: string, userId: string): Promise<PracticumAttendanceOverride | null> {
+      const snapshot = await getDoc(doc(attendanceOverrides, attendanceId(sessionId, userId)));
+      return snapshot.exists() ? toAttendanceOverride(snapshot) : null;
+    },
+
+    async setAttendanceOverride(sessionId: string, classId: string, userId: string, status: AttendanceOverrideStatus, reason: string): Promise<void> {
       const assistantId = getAuth(db.app).currentUser?.uid;
       if (!assistantId) throw new PracticumError('FORBIDDEN', 'Silakan login sebagai asisten.');
+      const cleanReason = reason.trim();
+      if (cleanReason.length < 3 || cleanReason.length > 500)
+        throw new PracticumError('INVALID_INPUT', 'Alasan harus terdiri dari 3–500 karakter.');
       const ref = doc(attendanceOverrides, attendanceId(sessionId, userId));
+      const actionId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       await runTransaction(db, async (transaction) => {
-        const [sessionSnapshot, participantSnapshot, overrideSnapshot] = await Promise.all([
+        const attendanceRef = doc(attendances, attendanceId(sessionId, userId));
+        const permissionRef = doc(permissions, attendanceId(sessionId, userId));
+        const [sessionSnapshot, participantSnapshot, overrideSnapshot, attendanceSnapshot, permissionSnapshot] = await Promise.all([
           transaction.get(doc(sessions, sessionId)),
           transaction.get(doc(participants, participantId(classId, userId))),
           transaction.get(ref),
+          transaction.get(attendanceRef),
+          transaction.get(permissionRef),
         ]);
         if (!sessionSnapshot.exists() || toSession(sessionSnapshot).classId !== classId)
           throw new PracticumError('NOT_FOUND', 'Sesi tidak ditemukan pada kelas tersebut.');
-        if (!['open', 'closed'].includes(toSession(sessionSnapshot).status))
+        const session = toSession(sessionSnapshot);
+        if (!['open', 'closed'].includes(session.status))
           throw new PracticumError('SESSION_NOT_OPEN', 'Status kehadiran manual hanya dapat diubah pada sesi yang sudah dibuka.');
         if (!participantSnapshot.exists() || toParticipant(participantSnapshot).leftAt)
           throw new PracticumError('NOT_ENROLLED', 'Praktikan tidak terdaftar aktif pada kelas ini.');
+        const beforeStatus: AttendanceOverrideStatus = overrideSnapshot.exists()
+          ? (overrideSnapshot.data().status as AttendanceOverrideStatus)
+          : attendanceSnapshot.exists()
+            ? 'present'
+            : permissionSnapshot.data()?.status === 'approved'
+              ? 'excused'
+              : permissionSnapshot.data()?.status === 'pending'
+                ? 'pending'
+                : session.status === 'closed' ? 'absent' : 'pending';
+        const version = overrideSnapshot.exists() && typeof overrideSnapshot.data().version === 'number'
+          ? overrideSnapshot.data().version + 1
+          : 1;
         const now = serverTimestamp();
-        if (overrideSnapshot.exists()) {
-          transaction.update(ref, { status, updatedBy: assistantId, updatedAt: now });
-        } else {
-          transaction.set(ref, { sessionId, classId, userId, status, updatedBy: assistantId, createdAt: now, updatedAt: now });
-        }
+        transaction.set(ref, {
+          sessionId, classId, userId, status, beforeStatus, reason: cleanReason,
+          source: 'assistant-manual', updatedBy: assistantId, actionId, version,
+          createdAt: overrideSnapshot.exists() ? overrideSnapshot.data().createdAt : now,
+          updatedAt: now,
+        });
+        transaction.set(doc(db, 'attendanceManualChanges', actionId), {
+          actionId, version, action: 'status-change', source: 'assistant-manual',
+          sessionId, classId, userId, actorId: assistantId, beforeStatus,
+          afterStatus: status, reason: cleanReason, createdAt: now,
+        });
       });
     },
 
@@ -1477,6 +1516,15 @@ export function createPracticumRepository(db: Firestore) {
       );
     },
 
+    subscribeToOwnAttendanceOverride(
+      sessionId: string,
+      userId: string,
+      onChange: SubscriptionListener,
+      onError?: SubscriptionErrorHandler,
+    ) {
+      return subscribeToDocument(doc(attendanceOverrides, attendanceId(sessionId, userId)), onChange, onError);
+    },
+
     subscribeToRecap(
       sessionId: string,
       onChange: SubscriptionListener,
@@ -1615,150 +1663,13 @@ export function createPracticumRepository(db: Firestore) {
       labLocationId: string,
       attendanceCode: string,
     ): Promise<string> {
-      if (
-        !location
-        || !Number.isFinite(location.latitude)
-        || !Number.isFinite(location.longitude)
-      ) {
-        throw new PracticumError(
-          'INVALID_INPUT',
-          'Koordinat perangkat belum tersedia. Presensi tidak dapat dicatat.',
-        );
-      }
-
-      const sessionRef = doc(sessions, sessionId);
-      const sessionSnapshotForLocation = await getDoc(sessionRef);
-      if (!sessionSnapshotForLocation.exists())
-        throw new PracticumError('NOT_FOUND', 'Sesi praktikum tidak ditemukan.');
-      const sessionForLocation = toSession(sessionSnapshotForLocation);
-      const locationSnapshot = sessionForLocation.locationSnapshot;
-      const cleanLabLocationId = labLocationId?.trim();
+      if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude))
+        throw new PracticumError('INVALID_INPUT', 'Koordinat perangkat belum tersedia. Presensi tidak dapat dicatat.');
       const cleanAttendanceCode = attendanceCode?.trim().toUpperCase();
-      if (!cleanLabLocationId)
-        throw new PracticumError('INVALID_INPUT', 'Lokasi laboratorium sesi belum tersedia. Presensi tidak dapat dicatat.');
-      let scheduleLocation = '';
-      let scheduleLabId: string | undefined;
-      let labData: DocumentData;
-      if (locationSnapshot) {
-        scheduleLocation = locationSnapshot.name;
-        scheduleLabId = locationSnapshot.labId;
-        labData = locationSnapshot;
-      } else {
-        // Compatibility for sessions opened before location snapshots were introduced.
-        const scheduleSnapshot = await getDoc(doc(schedules, sessionForLocation.scheduleId));
-        if (!scheduleSnapshot.exists())
-          throw new PracticumError('NOT_FOUND', 'Lokasi laboratorium sesi tidak ditemukan.');
-        const schedule = toSchedule(scheduleSnapshot);
-        scheduleLocation = schedule.location;
-        scheduleLabId = schedule.labId;
-        const labSnapshot = await getDoc(doc(db, 'labLocations', cleanLabLocationId));
-        if (!labSnapshot.exists())
-          throw new PracticumError('INVALID_INPUT', 'Lokasi laboratorium sesi belum tersedia. Presensi tidak dapat dicatat.');
-        labData = labSnapshot.data();
-      }
-      if (locationSnapshot && cleanLabLocationId !== locationSnapshot.labId)
-        throw new PracticumError('INVALID_INPUT', 'QR lokasi tidak sesuai dengan snapshot lab sesi ini.');
-      const matchesLabId = Boolean(scheduleLabId) && scheduleLabId === cleanLabLocationId;
-      const matchesLabName =
-        typeof labData.name === 'string' &&
-        (labData.name.trim().toLowerCase() === scheduleLocation.trim().toLowerCase() ||
-          labHasName(toLabLocation(cleanLabLocationId, labData), scheduleLocation));
-      if (!matchesLabId && !matchesLabName) {
-        throw new PracticumError(
-          'INVALID_INPUT',
-          `Lokasi lab "${labData.name}" tidak cocok dengan lokasi sesi "${scheduleLocation}".`,
-        );
-      }
-      if (
-        typeof labData.latitude !== 'number'
-        || typeof labData.longitude !== 'number'
-        || typeof labData.radiusMeters !== 'number'
-      ) {
-        throw new PracticumError(
-          'INVALID_INPUT',
-          'Koordinat atau radius laboratorium tidak valid.',
-        );
-      }
-
-      const distanceMeters = calculateDistanceMeters(
-        { latitude: location.latitude, longitude: location.longitude },
-        { latitude: labData.latitude, longitude: labData.longitude },
-      );
-      if (distanceMeters > labData.radiusMeters) {
-        throw new PracticumError(
-          'INVALID_INPUT',
-          `Kamu berada di luar radius laboratorium (${Math.round(distanceMeters)} m; batas ${labData.radiusMeters} m).`,
-        );
-      }
-
-      return runTransaction(db, async (transaction) => {
-        const sessionRef = doc(sessions, sessionId);
-        const sessionSnapshot = await transaction.get(sessionRef);
-        if (!sessionSnapshot.exists())
-          throw new PracticumError('NOT_FOUND', 'Sesi praktikum tidak ditemukan.');
-        const session = toSession(sessionSnapshot);
-        if (session.status !== 'open')
-          throw new PracticumError(
-            'SESSION_NOT_OPEN',
-            'Presensi hanya dapat dilakukan saat sesi dibuka.',
-          );
-        const now = Timestamp.now().toMillis();
-        if (now < session.startAt.toMillis() || now > session.endAt.toMillis())
-          throw new PracticumError(
-            'SESSION_NOT_OPEN',
-            'Presensi hanya dapat dilakukan dalam rentang waktu kelas.',
-          );
-        if (!cleanAttendanceCode) {
-          throw new PracticumError('INVALID_INPUT', 'Barcode presensi tidak valid atau sudah berakhir. Scan QR aktif lalu coba lagi.');
-        }
-        const qrSnapshot = await transaction.get(doc(db, 'attendanceQrCodes', cleanAttendanceCode));
-        if (!qrSnapshot.exists()
-          || qrSnapshot.data().attendanceCode !== cleanAttendanceCode
-          || qrSnapshot.data().sessionId !== sessionId
-          || qrSnapshot.data().status !== 'active'
-          || qrSnapshot.data().expiresAt.toMillis() <= Date.now()) {
-          throw new PracticumError('INVALID_INPUT', 'Barcode presensi tidak valid atau sudah berakhir. Scan QR aktif lalu coba lagi.');
-        }
-
-        const participantRef = doc(participants, participantId(session.classId, userId));
-        const participantSnapshot = await transaction.get(participantRef);
-        if (!participantSnapshot.exists())
-          throw new PracticumError('NOT_ENROLLED', 'Kamu tidak terdaftar pada kelas ini.');
-        const participant = toParticipant(participantSnapshot);
-        if (participant.leftAt)
-          throw new PracticumError(
-            'NOT_ENROLLED',
-            'Keanggotaanmu pada kelas ini sudah tidak aktif.',
-          );
-
-        const ref = doc(attendances, attendanceId(sessionId, userId));
-        const existing = await transaction.get(ref);
-        if (existing.exists())
-          throw new PracticumError('ALREADY_PRESENT', 'Kamu sudah presensi pada sesi ini.');
-
-        const permission = await transaction.get(doc(permissions, attendanceId(sessionId, userId)));
-        if (permission.exists() && ['pending', 'approved'].includes(permission.data().status))
-          throw new PracticumError(
-            'INVALID_TRANSITION',
-            'Kamu memiliki izin menunggu atau disetujui. Periksa status izin terlebih dahulu.',
-          );
-
-        transaction.set(ref, {
-          sessionId,
-          classId: session.classId,
-          userId,
-          status: 'present',
-          recordedAt: serverTimestamp(),
-          latitude: location.latitude,
-          longitude: location.longitude,
-          accuracyMeters: typeof location.accuracy === 'number' ? location.accuracy : null,
-          distanceMeters: Math.round(distanceMeters * 10) / 10,
-          allowedRadiusMeters: labData.radiusMeters,
-          locationValidated: true,
-          labName: scheduleLocation,
-        });
-        return ref.id;
-      });
+      if (!cleanAttendanceCode) throw new PracticumError('INVALID_INPUT', 'Barcode presensi tidak valid.');
+      void labLocationId;
+      await submitAttendanceToServer({ sessionId, attendanceCode: cleanAttendanceCode, location });
+      return attendanceId(sessionId, userId);
     },
   };
 }

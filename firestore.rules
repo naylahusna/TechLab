@@ -187,12 +187,12 @@ service cloud.firestore {
 
     function isValidAttendance(data) {
       return data.keys().hasAll(['sessionId', 'classId', 'userId', 'status', 'recordedAt', 'latitude', 'longitude', 'accuracyMeters', 'distanceMeters', 'allowedRadiusMeters', 'locationValidated', 'labName'])
-        && data.keys().hasOnly(['sessionId', 'classId', 'userId', 'status', 'recordedAt', 'latitude', 'longitude', 'accuracyMeters', 'distanceMeters', 'allowedRadiusMeters', 'locationValidated', 'labName'])
+        && data.keys().hasOnly(['sessionId', 'classId', 'userId', 'status', 'recordedAt', 'latitude', 'longitude', 'accuracyMeters', 'distanceMeters', 'allowedRadiusMeters', 'locationValidated', 'labName', 'source', 'attendanceCode'])
         && data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 64
         && data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 64
         && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
         && data.status == 'present'
-        && data.recordedAt is timestamp
+        && data.recordedAt is timestamp && data.recordedAt == request.time
         && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
         && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
         && (data.accuracyMeters == null || (data.accuracyMeters is number && data.accuracyMeters >= 0))
@@ -200,7 +200,9 @@ service cloud.firestore {
         && data.allowedRadiusMeters is number && data.allowedRadiusMeters >= 1 && data.allowedRadiusMeters <= 5000
         && data.distanceMeters <= data.allowedRadiusMeters
         && data.locationValidated == true
-        && data.labName is string && data.labName.size() >= 2 && data.labName.size() <= 120;
+        && data.labName is string && data.labName.size() >= 2 && data.labName.size() <= 120
+        && data.source == 'qr'
+        && data.attendanceCode is string && data.attendanceCode.matches('^TL-[A-Z0-9]{1,12}-[A-Z0-9]{8}$');
     }
 
     function validAsprakTransition(uid) {
@@ -650,21 +652,44 @@ service cloud.firestore {
     }
 
     match /attendanceStatusOverrides/{overrideId} {
+      function hasMatchingManualChange(data) {
+        let changePath = /databases/$(database)/documents/attendanceManualChanges/$(data.actionId);
+        let change = getAfter(changePath).data;
+        return existsAfter(changePath)
+          && change.actionId == data.actionId
+          && change.version == data.version
+          && change.sessionId == data.sessionId
+          && change.classId == data.classId
+          && change.userId == data.userId
+          && change.actorId == request.auth.uid
+          && change.beforeStatus == data.beforeStatus
+          && change.afterStatus == data.status
+          && change.reason == data.reason
+          && change.source == 'assistant-manual';
+      }
       function validOverride(data) {
-        return data.keys().hasAll(['sessionId', 'classId', 'userId', 'status', 'updatedBy', 'createdAt', 'updatedAt'])
-          && data.keys().hasOnly(['sessionId', 'classId', 'userId', 'status', 'updatedBy', 'createdAt', 'updatedAt'])
+        return data.keys().hasAll(['sessionId', 'classId', 'userId', 'status', 'updatedBy', 'createdAt', 'updatedAt', 'source', 'actionId', 'version', 'beforeStatus', 'reason'])
+          && data.keys().hasOnly(['sessionId', 'classId', 'userId', 'status', 'updatedBy', 'createdAt', 'updatedAt', 'source', 'actionId', 'version', 'beforeStatus', 'reason'])
           && overrideId == data.sessionId + '_' + data.userId
           && data.status in ['present', 'excused', 'absent', 'pending']
+          && data.beforeStatus in ['present', 'excused', 'absent', 'pending']
+          && data.source == 'assistant-manual'
+          && data.actionId is string && data.actionId.size() >= 8 && data.actionId.size() <= 64
+          && data.version is int && data.version >= 1
+          && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 500
           && data.updatedBy == request.auth.uid
           && data.createdAt is timestamp
           && data.updatedAt == request.time
+          && hasMatchingManualChange(data)
           && exists(/databases/$(database)/documents/sessions/$(data.sessionId))
           && get(/databases/$(database)/documents/sessions/$(data.sessionId)).data.classId == data.classId
           && get(/databases/$(database)/documents/sessions/$(data.sessionId)).data.status in ['open', 'closed']
           && exists(/databases/$(database)/documents/participants/$(data.classId + '_' + data.userId))
           && get(/databases/$(database)/documents/participants/$(data.classId + '_' + data.userId)).data.leftAt == null;
       }
-      allow get: if isAssistant() && (resource == null || isAssignedAssistant(resource.data.classId));
+      allow get: if (isAssistant() && (resource == null || isAssignedAssistant(resource.data.classId)))
+        || (isActiveAccount() && ((resource != null && resource.data.userId == request.auth.uid)
+          || (resource == null && overrideId.matches('.*_' + request.auth.uid))));
       allow list: if isAssistant() && isAssignedAssistant(resource.data.classId);
       allow create: if isAssistant()
         && validOverride(request.resource.data)
@@ -676,8 +701,37 @@ service cloud.firestore {
         && request.resource.data.classId == resource.data.classId
         && request.resource.data.userId == resource.data.userId
         && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedBy', 'updatedAt']);
+        && request.resource.data.version == resource.data.get('version', 0) + 1
+        && request.resource.data.beforeStatus == resource.data.status
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedBy', 'updatedAt', 'actionId', 'version', 'beforeStatus', 'reason']);
       allow delete: if false;
+    }
+
+    match /attendanceManualChanges/{actionId} {
+      function validManualChange(data) {
+        return data.keys().hasAll(['actionId', 'version', 'action', 'source', 'sessionId', 'classId', 'userId', 'actorId', 'beforeStatus', 'afterStatus', 'reason', 'createdAt'])
+          && data.keys().hasOnly(['actionId', 'version', 'action', 'source', 'sessionId', 'classId', 'userId', 'actorId', 'beforeStatus', 'afterStatus', 'reason', 'createdAt'])
+          && actionId == data.actionId
+          && data.action == 'status-change'
+          && data.source == 'assistant-manual'
+          && data.version is int && data.version >= 1
+          && data.actorId == request.auth.uid
+          && data.beforeStatus in ['present', 'excused', 'absent', 'pending']
+          && data.afterStatus in ['present', 'excused', 'absent', 'pending']
+          && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 500
+          && data.createdAt == request.time
+          && exists(/databases/$(database)/documents/sessions/$(data.sessionId))
+          && get(/databases/$(database)/documents/sessions/$(data.sessionId)).data.classId == data.classId
+          && get(/databases/$(database)/documents/sessions/$(data.sessionId)).data.status in ['open', 'closed']
+          && exists(/databases/$(database)/documents/participants/$(data.classId + '_' + data.userId))
+          && get(/databases/$(database)/documents/participants/$(data.classId + '_' + data.userId)).data.leftAt == null;
+      }
+      allow get, list: if isAssistant() && isAssignedAssistant(resource.data.classId);
+      allow create: if isAssistant()
+        && validManualChange(request.resource.data)
+        && isAssignedAssistant(request.resource.data.classId)
+        && getAfter(/databases/$(database)/documents/attendanceStatusOverrides/$(request.resource.data.sessionId + '_' + request.resource.data.userId)).data.actionId == actionId;
+      allow update, delete: if false;
     }
 
     match /attendances/{attendanceId} {
@@ -688,22 +742,8 @@ service cloud.firestore {
             || (exists(/databases/$(database)/documents/sessions/$(attendanceId.split('_')[0]))
               && isAssignedAssistant(get(/databases/$(database)/documents/sessions/$(attendanceId.split('_')[0])).data.classId)))));
       allow list: if isActiveAccount() && (resource.data.userId == request.auth.uid || isAssignedAssistant(resource.data.classId));
-      allow create: if isPractitioner()
-        && isValidAttendance(request.resource.data)
-        && request.resource.data.userId == request.auth.uid
-        && attendanceId == request.resource.data.sessionId + '_' + request.auth.uid
-        && exists(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId))
-        && get(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId)).data.status == 'open'
-        && get(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId)).data.startAt <= request.time
-        && request.time <= get(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId)).data.endAt
-        && get(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId)).data.classId == request.resource.data.classId
-        && isActiveParticipant(request.resource.data.classId)
-        && exists(/databases/$(database)/documents/participants/$(request.resource.data.classId + '_' + request.auth.uid))
-        && get(/databases/$(database)/documents/participants/$(request.resource.data.classId + '_' + request.auth.uid)).data.leftAt == null
-        && !exists(/databases/$(database)/documents/attendances/$(attendanceId))
-        && (!exists(/databases/$(database)/documents/permissions/$(attendanceId))
-          || get(/databases/$(database)/documents/permissions/$(attendanceId)).data.status == 'rejected')
-        && request.resource.data.recordedAt == request.time;
+      // Attendance creation is server-only so clients cannot forge GPS distance or server time.
+      allow create: if false;
       allow update, delete: if false;
     }
 
@@ -729,7 +769,9 @@ service cloud.firestore {
       allow get: if isActiveAccount()
         && ((resource != null && (resource.data.userId == request.auth.uid
           || isAssignedAssistant(resource.data.classId)))
-          || (resource == null && permissionId.matches('.*_' + request.auth.uid)));
+          || (resource == null && (permissionId.matches('.*_' + request.auth.uid)
+            || (exists(/databases/$(database)/documents/sessions/$(permissionId.split('_')[0]))
+              && isAssignedAssistant(get(/databases/$(database)/documents/sessions/$(permissionId.split('_')[0])).data.classId)))));
       allow list: if isActiveAccount()
         && (resource.data.userId == request.auth.uid || isAssignedAssistant(resource.data.classId));
       allow create: if isPractitioner() && validPermission(request.resource.data)

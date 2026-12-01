@@ -21,12 +21,13 @@ All `/api/attendance/*` routes require `Authorization: Bearer <Firebase ID token
 |---|---|---|
 | POST | `/api/attendance/qr` | Assistant creates or regenerates a session QR. Returns a PNG data URL and expiry. |
 | POST | `/api/attendance/verify` | Practitioner verifies a scanned token and enrollment. |
+| POST | `/api/attendance/submit-code` | Main Expo app records a scanned TechLab code after the server checks the trusted session location snapshot and device distance. |
 | POST | `/api/attendance/submit` | Records attendance once using a Firestore transaction. |
 | POST | `/api/attendance/disable` | Assistant disables the current QR token. |
 | POST | `/api/attendance/close` | Assistant closes an open session and disables its QR in the same transaction. |
 | GET | `/healthz` | Local server health check. |
 
-The token itself is random and high entropy. Only its SHA-256 hash is stored in `attendanceQrSessions/{sessionId}`. Attendance remains in the existing `attendances/{sessionId}_{uid}` documents, preserving the repository's established schema.
+The token itself is random and high entropy. Only its SHA-256 hash is stored in `attendanceQrSessions/{sessionId}`. The main Expo flow uses the active `attendanceQrCodes/{code}` record and sends the scanned code plus device coordinates to `/submit-code`. The server checks current roster membership, session/QR status and time window, then calculates distance against `sessions/{sessionId}.locationSnapshot` before creating the single `attendances/{sessionId}_{uid}` record with a server timestamp. Direct client writes to `attendances` are denied by Firestore Rules.
 
 ## Troubleshooting
 

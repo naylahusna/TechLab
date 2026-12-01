@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sessionOpened, scheduleChanged, sessionCancelled, permissionDecided } from './events.mjs';
+import { sessionOpened, scheduleChanged, sessionCancelled, permissionDecided, attendanceOverrideChanged } from './events.mjs';
 import { sendPush } from './delivery.mjs';
 const klass = { courseName: 'PPK', className: 'A', studentIds: ['p1', 'p2'], assistantIds: ['a1'] };
 test('permission approval/rejection targets the owner and includes human decision, never AI updates', () => {
@@ -27,6 +27,20 @@ test('permission approval/rejection targets the owner and includes human decisio
     ),
     null,
   );
+});
+test('manual attendance notifications preserve source, action ID and version', () => {
+  const after = {
+    userId: 'p1', sessionId: 's1', classId: 'c1', status: 'present',
+    source: 'assistant-manual', actionId: 'change-1', version: 3,
+    reason: 'Dikonfirmasi langsung oleh asisten.',
+  };
+  const event = attendanceOverrideChanged(null, after, 's1_p1');
+  assert.deepEqual(event.recipients, ['p1']);
+  assert.equal(event.source, 'assistant-manual');
+  assert.equal(event.actionId, 'change-1');
+  assert.equal(event.version, 3);
+  assert.match(event.body, /Hadir.*Dikonfirmasi langsung/);
+  assert.equal(attendanceOverrideChanged(after, after, 's1_p1'), null);
 });
 test('schedule notifications include only affected class members and meaningful changes', () => {
   const before = {
