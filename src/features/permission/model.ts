@@ -2,6 +2,7 @@ import type { Timestamp } from 'firebase/firestore';
 import type { PracticumPermission, PracticumPermissionStatus } from '../practicum/types';
 
 export type PermissionKind = 'sakit' | 'keluarga' | 'kegiatan-kampus' | 'lainnya';
+export type PermissionSentiment = 'negatif' | 'netral' | 'positif';
 export const permissionKinds: Record<PermissionKind, string> = {
   sakit: 'Sakit',
   keluarga: 'Keperluan keluarga',
@@ -23,6 +24,7 @@ export type Permission = PracticumPermission &
     sessionStartAt: Timestamp;
     decisionReason: string | null;
     aiConsent: boolean;
+    aiSentiment: PermissionSentiment | null;
     aiSource: string | null;
     aiClassifiedAt: Timestamp | null;
     aiError: string | null;
@@ -30,6 +32,7 @@ export type Permission = PracticumPermission &
 export type Classification = Readonly<{
   aiStatus: 'completed' | 'failed' | 'unavailable';
   aiCategory: string | null;
+  aiSentiment: PermissionSentiment | null;
   aiConfidence: number | null;
   aiSource: string | null;
   aiError: string | null;

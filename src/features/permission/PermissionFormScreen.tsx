@@ -14,6 +14,7 @@ import { getPermissionRepository, usePermissions } from './hooks';
 import { dateTime, InfoCard, ui } from './ui';
 import { useSubmissionAttendance } from './useSubmissionAttendance';
 import { classifySavedPermission } from './classification-service';
+import { PermissionAiConsent } from './PermissionAiControls';
 
 type SubmissionPreview = {
   sessionId: string;
@@ -43,6 +44,7 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
   const permissions = usePermissions();
   const [sessionId, setSessionId] = useState(initialSessionId ?? '');
   const [reason, setReason] = useState('');
+  const [aiConsent, setAiConsent] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<SubmissionPreview | null>(null);
   const [busy, setBusy] = useState(false);
@@ -104,14 +106,13 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
         throw new Error('Tunggu sampai data terbaru berhasil dimuat sebelum mengajukan izin.');
       if (!selected) throw new Error('Pilih jadwal praktikum yang masih berlaku.');
       if (unavailable) throw new Error(unavailable);
-      // The category is intentionally neutral here; the AI result is the source
-      // of classification shown after submission.
+      // AI results remain separate from the applicant's reason and human decision.
       const clean = validateSubmission(reason, 'lainnya');
       setConfirmation({
         sessionId: selected.id,
         ...clean,
-        aiConsent: true,
-        description: `${profile?.name} · ${profile?.number}\n${title}\n${className}\nMulai: ${dateTime(selected.startAt)}\nSelesai: ${dateTime(selected.endAt)}\nKlasifikasi: dianalisis AI setelah pengajuan\n\n${clean.reason}\n\nAnalisis AI akan berjalan otomatis setelah pengajuan tersimpan.\nStatus awal akan menjadi Menunggu.`,
+        aiConsent,
+        description: `${profile?.name} · ${profile?.number}\n${title}\n${className}\nMulai: ${dateTime(selected.startAt)}\nSelesai: ${dateTime(selected.endAt)}\n${aiConsent ? 'Sentimen dan kategori alasan dianalisis AI setelah pengajuan' : 'Analisis AI tidak diaktifkan'}\n\n${clean.reason}\n\n${aiConsent ? 'AI akan mulai setelah pengajuan tersimpan.' : 'Asisten akan memeriksa alasan secara manual.'}\nStatus awal akan menjadi Menunggu.`,
       });
     } catch (cause) {
       setError(permissionError(cause));
@@ -231,8 +232,8 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
         </InfoCard>
         {selected && !unavailable ? <InfoCard label="02 / CERITAKAN ALASANMU">
           <Text style={ui.copy}>
-            Tulis alasan ketidakhadiranmu secara lengkap. Kategori alasan akan diprediksi oleh AI
-            sebagai informasi pendukung untuk pemeriksaan asisten.
+            Tulis alasan ketidakhadiranmu secara lengkap. Jika kamu setuju, AI menganalisis sentimen
+            dan kategori alasan sebagai informasi pendukung untuk pemeriksaan asisten.
           </Text>
           <TextInput
             accessibilityLabel="Alasan izin"
@@ -251,16 +252,7 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
           </Text>
         </InfoCard> : null}
         {selected && !unavailable ? (
-          <InfoCard label="ANALISIS ALASAN · AI" tone="lavender">
-            <Text style={ui.copy}>
-              Setelah pengajuan tersimpan, AI akan menganalisis alasanmu secara otomatis sebagai
-              informasi pendukung untuk pemeriksaan asisten.
-            </Text>
-            <Text style={ui.meta}>
-              AI tidak menentukan izin diterima atau ditolak. Keputusan akhir tetap dilakukan oleh
-              asisten.
-            </Text>
-          </InfoCard>
+          <PermissionAiConsent checked={aiConsent} onChange={setAiConsent} disabled={busy} />
         ) : null}
         {permissions.status === 'error' && (
           <ErrorState message={permissions.error!} onRetry={permissions.retry} />

@@ -1,6 +1,6 @@
-import { permissionKinds, type Classification } from './model';
+import { permissionKinds, type Classification, type PermissionSentiment } from './model';
 
-const empty = { aiCategory: null, aiConfidence: null, aiSource: null } as const;
+const empty = { aiCategory: null, aiSentiment: null, aiConfidence: null, aiSource: null } as const;
 
 export function parseClassification(value: unknown): Classification {
   if (!value || typeof value !== 'object') throw new Error('Format hasil AI tidak dikenali.');
@@ -12,11 +12,14 @@ export function parseClassification(value: unknown): Classification {
   if (source.protocol !== 'https:' || source.username || source.password || source.search)
     throw new Error('Sumber AI tidak valid.');
   if (data.aiStatus === 'completed') {
-    if (typeof data.aiCategory !== 'string' || !Object.hasOwn(permissionKinds, data.aiCategory) ||
+    if ((data.aiCategory !== null && (typeof data.aiCategory !== 'string' || !Object.hasOwn(permissionKinds, data.aiCategory))) ||
+        (data.aiSentiment !== null && !['negatif', 'netral', 'positif'].includes(String(data.aiSentiment))) ||
+        (data.aiCategory === null && data.aiSentiment === null) ||
         data.aiError !== null) throw new Error('Kategori alasan izin tidak valid.');
-    return { ...empty, aiStatus: 'completed', aiCategory: data.aiCategory, aiSource: data.aiSource, aiError: null };
+    return { ...empty, aiStatus: 'completed', aiCategory: data.aiCategory as string | null,
+      aiSentiment: data.aiSentiment as PermissionSentiment | null, aiSource: data.aiSource, aiError: null };
   }
-  if (data.aiCategory !== null || typeof data.aiError !== 'string' || !data.aiError || data.aiError.length > 300)
+  if (data.aiCategory !== null || data.aiSentiment !== null || typeof data.aiError !== 'string' || !data.aiError || data.aiError.length > 300)
     throw new Error('Status kegagalan AI tidak valid.');
   return {
     ...empty, aiStatus: data.aiStatus as 'failed' | 'unavailable',

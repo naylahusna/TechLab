@@ -782,7 +782,7 @@ service cloud.firestore {
         && request.resource.data.decidedBy == null && request.resource.data.decidedAt == null
         && request.resource.data.decisionReason == null
         && request.resource.data.aiStatus == 'unavailable'
-        && request.resource.data.aiCategory == null && request.resource.data.aiConfidence == null
+        && request.resource.data.aiCategory == null && request.resource.data.aiSentiment == null && request.resource.data.aiConfidence == null
         && request.resource.data.aiSource == null && request.resource.data.aiClassifiedAt == null
         && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
       allow update: if validPermission(request.resource.data)
@@ -793,7 +793,7 @@ service cloud.firestore {
 
     function validPermission(d) {
       return d.keys().hasAll(['sessionId', 'classId', 'userId', 'kind', 'reason', 'studentName', 'studentNumber', 'sessionTitle', 'className', 'sessionStartAt', 'status', 'decidedBy', 'decidedAt', 'decisionReason', 'aiConsent', 'aiStatus', 'aiCategory', 'aiConfidence', 'aiSource', 'aiClassifiedAt', 'aiError', 'createdAt', 'updatedAt'])
-        && d.keys().hasOnly(['sessionId', 'classId', 'userId', 'kind', 'reason', 'studentName', 'studentNumber', 'sessionTitle', 'className', 'sessionStartAt', 'status', 'decidedBy', 'decidedAt', 'decisionReason', 'aiConsent', 'aiStatus', 'aiCategory', 'aiConfidence', 'aiSource', 'aiClassifiedAt', 'aiError', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['sessionId', 'classId', 'userId', 'kind', 'reason', 'studentName', 'studentNumber', 'sessionTitle', 'className', 'sessionStartAt', 'status', 'decidedBy', 'decidedAt', 'decisionReason', 'aiConsent', 'aiStatus', 'aiCategory', 'aiSentiment', 'aiConfidence', 'aiSource', 'aiClassifiedAt', 'aiError', 'createdAt', 'updatedAt'])
         && d.sessionId is string && d.sessionId.size() > 0 && d.sessionId.size() <= 128
         && d.classId is string && d.classId.size() > 0 && d.classId.size() <= 128
         && d.userId is string && d.userId.size() > 0 && d.userId.size() <= 128
@@ -811,11 +811,12 @@ service cloud.firestore {
         && (d.status != 'rejected' || (d.decisionReason is string && d.decisionReason.size() >= 5))
         && d.aiConsent is bool && d.aiStatus in ['unavailable', 'failed', 'completed', 'processing']
         && (d.aiCategory == null || (d.aiCategory is string && d.aiCategory.size() > 0 && d.aiCategory.size() <= 100))
+        && (d.get('aiSentiment', null) == null || d.get('aiSentiment', null) in ['negatif', 'netral', 'positif'])
         && (d.aiConfidence == null || (d.aiConfidence is number && d.aiConfidence >= 0 && d.aiConfidence <= 1))
         && (d.aiSource == null || (d.aiSource is string && d.aiSource.size() <= 500))
         && (d.aiClassifiedAt == null || d.aiClassifiedAt is timestamp)
         && (d.aiError == null || (d.aiError is string && d.aiError.size() <= 300))
-        && (d.aiStatus != 'completed' || (d.aiCategory is string && d.aiConsent && d.aiSource is string && d.aiClassifiedAt is timestamp))
+        && (d.aiStatus != 'completed' || ((d.aiCategory is string || d.get('aiSentiment', null) is string) && d.aiConsent && d.aiSource is string && d.aiClassifiedAt is timestamp))
         && d.createdAt is timestamp && d.updatedAt is timestamp;
     }
     function eligiblePermission(d) {
@@ -844,9 +845,10 @@ service cloud.firestore {
       return isPractitioner() && resource.data.userId == request.auth.uid && resource.data.aiConsent
         && request.resource.data.aiConfidence == null
         && (request.resource.data.aiCategory == null || request.resource.data.aiCategory in ['sakit', 'keluarga', 'kegiatan-kampus', 'lainnya'])
+        && (request.resource.data.aiSentiment == null || request.resource.data.aiSentiment in ['negatif', 'netral', 'positif'])
         && (resource.data.status == 'pending'
           || (resource.data.aiStatus == 'processing' && request.resource.data.aiStatus in ['completed', 'failed', 'unavailable']))
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aiStatus', 'aiCategory', 'aiConfidence', 'aiSource', 'aiClassifiedAt', 'aiError', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aiStatus', 'aiCategory', 'aiSentiment', 'aiConfidence', 'aiSource', 'aiClassifiedAt', 'aiError', 'updatedAt'])
         && request.resource.data.aiClassifiedAt == request.time;
     }
 

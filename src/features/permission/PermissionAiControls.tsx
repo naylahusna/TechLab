@@ -15,8 +15,8 @@ export function PermissionAiConsent({ checked, onChange, disabled }: {
     <InfoCard label="ANALISIS ALASAN · OPSIONAL" tone="lavender">
       <Text style={ui.heading}>Ditinjau manusia, dibantu AI.</Text>
       <Text style={ui.copy}>
-        Jika kamu setuju, teks alasan akan dikirim ke penyedia AI eksternal untuk memprediksi
-        kategori sakit, keluarga, kegiatan kampus, atau lainnya. Jangan sertakan nama, NIM,
+        Jika kamu setuju, teks alasan akan dikirim ke penyedia AI eksternal untuk menganalisis
+        sentimen dan memprediksi kategori sakit, keluarga, kegiatan kampus, atau lainnya. Jangan sertakan nama, NIM,
         atau informasi pribadi yang tidak diperlukan dalam alasan.
       </Text>
       <Pressable
@@ -46,7 +46,8 @@ export function PermissionAiRetry({ item, cached }: { item: Permission; cached: 
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   if (!profile || profile.uid !== item.userId || !item.aiConsent ||
-      item.aiStatus === 'completed' || (item.status !== 'pending' && item.aiStatus !== 'processing')) return null;
+      (item.aiStatus === 'completed' && item.aiSentiment != null) ||
+      (item.status !== 'pending' && item.aiStatus !== 'processing')) return null;
   async function retry() {
     if (busy || !profile) return;
     setBusy(true); setMessage('');

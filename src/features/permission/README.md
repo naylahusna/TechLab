@@ -17,14 +17,17 @@ Modul izin Sprint 2 menggunakan Firebase Auth sebagai identitas dan collection
   ditolak, praktikan masih boleh presensi selama sesi dibuka.
 - Tidak ada lampiran wajib pada kebijakan saat ini; formulir berisi jenis dan alasan.
 - SRS-14 memakai API chat-completions melalui perantara Node (`npm run ai:server`).
-  Salin `.env.ai.example` ke `.env.ai.local` dan isi key hanya di server. URL perantara
-  ada di `EXPO_PUBLIC_PERMISSION_AI_URL`; key penyedia tidak boleh menjadi variabel publik.
+  Salin `.env.ai.example` ke `.env.ai.local` dan isi endpoint, model, dan key hanya
+  berdasarkan layanan yang disetujui pada D07. URL perantara ada di
+  `EXPO_PUBLIC_PERMISSION_AI_URL`; key penyedia tidak boleh menjadi variabel publik.
   Perantara memverifikasi akun Firebase, kepemilikan pengajuan, serta persetujuan AI,
   lalu hanya mengirim teks alasan yang telah tersimpan. Kegagalan tetap ditinjau manual.
-- Persetujuan AI tidak dicentang otomatis. Hasil kategori, sumber/model, status, dan waktu
-  server disimpan tanpa confidence buatan. Pengajuan tetap tersimpan saat AI gagal.
+- Persetujuan AI tidak dicentang otomatis. Hasil sentimen (`negatif`/`netral`/`positif`)
+  disimpan di `aiSentiment`, terpisah dari kategori alasan lama di `aiCategory`; sumber/model,
+  status, dan waktu server juga disimpan tanpa confidence buatan. Pengajuan tetap tersimpan saat AI gagal.
   AI yang sudah dimulai boleh menyelesaikan metadata setelah keputusan asisten,
-  tanpa mengubah keputusan atau pelakunya. Analisis sentimen lokal adalah fitur terpisah.
+  tanpa mengubah keputusan atau pelakunya. API D07 dan uji request dari perangkat perlu
+  diverifikasi sebelum layanan eksternal dianggap siap dipakai.
 - Bukti pengujian: `tests/permission.test.ts`, `tests/permission.integration.mjs`,
   `scripts/smoke-permission-web.mjs`. Smoke browser memakai akun seed **lokal**,
   sehingga perlu dataset emulator baru sebelum setiap pengujian.

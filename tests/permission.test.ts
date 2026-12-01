@@ -93,7 +93,7 @@ test('permission AI sends only an identifier and Firebase token to the intermedi
   let sent = '';
   let headers: HeadersInit | undefined;
   const response = {
-    aiStatus: 'completed', aiCategory: 'sakit', aiConfidence: null,
+    aiStatus: 'completed', aiCategory: 'sakit', aiSentiment: 'netral', aiConfidence: null,
     aiSource: 'https://teacher.example/v1/chat/completions#test-model', aiError: null,
   };
   const classify = createPermissionClassifier({
@@ -109,11 +109,13 @@ test('permission AI sends only an identifier and Firebase token to the intermedi
   assert.equal(new Headers(headers).get('Authorization'), 'Bearer firebase-test-token');
   assert.equal(result.aiStatus, 'completed');
   assert.equal(result.aiCategory, 'sakit');
+  assert.equal(result.aiSentiment, 'netral');
   assert.ok(!('status' in result));
   assert.deepEqual(parseClassification(response), response);
   for (const invalid of [
     { ...response, aiCategory: 'positif' },
     { ...response, aiCategory: 'approved' },
+    { ...response, aiSentiment: 'approved' },
     { ...response, aiConfidence: 0.9 },
     { ...response, aiSource: 'https://user:secret@example.com/' },
   ]) assert.throws(() => parseClassification(invalid));

@@ -33,6 +33,7 @@ function parse(snapshot: DocumentSnapshot<DocumentData>): Permission {
     sessionStartAt: data.sessionStartAt ?? data.createdAt,
     decisionReason: data.decisionReason ?? null,
     aiConsent: data.aiConsent ?? false,
+    aiSentiment: data.aiSentiment ?? null,
     aiSource: data.aiSource ?? null,
     aiClassifiedAt: data.aiClassifiedAt ?? null,
     aiError: data.aiError ?? null,
@@ -101,6 +102,7 @@ export function createPermissionRepository(db: Firestore) {
           aiConsent: input.aiConsent,
           aiStatus: 'unavailable',
           aiCategory: null,
+          aiSentiment: null,
           aiConfidence: null,
           aiSource: null,
           aiClassifiedAt: null,
@@ -158,10 +160,10 @@ export function createPermissionRepository(db: Firestore) {
         const p = snapshot.data();
         if (actor.role !== 'praktikan' || p.userId !== actor.uid || !p.aiConsent || p.status !== 'pending')
           throw new Error('Analisis AI tidak dapat dimulai untuk pengajuan ini.');
-        if (p.aiStatus === 'completed' || (p.aiStatus === 'processing' &&
+        if ((p.aiStatus === 'completed' && p.aiSentiment != null) || (p.aiStatus === 'processing' &&
             Date.now() - (p.aiClassifiedAt?.toMillis() ?? 0) < 60000)) return false;
         tx.update(ref, {
-          aiStatus: 'processing', aiCategory: null, aiConfidence: null, aiSource: null,
+          aiStatus: 'processing', aiCategory: null, aiSentiment: null, aiConfidence: null, aiSource: null,
           aiError: 'Analisis AI sedang berjalan. Keputusan tetap dibuat oleh asisten.',
           aiClassifiedAt: serverTimestamp(), updatedAt: serverTimestamp(),
         });
