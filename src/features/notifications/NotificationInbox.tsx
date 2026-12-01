@@ -210,9 +210,9 @@ function Inbox({ uid }: { uid: string }) {
 }
 
 const styles = StyleSheet.create({
-  summary: { backgroundColor: colors.navy, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.xs },
-  summaryTitle: { color: colors.white, fontSize: 17, fontWeight: '800' },
-  summaryText: { color: colors.onBlue, fontSize: 13 },
+  summary: { backgroundColor: colors.paleBlue, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.xs },
+  summaryTitle: { color: colors.navy, fontSize: 17, fontWeight: '800' },
+  summaryText: { color: colors.muted, fontSize: 13 },
   infoCard: { backgroundColor: colors.paleBlue, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm },
   infoText: { color: colors.navy, fontSize: 13, lineHeight: 20 },
   errorText: { color: colors.danger, fontSize: 13, lineHeight: 20 },
