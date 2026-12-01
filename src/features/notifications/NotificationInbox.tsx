@@ -15,6 +15,7 @@ import { AppPage } from '../../components/AppPage';
 import { StatusChip } from '../../components/StatusChip';
 import { Text } from '../../components/Text';
 import { ActionButton } from '../../components/ActionButton';
+import { routeRedirectForRole } from '../../core/navigation';
 import { colors, radius, spacing } from '../../theme/tokens';
 import { useAuth } from '../auth/AuthProvider';
 import { getFirebaseFirestore } from '../../services/firebase/firestore';
@@ -56,8 +57,9 @@ function noticeStyle(type?: string): NoticeStyle {
 }
 
 export function NotificationInbox() {
-  const { account } = useAuth();
-  if (!account) return <Redirect href="/" />;
+  const { account, profile } = useAuth();
+  const redirect = routeRedirectForRole(profile?.role, 'active');
+  if (!account || redirect) return <Redirect href={redirect ?? '/'} />;
   return <Inbox key={account.uid} uid={account.uid} />;
 }
 

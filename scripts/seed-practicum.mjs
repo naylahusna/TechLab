@@ -317,6 +317,18 @@ try {
         openedBy: assistantId,
         closedBy: assistantId,
         cancelledBy: null,
+        locationSnapshot: {
+          labId: 'lab-informatika-b',
+          name: 'Lab Informatika B',
+          latitude: -7.0482375,
+          longitude: 110.440765625,
+          radiusMeters: 100,
+        },
+        policySnapshot: {
+          courseId: 'course-Pengembangan Platform Khusus',
+          graceMinutes: 10,
+          scheduledStartAt: schedules[0].startAt,
+        },
       },
       {
         id: SCHEDULE_A2,
@@ -332,6 +344,18 @@ try {
         openedBy: assistantId,
         closedBy: null,
         cancelledBy: null,
+        locationSnapshot: {
+          labId: 'lab-informatika-c',
+          name: 'Lab Informatika C',
+          latitude: -7.0482375,
+          longitude: 110.440765625,
+          radiusMeters: 100,
+        },
+        policySnapshot: {
+          courseId: 'course-Pengembangan Platform Khusus',
+          graceMinutes: 10,
+          scheduledStartAt: schedules[1].startAt,
+        },
       },
       {
         id: SCHEDULE_B1,
@@ -364,6 +388,8 @@ try {
           openedBy: item.openedBy,
           closedBy: item.closedBy,
           cancelledBy: item.cancelledBy,
+          ...(item.locationSnapshot ? { locationSnapshot: item.locationSnapshot } : {}),
+          ...(item.policySnapshot ? { policySnapshot: item.policySnapshot } : {}),
           createdBy: assistantId,
           createdAt: joinedAt,
           updatedAt: joinedAt,
@@ -415,6 +441,7 @@ try {
       aiClassifiedAt: null,
       aiError: 'Data contoh seed. Klasifikasi AI belum diaktifkan.',
       aiCategory: null,
+      aiSentiment: null,
       aiConfidence: null,
       aiStatus: 'unavailable',
     });
@@ -496,6 +523,398 @@ try {
     }
     await Promise.all(permissionWrites);
 
+    // Sprint 4 Stage 2 & 3 complete demo fixtures (SRS-12, SRS-15, SRS-17..22, SRS-24):
+    // late attendance, manual override + audit, bills & payment attempts across all states, and inbox notices.
+    const twoDaysAgo = Timestamp.fromMillis(reference - 2 * 24 * 60 * 60 * 1000);
+    const yesterday = Timestamp.fromMillis(reference - 24 * 60 * 60 * 1000);
+    const stage3Writes = [];
+
+    if (studentIds[3]) {
+      stage3Writes.push(
+        setDemoDoc(doc(db, 'attendances', `${SCHEDULE_A1}_${studentIds[3]}`), {
+          sessionId: SCHEDULE_A1,
+          classId: CLASS_A,
+          userId: studentIds[3],
+          status: 'present',
+          isLate: true,
+          lateMinutes: 15,
+          fineAmountIdr: 15000,
+          recordedAt: at('2026-11-16T08:15:00+07:00'),
+          latitude: -7.0482375,
+          longitude: 110.440765625,
+          accuracyMeters: 10,
+          distanceMeters: 6,
+          allowedRadiusMeters: 100,
+          locationValidated: true,
+          labName: 'Lab Informatika B',
+        }),
+      );
+    }
+
+    if (studentIds[4]) {
+      const manualActionId = 's4-manual-a1-p5';
+      stage3Writes.push(
+        setDemoDoc(doc(db, 'attendanceStatusOverrides', `${SCHEDULE_A1}_${studentIds[4]}`), {
+          sessionId: SCHEDULE_A1,
+          classId: CLASS_A,
+          userId: studentIds[4],
+          status: 'excused',
+          beforeStatus: 'absent',
+          reason: 'Surat keterangan dokter diverifikasi oleh asisten.',
+          source: 'assistant-manual',
+          updatedBy: assistantId,
+          actionId: manualActionId,
+          version: 1,
+          createdAt: at('2026-11-16T10:15:00+07:00'),
+          updatedAt: at('2026-11-16T10:15:00+07:00'),
+        }),
+        setDemoDoc(doc(db, 'attendanceManualChanges', manualActionId), {
+          actionId: manualActionId,
+          version: 1,
+          action: 'status-change',
+          source: 'assistant-manual',
+          sessionId: SCHEDULE_A1,
+          classId: CLASS_A,
+          userId: studentIds[4],
+          actorId: assistantId,
+          beforeStatus: 'absent',
+          afterStatus: 'excused',
+          reason: 'Surat keterangan dokter diverifikasi oleh asisten.',
+          createdAt: at('2026-11-16T10:15:00+07:00'),
+        }),
+      );
+    }
+
+    const demoBills = [
+      {
+        id: 's4-bill-unpaid-p1',
+        data: {
+          billId: 's4-bill-unpaid-p1',
+          studentUid: studentIds[0],
+          attendanceId: `${SCHEDULE_A1}_${studentIds[0]}`,
+          sessionId: SCHEDULE_A1,
+          scheduleId: SCHEDULE_A1,
+          classId: CLASS_A,
+          labId: 'lab-informatika-b',
+          courseId: 'course-Pengembangan Platform Khusus',
+          amountIdr: 15000,
+          status: 'unpaid',
+          archiveLabel: 'Pengembangan Platform Khusus · Informatika A-1 · Pertemuan 5 — UI dan Navigasi',
+          activeOrderId: null,
+          activeAttemptId: null,
+          activeSnapToken: null,
+          activeCheckoutUrl: null,
+          activeAttemptExpiresAt: null,
+          paidOrderId: null,
+          paidAt: null,
+          paidAmountIdr: null,
+          paymentType: null,
+          scheduleDeletedAt: null,
+          voidedAt: null,
+          createdAt: yesterday,
+          updatedAt: yesterday,
+        },
+      },
+      {
+        id: 's4-bill-paid-today-p1',
+        data: {
+          billId: 's4-bill-paid-today-p1',
+          studentUid: studentIds[0],
+          attendanceId: `${SCHEDULE_A2}_${studentIds[0]}`,
+          sessionId: SCHEDULE_A2,
+          scheduleId: SCHEDULE_A2,
+          classId: CLASS_A,
+          labId: 'lab-informatika-c',
+          courseId: 'course-Pengembangan Platform Khusus',
+          amountIdr: 15000,
+          status: 'paid',
+          archiveLabel: 'Pengembangan Platform Khusus · Informatika A-1 · Pertemuan 6 — State dan API',
+          activeOrderId: null,
+          activeAttemptId: null,
+          activeSnapToken: null,
+          activeCheckoutUrl: null,
+          activeAttemptExpiresAt: null,
+          paidOrderId: 'TLB-SEED-PAID-001',
+          paidAt: now,
+          paidAmountIdr: 15000,
+          paymentType: 'bank_transfer',
+          scheduleDeletedAt: null,
+          voidedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      {
+        id: 's4-bill-retry-p1',
+        data: {
+          billId: 's4-bill-retry-p1',
+          studentUid: studentIds[0],
+          attendanceId: `s4-retry_${studentIds[0]}`,
+          sessionId: SCHEDULE_B1,
+          scheduleId: SCHEDULE_B1,
+          classId: CLASS_B,
+          labId: 'lab-informatika-d',
+          courseId: 'course-Pembelajaran Mesin',
+          amountIdr: 10000,
+          status: 'unpaid',
+          archiveLabel: 'Pembelajaran Mesin · Informatika B-1 · Pertemuan 3 — Pra-Evaluasi',
+          activeOrderId: null,
+          activeAttemptId: null,
+          activeSnapToken: null,
+          activeCheckoutUrl: null,
+          activeAttemptExpiresAt: null,
+          paidOrderId: null,
+          paidAt: null,
+          paidAmountIdr: null,
+          paymentType: null,
+          scheduleDeletedAt: null,
+          voidedAt: null,
+          createdAt: twoDaysAgo,
+          updatedAt: yesterday,
+        },
+      },
+      {
+        id: 's4-bill-paid-week-p2',
+        data: {
+          billId: 's4-bill-paid-week-p2',
+          studentUid: studentIds[1],
+          attendanceId: `${SCHEDULE_B1}_${studentIds[1]}`,
+          sessionId: SCHEDULE_B1,
+          scheduleId: SCHEDULE_B1,
+          classId: CLASS_B,
+          labId: 'lab-informatika-d',
+          courseId: 'course-Pembelajaran Mesin',
+          amountIdr: 20000,
+          status: 'paid',
+          archiveLabel: 'Pembelajaran Mesin · Informatika B-1 · Pertemuan 3 — Pra-Evaluasi',
+          activeOrderId: null,
+          activeAttemptId: null,
+          activeSnapToken: null,
+          activeCheckoutUrl: null,
+          activeAttemptExpiresAt: null,
+          paidOrderId: 'TLB-SEED-PAID-002',
+          paidAt: twoDaysAgo,
+          paidAmountIdr: 20000,
+          paymentType: 'qris',
+          scheduleDeletedAt: null,
+          voidedAt: null,
+          createdAt: twoDaysAgo,
+          updatedAt: twoDaysAgo,
+        },
+      },
+      {
+        id: 's4-bill-void-archived-p4',
+        data: {
+          billId: 's4-bill-void-archived-p4',
+          studentUid: studentIds[3],
+          attendanceId: `${SCHEDULE_A1}_${studentIds[3]}`,
+          sessionId: SCHEDULE_A1,
+          scheduleId: 's4-schedule-deleted-demo',
+          classId: CLASS_A,
+          labId: 'lab-informatika-b',
+          courseId: 'course-Pengembangan Platform Khusus',
+          amountIdr: 15000,
+          status: 'void',
+          archiveLabel: 'Pengembangan Platform Khusus · Informatika A-1 · Sesi Tambahan (Dihapus)',
+          activeOrderId: null,
+          activeAttemptId: null,
+          activeSnapToken: null,
+          activeCheckoutUrl: null,
+          activeAttemptExpiresAt: null,
+          paidOrderId: null,
+          paidAt: null,
+          paidAmountIdr: null,
+          paymentType: null,
+          scheduleDeletedAt: yesterday,
+          voidedAt: yesterday,
+          createdAt: twoDaysAgo,
+          updatedAt: yesterday,
+        },
+      },
+    ];
+
+    for (const bill of demoBills) {
+      stage3Writes.push(setDemoDoc(doc(db, 'bills', bill.id), bill.data));
+    }
+
+    const demoAttempts = [
+      {
+        id: 'TLB-SEED-PAID-001',
+        data: {
+          orderId: 'TLB-SEED-PAID-001',
+          billId: 's4-bill-paid-today-p1',
+          studentUid: studentIds[0],
+          amountIdr: 15000,
+          status: 'paid',
+          gatewayStatus: 'settlement',
+          paymentType: 'bank_transfer',
+          transactionId: 'seed-midtrans-tx-001',
+          snapToken: null,
+          checkoutUrl: null,
+          createdAt: now,
+          updatedAt: now,
+          settledAt: now,
+        },
+      },
+      {
+        id: 'TLB-SEED-EXP-001',
+        data: {
+          orderId: 'TLB-SEED-EXP-001',
+          billId: 's4-bill-retry-p1',
+          studentUid: studentIds[0],
+          amountIdr: 10000,
+          status: 'expired',
+          gatewayStatus: 'expire',
+          paymentType: 'qris',
+          transactionId: 'seed-midtrans-tx-exp-001',
+          snapToken: null,
+          checkoutUrl: null,
+          createdAt: twoDaysAgo,
+          updatedAt: yesterday,
+          settledAt: null,
+        },
+      },
+      {
+        id: 'TLB-SEED-PAID-002',
+        data: {
+          orderId: 'TLB-SEED-PAID-002',
+          billId: 's4-bill-paid-week-p2',
+          studentUid: studentIds[1],
+          amountIdr: 20000,
+          status: 'paid',
+          gatewayStatus: 'settlement',
+          paymentType: 'qris',
+          transactionId: 'seed-midtrans-tx-002',
+          snapToken: null,
+          checkoutUrl: null,
+          createdAt: twoDaysAgo,
+          updatedAt: twoDaysAgo,
+          settledAt: twoDaysAgo,
+        },
+      },
+    ];
+
+    for (const attempt of demoAttempts) {
+      stage3Writes.push(setDemoDoc(doc(db, 'paymentAttempts', attempt.id), attempt.data));
+    }
+
+    const demoNotifications = [
+      {
+        uid: studentIds[0],
+        id: 's4-notif-session-open',
+        data: {
+          type: 'session-opened',
+          title: 'Presensi praktikum dibuka',
+          body: 'Pengembangan Platform Khusus · Informatika A-1 · Pertemuan 6 — State dan API · Lab Informatika C. Sesi presensi telah dibuka.',
+          path: `/sesi/${SCHEDULE_A2}`,
+          classId: CLASS_A,
+          scheduleId: SCHEDULE_A2,
+          sessionId: SCHEDULE_A2,
+          delivery: 'inbox-only',
+          createdAt: now,
+        },
+      },
+      {
+        uid: studentIds[0],
+        id: 's4-notif-bill-created',
+        data: {
+          type: 'bill-created',
+          title: 'Tagihan denda baru',
+          body: 'Pengembangan Platform Khusus · Informatika A-1 · Pertemuan 5 — UI dan Navigasi · Rp 15.000. Tagihan dapat dibayar melalui menu Tagihan.',
+          path: '/tagihan/s4-bill-unpaid-p1',
+          billId: 's4-bill-unpaid-p1',
+          scheduleId: SCHEDULE_A1,
+          sessionId: SCHEDULE_A1,
+          delivery: 'inbox-only',
+          createdAt: yesterday,
+        },
+      },
+      {
+        uid: studentIds[0],
+        id: 's4-notif-payment-paid',
+        data: {
+          type: 'payment-status',
+          title: 'Pembayaran denda terverifikasi',
+          body: 'Pengembangan Platform Khusus · Informatika A-1 · Pertemuan 6 — State dan API · Rp 15.000. Pembayaran diverifikasi server dan Midtrans Sandbox; tagihan lunas.',
+          path: '/tagihan/s4-bill-paid-today-p1',
+          billId: 's4-bill-paid-today-p1',
+          targetId: 'TLB-SEED-PAID-001',
+          delivery: 'inbox-only',
+          createdAt: now,
+        },
+      },
+      {
+        uid: studentIds[1],
+        id: 's4-notif-perm-approved',
+        data: {
+          type: 'permission-decided',
+          title: 'Pengajuan izin disetujui',
+          body: 'Informatika A-1 · Pertemuan 5 — UI dan Navigasi. Izin disetujui oleh asisten.',
+          path: `/izin/${SCHEDULE_A1}_${studentIds[1]}`,
+          classId: CLASS_A,
+          scheduleId: SCHEDULE_A1,
+          sessionId: SCHEDULE_A1,
+          delivery: 'inbox-only',
+          createdAt: yesterday,
+        },
+      },
+      {
+        uid: studentIds[4],
+        id: 's4-notif-manual-override',
+        data: {
+          type: 'attendance-manual-updated',
+          title: 'Status presensi diperbarui',
+          body: 'Asisten memperbarui status presensimu menjadi Izin. Alasan: Surat keterangan dokter diverifikasi oleh asisten.',
+          path: `/sesi/${SCHEDULE_A1}`,
+          classId: CLASS_A,
+          scheduleId: SCHEDULE_A1,
+          sessionId: SCHEDULE_A1,
+          source: 'assistant-manual',
+          actionId: 's4-manual-a1-p5',
+          version: 1,
+          delivery: 'inbox-only',
+          createdAt: yesterday,
+        },
+      },
+      {
+        uid: assistantId,
+        id: 's4-notif-asprak-schedule',
+        data: {
+          type: 'schedule-changed',
+          title: 'Jadwal praktikum berubah',
+          body: 'Pengembangan Platform Khusus · Informatika A-1 · Pertemuan 6 — State dan API. Lab: Lab Informatika C.',
+          path: `/sesi/${SCHEDULE_A2}`,
+          classId: CLASS_A,
+          scheduleId: SCHEDULE_A2,
+          sessionId: SCHEDULE_A2,
+          delivery: 'inbox-only',
+          createdAt: yesterday,
+        },
+      },
+      {
+        uid: adminId,
+        id: 's4-notif-aslab-schedule',
+        data: {
+          type: 'schedule-changed',
+          title: 'Jadwal praktikum diperbarui',
+          body: 'Pembelajaran Mesin · Informatika B-1 · Pertemuan 4 — Klasifikasi & Evaluasi Model siap dipantau di Dashboard Aslab.',
+          path: '/dashboard-aslab',
+          classId: CLASS_B,
+          scheduleId: SCHEDULE_B1,
+          delivery: 'inbox-only',
+          createdAt: yesterday,
+        },
+      },
+    ];
+
+    for (const notice of demoNotifications) {
+      stage3Writes.push(
+        setDemoDoc(doc(db, 'users', notice.uid, 'notifications', notice.id), notice.data),
+      );
+    }
+
+    await Promise.all(stage3Writes);
+
     const storedRoster = (await getDoc(doc(db, 'classes', CLASS_A))).data()?.studentIds ?? [];
     const activePractitioners = classAStudents.filter((uid) => storedRoster.includes(uid)).length;
     if (activePractitioners < classAStudents.length) {
@@ -507,6 +926,9 @@ try {
       scheduleIds: schedules.map((item) => item.id),
       sessionIds: sessions.map((item) => item.id),
       labLocationIds: labLocations.map((item) => item.id),
+      billIds: demoBills.map((item) => item.id),
+      attemptIds: demoAttempts.map((item) => item.id),
+      notificationCount: demoNotifications.length,
       activePractitioners,
       lateJoinAccounts: studentEmails.slice(11),
     });
