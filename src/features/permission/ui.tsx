@@ -86,11 +86,6 @@ export function AiInformation({ permission }: { permission: Permission }) {
         {permission.aiError ??
           'Hasil ini hanya informasi pendukung. Keputusan akhir tetap dibuat oleh asisten.'}
       </Text>
-      <Text style={ui.meta}>
-        Model lokal ini masih eksperimental dan dilatih dari komentar evaluasi kuliah, bukan alasan
-        izin praktikum. Prediksi tidak menggantikan pemeriksaan Asprak.
-      </Text>
-      {permission.aiSource && <Text style={ui.meta}>Sumber: {permission.aiSource}</Text>}
       {permission.aiClassifiedAt && (
         <Text style={ui.meta}>Diperbarui {dateTime(permission.aiClassifiedAt)}</Text>
       )}
