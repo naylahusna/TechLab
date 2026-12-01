@@ -9,6 +9,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useScheduleOverview } from '../practicum';
 import { PracticumHeader } from '../practicum/components/PracticumHeader';
 import { ErrorState, LoadingState, EmptyState } from '../practicum/components/StateViews';
+import { permissionAiConfigured } from './ai';
 import { permissionError, validateSubmission, type PermissionKind } from './model';
 import { getPermissionRepository, usePermissions } from './hooks';
 import { dateTime, InfoCard, ui } from './ui';
@@ -19,6 +20,7 @@ type SubmissionPreview = {
   sessionId: string;
   reason: string;
   kind: PermissionKind;
+  aiConsent: boolean;
   description: string;
 };
 
@@ -105,10 +107,14 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
       if (unavailable) throw new Error(unavailable);
       // AI results remain separate from the applicant's reason and human decision.
       const clean = validateSubmission(reason, 'lainnya');
+      const aiSummary = permissionAiConfigured
+        ? 'Analisis sentimen & kategori akan dijalankan otomatis melalui API AI setelah pengajuan tersimpan.'
+        : 'Layanan API AI belum aktif; pengajuan tetap tersimpan dan ditinjau secara manual oleh asisten.';
       setConfirmation({
         sessionId: selected.id,
         ...clean,
-        description: `${profile?.name} · ${profile?.number}\n${title}\n${className}\nMulai: ${dateTime(selected.startAt)}\nSelesai: ${dateTime(selected.endAt)}\nSentimen alasan akan dianalisis lokal di perangkat\n\n${clean.reason}\n\nAnalisis dijalankan setelah pengajuan tersimpan.\nStatus awal akan menjadi Menunggu.`,
+        aiConsent: true,
+        description: `${profile?.name} · ${profile?.number}\n${title}\n${className}\nMulai: ${dateTime(selected.startAt)}\nSelesai: ${dateTime(selected.endAt)}\n\n${clean.reason}\n\n${aiSummary}\nStatus awal akan menjadi Menunggu.`,
       });
     } catch (cause) {
       setError(permissionError(cause));
@@ -130,10 +136,12 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
         sessionId: confirmation.sessionId,
         reason: confirmation.reason,
         kind: confirmation.kind,
-        aiConsent: false,
+        aiConsent: confirmation.aiConsent,
       });
-      // Persist first. Local model failures never roll back the permission request.
-      void classifySavedPermission(id, profile, confirmation.reason).catch(() => {});
+      if (confirmation.aiConsent && permissionAiConfigured) {
+        // Persist first. API AI failures never roll back the permission request.
+        void classifySavedPermission(id, profile).catch(() => {});
+      }
       if (mounted.current) router.replace({ pathname: '/izin/[id]', params: { id, created: '1' } });
     } catch (cause) {
       if (mounted.current) setError(permissionError(cause));
@@ -225,8 +233,9 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
         </InfoCard>
         {selected && !unavailable ? <InfoCard label="02 / CERITAKAN ALASANMU">
           <Text style={ui.copy}>
-            Tulis alasan ketidakhadiranmu secara lengkap. Jika kamu setuju, AI menganalisis sentimen
-            dan kategori alasan sebagai informasi pendukung untuk pemeriksaan asisten.
+            Tulis alasan ketidakhadiranmu secara lengkap. Setelah dikirim, AI akan menganalisis
+            sentimen dan kategori alasan secara otomatis sebagai informasi pendukung untuk
+            pemeriksaan asisten.
           </Text>
           <TextInput
             accessibilityLabel="Alasan izin"
@@ -245,14 +254,15 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
           </Text>
         </InfoCard> : null}
         {selected && !unavailable ? (
-          <InfoCard label="ANALISIS SENTIMEN · DI PERANGKAT" tone="lavender">
+          <InfoCard label="ANALISIS ALASAN · API AI" tone="lavender">
             <Text style={ui.copy}>
-              Setelah pengajuan tersimpan, model sentimen menganalisis alasan langsung di perangkat.
-              Teks alasan tidak dikirim ke layanan AI eksternal.
+              {permissionAiConfigured
+                ? 'Setelah pengajuan tersimpan, alasanmu akan dikirim ke server perantara API AI untuk menganalisis sentimen dan kategori secara otomatis sebagai informasi pendukung asisten.'
+                : 'Layanan API AI belum aktif saat ini. Pengajuan tetap tersimpan dan dapat ditinjau secara manual oleh asisten.'}
             </Text>
             <Text style={ui.meta}>
-              Model ini masih eksperimental dan dilatih dari komentar evaluasi kuliah, bukan alasan
-              izin praktikum. Hasilnya hanya petunjuk; Asprak tetap meninjau dan memutuskan.
+              AI tidak menentukan izin diterima atau ditolak. Keputusan akhir tetap dibuat oleh
+              asisten.
             </Text>
           </InfoCard>
         ) : null}

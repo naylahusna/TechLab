@@ -1241,6 +1241,15 @@ export function createPracticumRepository(db: Firestore) {
         const session = toSession(sessionSnapshot);
         if (!['open', 'closed'].includes(session.status))
           throw new PracticumError('SESSION_NOT_OPEN', 'Status kehadiran manual hanya dapat diubah pada sesi yang sudah dibuka.');
+        const scheduleSnapshot = await transaction.get(doc(schedules, session.scheduleId));
+        if (!scheduleSnapshot.exists())
+          throw new PracticumError('NOT_FOUND', 'Jadwal kegiatan tidak ditemukan.');
+        const scheduleData = scheduleSnapshot.data();
+        if (scheduleData.deletedAt || scheduleData.archivedAt)
+          throw new PracticumError(
+            'INVALID_TRANSITION',
+            'Jadwal kegiatan ini sudah dihapus atau diarsipkan sehingga status presensi tidak dapat diubah.',
+          );
         if (!participantSnapshot.exists() || toParticipant(participantSnapshot).leftAt)
           throw new PracticumError('NOT_ENROLLED', 'Praktikan tidak terdaftar aktif pada kelas ini.');
         const beforeStatus: AttendanceOverrideStatus = overrideSnapshot.exists()

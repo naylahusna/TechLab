@@ -9,6 +9,11 @@ export const permissionKinds: Record<PermissionKind, string> = {
   'kegiatan-kampus': 'Kegiatan kampus',
   lainnya: 'Lainnya',
 };
+export const permissionSentiments: Record<PermissionSentiment, string> = {
+  negatif: 'Negatif',
+  netral: 'Netral',
+  positif: 'Positif',
+};
 export const permissionLabels: Record<PracticumPermissionStatus, string> = {
   pending: 'Menunggu',
   approved: 'Disetujui',
@@ -31,8 +36,7 @@ export type Permission = PracticumPermission &
   }>;
 export type Classification = Readonly<{
   aiStatus: 'completed' | 'failed' | 'unavailable';
-  /** Category is a separate legacy classifier result and is not changed by sentiment analysis. */
-  aiCategory?: string | null;
+  aiCategory: PermissionKind | null;
   aiSentiment: PermissionSentiment | null;
   aiConfidence: number | null;
   aiSource: string | null;

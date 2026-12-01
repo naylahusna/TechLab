@@ -16,14 +16,15 @@ Modul izin Sprint 2 menggunakan Firebase Auth sebagai identitas dan collection
 - Presensi dan izin menunggu/disetujui tidak boleh dibuat bersamaan. Jika izin
   ditolak, praktikan masih boleh presensi selama sesi dibuka.
 - Tidak ada lampiran wajib pada kebijakan saat ini; formulir berisi jenis dan alasan.
-- SRS-14 memakai model lokal `src/ai/sentiment.js` dan `src/ai/model-edom.json`.
-  Analisis dilakukan di perangkat tanpa mengirim teks alasan ke layanan eksternal.
-- Hasil sentimen (`negatif`/`netral`/`positif`) disimpan di `aiSentiment`, terpisah dari
-  kategori lama di `aiCategory`; sumber/model, status, dan waktu server dicatat tanpa
-  confidence buatan. Pengajuan tetap tersimpan jika model gagal atau kosakata tidak dikenali.
-- Model EDOM bersifat eksperimental dan berasal dari komentar evaluasi perkuliahan, bukan
-  alasan izin praktikum. Hasil hanya petunjuk untuk Asprak. Retry menjalankan ulang model
-  lokal dan tidak mengubah keputusan atau pelaku keputusan.
+- SRS-14 memakai server perantara API (`server/permission-ai.mjs`, dikonfigurasi lewat
+  `EXPO_PUBLIC_PERMISSION_AI_URL`) dengan persetujuan eksplisit `aiConsent` dan autentikasi
+  Firebase ID token (`POST /permission/classify` dengan body `{ permissionId }`).
+- Hasil kategori (`sakit`/`keluarga`/`kegiatan-kampus`/`lainnya`) dan sentimen
+  (`negatif`/`netral`/`positif`) disimpan di `aiCategory` dan `aiSentiment`; sumber/model
+  HTTPS, status, dan waktu server dicatat tanpa confidence buatan. Pengajuan tetap tersimpan
+  jika layanan AI belum dikonfigurasi, tidak disetujui, gagal, atau timeout.
+- Hasil AI hanya informasi pendukung untuk Asprak dan tidak pernah menentukan keputusan.
+  Retry memanggil ulang endpoint API perantara tanpa mengubah keputusan atau pelaku keputusan.
 - Bukti pengujian: `tests/permission.test.ts`, `tests/permission.integration.mjs`,
   `scripts/smoke-permission-web.mjs`. Smoke browser memakai akun seed **lokal**,
   sehingga perlu dataset emulator baru sebelum setiap pengujian.

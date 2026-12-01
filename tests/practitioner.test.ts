@@ -163,7 +163,11 @@ test('detail and history derive the same date and time from the stored record', 
   assert.match(formatDateLabel(record.recordedAt), /2026/);
 });
 
-const sessionItem = (id: string, status: SessionListItem['status']): SessionListItem => ({
+const sessionItem = (
+  id: string,
+  status: SessionListItem['status'],
+  startsAt?: string,
+): SessionListItem => ({
   id,
   practicalName: 'Praktikum',
   meetingLabel: 'Pertemuan 1',
@@ -171,6 +175,7 @@ const sessionItem = (id: string, status: SessionListItem['status']): SessionList
   lab: 'Lab 1',
   dateLabel: '24 Okt 2026',
   timeRangeLabel: '10.00 - 12.00',
+  ...(startsAt ? { startsAt } : {}),
   status,
 });
 
@@ -186,16 +191,19 @@ const historyItem = (id: string, startsAt: string): RiwayatItem => ({
   attendedAtDateLabel: '24 Okt 2026',
 });
 
-test('schedule puts open sessions before upcoming and closed', () => {
+test('schedule puts open sessions before upcoming and closed, newest first within each group', () => {
   const sorted = sortSessionsForSchedule([
-    sessionItem('closed', 'ditutup'),
-    sessionItem('upcoming', 'belum-dibuka'),
-    sessionItem('open', 'dibuka'),
+    sessionItem('closed-old', 'ditutup', '2026-10-20T08:00:00+07:00'),
+    sessionItem('upcoming-old', 'belum-dibuka', '2026-10-21T08:00:00+07:00'),
+    sessionItem('open-old', 'dibuka', '2026-10-22T08:00:00+07:00'),
+    sessionItem('closed-new', 'ditutup', '2026-10-25T08:00:00+07:00'),
+    sessionItem('upcoming-new', 'belum-dibuka', '2026-10-26T08:00:00+07:00'),
+    sessionItem('open-new', 'dibuka', '2026-10-27T08:00:00+07:00'),
   ]);
 
   assert.deepEqual(
     sorted.map((item) => item.id),
-    ['open', 'upcoming', 'closed'],
+    ['open-new', 'open-old', 'upcoming-new', 'upcoming-old', 'closed-new', 'closed-old'],
   );
 });
 

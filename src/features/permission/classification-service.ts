@@ -1,29 +1,22 @@
-import type { UserProfile } from '../auth/model';
+import { developmentServiceUrl } from '../../services/firebase/app';
 import { getFirebaseAuth } from '../../services/firebase/auth';
-import { classifyPermissionReason } from './ai';
+import type { UserProfile } from '../auth/model';
+import { createPermissionClassifier, permissionAiConfigured } from './ai';
 import { getPermissionRepository } from './hooks';
-import type { Classification } from './model';
 
-export async function classifySavedPermission(id: string, actor: UserProfile, reason: string) {
+export async function classifySavedPermission(id: string, actor: UserProfile) {
+  if (!permissionAiConfigured) throw new Error('Perantara AI belum dikonfigurasi.');
   const user = getFirebaseAuth().currentUser;
   if (!user || user.uid !== actor.uid || actor.role !== 'praktikan')
-    throw new Error('Masuk sebagai pemohon untuk menganalisis alasan izin.');
+    throw new Error('Masuk sebagai pemohon untuk mencoba analisis AI.');
+  const token = await user.getIdToken();
   const repository = getPermissionRepository();
   const started = await repository.beginClassification(id, actor);
   if (!started) return false;
-
-  let result: Classification;
-  try {
-    result = classifyPermissionReason(reason);
-  } catch {
-    result = {
-      aiStatus: 'failed',
-      aiSentiment: null,
-      aiConfidence: null,
-      aiSource: 'local:model-edom.json (LinearSVC; eksperimental)',
-      aiError: 'Model sentimen tidak dapat digunakan. Pengajuan tetap tersedia untuk tinjauan manual.',
-    };
-  }
+  const classify = createPermissionClassifier({
+    endpoint: developmentServiceUrl(process.env.EXPO_PUBLIC_PERMISSION_AI_URL),
+  });
+  const result = await classify(id, true, token);
   await repository.saveClassification(id, actor, result);
   return true;
 }

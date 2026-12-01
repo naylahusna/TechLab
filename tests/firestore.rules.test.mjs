@@ -423,7 +423,8 @@ test('attendance QR codes are assistant-only, tied to an open assigned session, 
     await setDoc(doc(context.firestore(), 'users/assistant'), data('assistant', { role: 'asisten' }));
     await setDoc(doc(context.firestore(), 'users/student'), data('student'));
     await setDoc(doc(context.firestore(), 'classes/class-1'), { className: 'A', assistantIds: ['assistant'], studentIds: ['student'], memberIds: ['assistant', 'student'] });
-    await setDoc(doc(context.firestore(), 'sessions/session-1'), { classId: 'class-1', status: 'open', endAt: expiresAt });
+    await setDoc(doc(context.firestore(), 'schedules/session-1'), { classId: 'class-1', archivedAt: null });
+    await setDoc(doc(context.firestore(), 'sessions/session-1'), { scheduleId: 'session-1', classId: 'class-1', status: 'open', endAt: expiresAt });
     await setDoc(doc(context.firestore(), 'participants/class-1_student'), { classId: 'class-1', userId: 'student', studentName: 'Student', studentNumber: '240001', joinedAt: Timestamp.fromMillis(now - 1000), leftAt: null });
   });
   const assistantDb = env.authenticatedContext('assistant').firestore();
@@ -441,6 +442,16 @@ test('attendance QR codes are assistant-only, tied to an open assigned session, 
   await assertFails(getDoc(doc(studentDb, 'attendanceQrCodes/TL-M8ABC123-ABCDEFGH')));
   await assertFails(updateDoc(doc(studentDb, 'attendanceQrSessions/session-1'), { attendanceCode: 'FORGED', updatedAt: serverTimestamp() }));
   await assertFails(getDocs(collection(assistantDb, 'attendanceQrSessions')));
+
+  // Once the schedule is marked deleted, reactivating or creating new QR codes must fail.
+  await env.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'schedules/session-1'), { deletedAt: Timestamp.now() });
+  });
+  await assertFails(updateDoc(ref, { status: 'active', attendanceCode: 'TL-M8ABC123-ZZZZZZZZ', updatedAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(assistantDb, 'attendanceQrCodes/TL-M8ABC123-ZZZZZZZZ'), {
+    ...record,
+    attendanceCode: 'TL-M8ABC123-ZZZZZZZZ',
+  }));
 });
 
 test('Aslab approves, revokes (partial and final) via Firestore rules, and revoked account can reapply and be re-approved', async () => {

@@ -151,6 +151,9 @@ export default function SesiRoute() {
     );
   }
 
+  const myPermission = permissionResource.data.find(
+    (p) => p.sessionId === session.id && p.userId === userId,
+  );
   const practitionerSession = toPractitionerSessionDetail(
     session,
     classItem,
@@ -158,15 +161,8 @@ export default function SesiRoute() {
     detail.attendance,
     userId,
     detail.attendanceOverrides.find((item) => item.userId === userId) ?? null,
+    myPermission ?? null,
   );
-  const myPermission = permissionResource.data.find(
-    (p) => p.sessionId === session.id && p.userId === userId,
-  );
-  if (!detail.attendanceOverrides.some((item) => item.userId === userId) && myPermission && practitionerSession.myAttendance.status !== 'hadir') {
-    if (myPermission.status === 'approved') practitionerSession.myAttendance.status = 'izin';
-    if (myPermission.status === 'pending')
-      practitionerSession.myAttendance.status = 'izin-menunggu';
-  }
 
   return (
     <View style={styles.screen}>

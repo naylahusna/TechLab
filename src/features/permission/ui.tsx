@@ -66,26 +66,38 @@ export function ChoiceChip({
   );
 }
 export function AiInformation({ permission }: { permission: Permission }) {
-  const sentimentLabel = permission.aiSentiment === 'positif' ? 'Positif'
-    : permission.aiSentiment === 'negatif' ? 'Negatif'
-      : permission.aiSentiment === 'netral' ? 'Netral' : null;
+  const sentimentLabel =
+    permission.aiSentiment === 'positif'
+      ? 'Positif'
+      : permission.aiSentiment === 'negatif'
+        ? 'Negatif'
+        : permission.aiSentiment === 'netral'
+          ? 'Netral'
+          : null;
   const categoryLabel = permission.aiCategory
     ? permissionKinds[permission.aiCategory as PermissionKind] ?? permission.aiCategory
     : null;
+  const heading =
+    permission.aiStatus === 'completed'
+      ? sentimentLabel
+        ? `Sentimen: ${sentimentLabel}`
+        : categoryLabel
+          ? `Kategori: ${categoryLabel}`
+          : 'Analisis AI belum tersedia'
+      : permission.aiStatus === 'processing'
+        ? 'Analisis AI sedang diproses'
+        : 'Analisis AI belum tersedia';
   return (
     <InfoCard label="BANTUAN AI · BUKAN KEPUTUSAN" tone="lavender">
-      <Text style={ui.heading}>
-        {permission.aiStatus === 'completed'
-          ? sentimentLabel ? `Sentimen: ${sentimentLabel}` : 'Analisis sentimen belum tersedia'
-          : permission.aiStatus === 'processing'
-            ? 'Analisis sentimen sedang diproses'
-            : 'Analisis sentimen belum tersedia'}
-      </Text>
-      {categoryLabel && <Text style={ui.copy}>Kategori alasan: {categoryLabel}</Text>}
+      <Text style={ui.heading}>{heading}</Text>
+      {categoryLabel && sentimentLabel && (
+        <Text style={ui.copy}>Kategori alasan: {categoryLabel}</Text>
+      )}
       <Text style={ui.copy}>
         {permission.aiError ??
           'Hasil ini hanya informasi pendukung. Keputusan akhir tetap dibuat oleh asisten.'}
       </Text>
+      {permission.aiSource && <Text style={ui.meta}>Sumber: {permission.aiSource}</Text>}
       {permission.aiClassifiedAt && (
         <Text style={ui.meta}>Diperbarui {dateTime(permission.aiClassifiedAt)}</Text>
       )}

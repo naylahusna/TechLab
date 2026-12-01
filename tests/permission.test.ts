@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyPermissionReason } from '../src/features/permission/ai';
+import { createPermissionClassifier, parseClassification } from '../src/features/permission/ai';
 import {
   filterPermissions,
   decisionBlockReason,
@@ -89,20 +89,100 @@ test('permission input validation, deterministic IDs, rejection reasons and immu
   assert.ok(getAttendanceAction('dibuka', 'izin-menunggu').disabled);
 });
 
-test('permission rationale sentiment is predicted locally, without a network request or category rewrite', () => {
-  const originalFetch = globalThis.fetch;
+test('permission AI sends only an identifier and Firebase token to the intermediary, never a provider key', async () => {
+  let sent = '';
+  let headers: HeadersInit | undefined;
+  const response = {
+    aiStatus: 'completed',
+    aiCategory: 'sakit',
+    aiSentiment: 'netral',
+    aiConfidence: null,
+    aiSource: 'https://teacher.example/v1/chat/completions#test-model',
+    aiError: null,
+  };
+  const classify = createPermissionClassifier({
+    endpoint: 'https://teacher.example/classify',
+    fetcher: (async (_url, options) => {
+      sent = String(options?.body);
+      headers = options?.headers;
+      return new Response(JSON.stringify(response));
+    }) as typeof fetch,
+  });
+  const result = await classify('session-a_user-a', true, 'firebase-test-token');
+  assert.deepEqual(JSON.parse(sent), { permissionId: 'session-a_user-a' });
+  assert.equal(new Headers(headers).get('Authorization'), 'Bearer firebase-test-token');
+  assert.equal(result.aiStatus, 'completed');
+  assert.equal(result.aiCategory, 'sakit');
+  assert.equal(result.aiSentiment, 'netral');
+  assert.ok(!('status' in result));
+  assert.deepEqual(parseClassification(response), response);
+  assert.deepEqual(
+    parseClassification({
+      ...response,
+      aiCategory: null,
+      aiSentiment: 'negatif',
+    }),
+    { ...response, aiCategory: null, aiSentiment: 'negatif' },
+  );
+  assert.deepEqual(
+    parseClassification({
+      ...response,
+      aiCategory: 'keluarga',
+      aiSentiment: null,
+    }),
+    { ...response, aiCategory: 'keluarga', aiSentiment: null },
+  );
+  for (const invalid of [
+    { ...response, aiCategory: 'positif' },
+    { ...response, aiCategory: 'approved' },
+    { ...response, aiSentiment: 'approved' },
+    { ...response, aiCategory: null, aiSentiment: null },
+    { ...response, aiConfidence: 0.9 },
+    { ...response, aiSource: 'https://user:secret@example.com/' },
+    { ...response, status: 'approved' },
+  ])
+    assert.throws(() => parseClassification(invalid));
+  assert.throws(() => parseClassification({ label: 'approved', score: 4 }));
+  assert.throws(() => parseClassification({ decision: 'approved' }));
+});
+
+test('AI disabled, no consent, invalid endpoints, HTTP errors, malformed JSON and timeout stay manual', async () => {
+  const disabled = createPermissionClassifier();
+  assert.equal((await disabled('permission', true, 'token')).aiStatus, 'unavailable');
   let calls = 0;
-  globalThis.fetch = async () => { calls++; throw new Error('Unexpected network request'); };
-  try {
-    const result = classifyPermissionReason('Penjelasan asisten mudah dipahami');
-    assert.equal(result.aiStatus, 'completed');
-    assert.equal(result.aiSentiment, 'positif');
-    assert.equal(result.aiCategory, undefined);
-    assert.equal(result.aiConfidence, null);
-    assert.match(result.aiSource ?? '', /local:model-edom/);
-    assert.equal(classifyPermissionReason('qzxvblorp').aiStatus, 'unavailable');
-    assert.equal(calls, 0);
-  } finally {
-    globalThis.fetch = originalFetch;
+  const forbidden = createPermissionClassifier({
+    endpoint: 'https://teacher.example/classify',
+    fetcher: (async () => {
+      calls++;
+      throw new Error();
+    }) as typeof fetch,
+  });
+  assert.equal((await forbidden('permission', false, 'token')).aiStatus, 'unavailable');
+  assert.equal(calls, 0);
+  assert.equal(
+    (await createPermissionClassifier({ endpoint: 'http://public.example/unsafe' })('x', true, 'token'))
+      .aiStatus,
+    'unavailable',
+  );
+  assert.equal((await forbidden('permission', true, 'token')).aiStatus, 'failed');
+  for (const response of [
+    new Response('bad', { status: 503 }),
+    new Response('not json'),
+    new Response('{"unexpected":true}'),
+  ]) {
+    const classify = createPermissionClassifier({
+      endpoint: 'https://teacher.example/classify',
+      fetcher: (async () => response) as typeof fetch,
+    });
+    const failed = await classify('permission', true, 'token');
+    assert.equal(failed.aiStatus, 'failed');
+    assert.equal(failed.aiCategory, null);
+    assert.equal(failed.aiSentiment, null);
   }
+  const hanging = createPermissionClassifier({
+    endpoint: 'https://teacher.example/classify',
+    timeoutMs: 10,
+    fetcher: (() => new Promise(() => {})) as typeof fetch,
+  });
+  assert.equal((await hanging('permission', true, 'token')).aiStatus, 'failed');
 });

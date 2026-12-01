@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { enqueue, deliver, checkReceipts } from './delivery.mjs';
 
 function database() {
@@ -136,4 +137,26 @@ test('accepted ticket is not called delivered; receipt rejection cleans up stale
   }));
   assert.equal(records.has('userPushTokens/token'), false);
   assert.equal(records.get('notificationDeliveries/a').state, 'failed');
+});
+test('firestore.indexes.json declares COLLECTION_GROUP overrides for schedule cleanup notification queries', () => {
+  const indexes = JSON.parse(
+    readFileSync(new URL('../firestore.indexes.json', import.meta.url), 'utf8'),
+  );
+  const overrides = indexes.fieldOverrides ?? [];
+  for (const fieldPath of ['scheduleId', 'path']) {
+    const entry = overrides.find(
+      (item) => item.collectionGroup === 'notifications' && item.fieldPath === fieldPath,
+    );
+    assert.ok(entry, `Missing notifications.${fieldPath} field override`);
+    assert.ok(
+      entry.indexes?.some(
+        (idx) => idx.queryScope === 'COLLECTION_GROUP' && idx.order === 'ASCENDING',
+      ),
+      `Missing COLLECTION_GROUP ASCENDING index for notifications.${fieldPath}`,
+    );
+    assert.ok(
+      entry.indexes?.some((idx) => idx.queryScope === 'COLLECTION' && idx.order === 'ASCENDING'),
+      `Missing COLLECTION ASCENDING index for notifications.${fieldPath}`,
+    );
+  }
 });

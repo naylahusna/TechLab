@@ -506,6 +506,13 @@ service cloud.firestore {
         && get(schedulePath).data.get('deletedAt', null) == null;
     }
 
+    function sessionScheduleIsActive(session) {
+      return 'scheduleId' in session
+        && session.scheduleId is string
+        && session.scheduleId.size() > 0
+        && scheduleIsActive(session.scheduleId);
+    }
+
     function isSessionStatusTransition() {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'studentIds', 'openedAt', 'closedAt', 'cancelledAt', 'openedBy', 'closedBy', 'cancelledBy', 'updatedAt', 'locationSnapshot', 'policySnapshot'])
         && (request.resource.data.studentIds == resource.data.studentIds
@@ -619,6 +626,7 @@ service cloud.firestore {
         && qrSession() != null
         && qrSession().classId == request.resource.data.classId
         && qrSession().status == 'open'
+        && sessionScheduleIsActive(qrSession())
         && qrSession().endAt == request.resource.data.expiresAt
         && request.time < request.resource.data.expiresAt
         && request.resource.data.status == 'active';
@@ -632,7 +640,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attendanceCode', 'status', 'updatedAt'])
         && qrSession() != null
         && qrSession().classId == resource.data.classId
-        && (request.resource.data.status == 'disabled' || (qrSession().status == 'open' && request.time < request.resource.data.expiresAt));
+        && (request.resource.data.status == 'disabled' || (qrSession().status == 'open' && sessionScheduleIsActive(qrSession()) && request.time < request.resource.data.expiresAt));
       allow delete: if false;
     }
 
@@ -654,6 +662,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId))
         && get(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId)).data.classId == request.resource.data.classId
         && get(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId)).data.status == 'open'
+        && sessionScheduleIsActive(get(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId)).data)
         && get(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId)).data.endAt == request.resource.data.expiresAt
         && request.time < request.resource.data.expiresAt
         && isAssignedAssistant(request.resource.data.classId);
@@ -699,6 +708,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/sessions/$(data.sessionId))
           && get(/databases/$(database)/documents/sessions/$(data.sessionId)).data.classId == data.classId
           && get(/databases/$(database)/documents/sessions/$(data.sessionId)).data.status in ['open', 'closed']
+          && sessionScheduleIsActive(get(/databases/$(database)/documents/sessions/$(data.sessionId)).data)
           && exists(/databases/$(database)/documents/participants/$(data.classId + '_' + data.userId))
           && get(/databases/$(database)/documents/participants/$(data.classId + '_' + data.userId)).data.leftAt == null;
       }
@@ -738,6 +748,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/sessions/$(data.sessionId))
           && get(/databases/$(database)/documents/sessions/$(data.sessionId)).data.classId == data.classId
           && get(/databases/$(database)/documents/sessions/$(data.sessionId)).data.status in ['open', 'closed']
+          && sessionScheduleIsActive(get(/databases/$(database)/documents/sessions/$(data.sessionId)).data)
           && exists(/databases/$(database)/documents/participants/$(data.classId + '_' + data.userId))
           && get(/databases/$(database)/documents/participants/$(data.classId + '_' + data.userId)).data.leftAt == null;
       }
@@ -847,6 +858,7 @@ service cloud.firestore {
         && d.studentName == p.name && d.studentNumber == p.number
         && d.className == c.className && d.sessionStartAt == s.startAt
         && schedule.classId == s.classId && schedule.archivedAt == null
+        && schedule.get('deletedAt', null) == null
         && d.sessionTitle == schedule.title;
     }
     function permissionDecision() {
@@ -857,7 +869,7 @@ service cloud.firestore {
         && request.resource.data.decidedAt == request.time;
     }
     function permissionClassification() {
-      return isPractitioner() && resource.data.userId == request.auth.uid
+      return isPractitioner() && resource.data.userId == request.auth.uid && resource.data.aiConsent
         && request.resource.data.aiConfidence == null
         && (request.resource.data.aiCategory == null || request.resource.data.aiCategory in ['sakit', 'keluarga', 'kegiatan-kampus', 'lainnya'])
         && (request.resource.data.aiSentiment == null || request.resource.data.aiSentiment in ['negatif', 'netral', 'positif'])

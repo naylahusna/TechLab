@@ -15,6 +15,7 @@ import {
 } from '../src/features/practicum/date-input';
 import type {
   PracticumAttendance,
+  PracticumAttendanceOverride,
   PracticumClass,
   PracticumPermission,
   PracticumSchedule,
@@ -344,6 +345,105 @@ test('personal attendance history reflects approved/pending permission without i
   assert.equal(status([{ ...permission, userId: 'someone-else' }]).status, 'tidak-hadir');
 });
 
+test('practitioner detail and history stay consistent when attendance is manually overridden', () => {
+  const { classItem, schedules, sessions, attendance } = recapFixture();
+  const lateAttendance: PracticumAttendance = {
+    ...attendance,
+    isLate: true,
+  };
+  const makeOverride = (
+    status: PracticumAttendanceOverride['status'],
+    sessionId = 'schedule-1',
+  ): PracticumAttendanceOverride => ({
+    id: `${sessionId}_praktikan-1`,
+    sessionId,
+    classId: 'class-1',
+    userId: 'praktikan-1',
+    status,
+    updatedBy: 'asisten-1',
+    createdAt: at('2026-11-16T09:00:00+07:00'),
+    updatedAt: at('2026-11-16T09:05:00+07:00'),
+    source: 'assistant-manual',
+    actionId: 'manual-override-1',
+    version: 1,
+    beforeStatus: 'present',
+    reason: 'Dikoreksi manual oleh asisten.',
+  });
+
+  // Arga QA repro: attended practitioner manually overridden to Izin must show Izin in BOTH Detail and History.
+  const excusedOverride = makeOverride('excused');
+  const excusedDetail = toPractitionerSessionDetail(
+    sessions[0],
+    classItem,
+    schedules[0],
+    [lateAttendance],
+    'praktikan-1',
+    excusedOverride,
+  );
+  const excusedHistory = toPractitionerHistoryItems(
+    [classItem],
+    schedules,
+    sessions,
+    { 'schedule-1': [lateAttendance] },
+    'praktikan-1',
+    [],
+    { 'schedule-1': excusedOverride },
+  ).find((item) => item.sessionId === 'schedule-1')!;
+
+  assert.equal(excusedDetail.myAttendance.status, 'izin');
+  assert.equal(excusedHistory.status, excusedDetail.myAttendance.status);
+  assert.equal(excusedDetail.myAttendance.attendedAtLabel, null);
+  assert.equal(excusedHistory.attendedAtLabel, null);
+  assert.equal(excusedDetail.myAttendance.isLate, false);
+  assert.equal(excusedHistory.isLate, false);
+
+  // Absent override also hides original attendance timestamp in both views.
+  const absentOverride = makeOverride('absent');
+  const absentDetail = toPractitionerSessionDetail(
+    sessions[0],
+    classItem,
+    schedules[0],
+    [lateAttendance],
+    'praktikan-1',
+    absentOverride,
+  );
+  const absentHistory = toPractitionerHistoryItems(
+    [classItem],
+    schedules,
+    sessions,
+    { 'schedule-1': [lateAttendance] },
+    'praktikan-1',
+    [],
+    { 'schedule-1': absentOverride },
+  ).find((item) => item.sessionId === 'schedule-1')!;
+  assert.equal(absentDetail.myAttendance.status, 'tidak-hadir');
+  assert.equal(absentHistory.status, 'tidak-hadir');
+  assert.equal(absentHistory.attendedAtLabel, null);
+
+  // Open session with only a manual override (no attendance record yet) still appears in history.
+  const openManualExcused = makeOverride('excused', 'schedule-2');
+  const openDetail = toPractitionerSessionDetail(
+    sessions[1],
+    classItem,
+    schedules[1],
+    [],
+    'praktikan-1',
+    openManualExcused,
+  );
+  const openHistory = toPractitionerHistoryItems(
+    [classItem],
+    schedules,
+    sessions,
+    {},
+    'praktikan-1',
+    [],
+    { 'schedule-2': openManualExcused },
+  ).find((item) => item.sessionId === 'schedule-2');
+  assert.ok(openHistory);
+  assert.equal(openDetail.myAttendance.status, 'izin');
+  assert.equal(openHistory.status, 'izin');
+});
+
 test('recap and history skip sessions whose class is no longer readable', () => {
   const { schedules, sessions } = recapFixture();
   assert.deepEqual(toAssistantRecapItems([], schedules, sessions, {}), []);
@@ -397,20 +497,25 @@ test('schedule conflict detects overlap in the same class only', () => {
   );
 });
 
-test('session can be opened before or during its schedule, but not after it ends', () => {
+test('session can be opened only during its scheduled window, rejecting too-early and too-late', () => {
   const window = {
     startAt: at('2026-11-19T08:00:00+07:00'),
     endAt: at('2026-11-19T10:00:00+07:00'),
   };
 
   const beforeSchedule = validateSessionOpenWindow(window, new Date('2026-11-19T06:00:00+07:00'));
-  assert.deepEqual(beforeSchedule, { ok: true });
+  assert.equal(beforeSchedule.ok, false);
+  if (!beforeSchedule.ok) assert.equal(beforeSchedule.reason, 'too-early');
 
   const beforeScheduleStart = validateSessionOpenWindow(
     window,
     new Date('2026-11-19T07:59:59+07:00'),
   );
-  assert.deepEqual(beforeScheduleStart, { ok: true });
+  assert.equal(beforeScheduleStart.ok, false);
+  if (!beforeScheduleStart.ok) assert.equal(beforeScheduleStart.reason, 'too-early');
+
+  const atStart = validateSessionOpenWindow(window, new Date('2026-11-19T08:00:00+07:00'));
+  assert.deepEqual(atStart, { ok: true });
 
   const duringSchedule = validateSessionOpenWindow(window, new Date('2026-11-19T09:00:00+07:00'));
   assert.deepEqual(duringSchedule, { ok: true });
@@ -423,7 +528,7 @@ test('session can be opened before or during its schedule, but not after it ends
   if (!tooLate.ok) assert.equal(tooLate.reason, 'too-late');
 });
 
-test('schedule time helpers support every minute while disallowing past times', () => {
+test('schedule time helpers support every minute within lab hours 07:00-22:00 while disallowing past times', () => {
   const now = new Date(2026, 10, 20, 20, 38, 0);
 
   assert.deepEqual(getAvailableStartTimes('2026-11-19', now), []);
@@ -431,23 +536,47 @@ test('schedule time helpers support every minute while disallowing past times', 
 
   const todayStarts = getAvailableStartTimes('2026-11-20', now);
   assert.equal(todayStarts[0], '20:39');
-  assert.equal(todayStarts[todayStarts.length - 1], '23:58');
-  const todayEnds = getAvailableEndTimes('2026-11-20', '22:00', now);
-  assert.equal(todayEnds[0], '22:01');
-  assert.equal(todayEnds[todayEnds.length - 1], '23:59');
+  assert.equal(todayStarts[todayStarts.length - 1], '21:59');
+  const todayEnds = getAvailableEndTimes('2026-11-20', '21:00', now);
+  assert.equal(todayEnds[0], '21:01');
+  assert.equal(todayEnds[todayEnds.length - 1], '22:00');
+  assert.deepEqual(getAvailableEndTimes('2026-11-20', '22:00', now), []);
 
   const tomorrowStarts = getAvailableStartTimes('2026-11-21', now);
-  assert.equal(tomorrowStarts[0], '00:00');
-  assert.equal(tomorrowStarts[tomorrowStarts.length - 1], '23:58');
+  assert.equal(tomorrowStarts[0], '07:00');
+  assert.equal(tomorrowStarts[tomorrowStarts.length - 1], '21:59');
 
   const minDateNormal = getMinScheduleDate(now);
   assert.equal(minDateNormal.getFullYear(), 2026);
   assert.equal(minDateNormal.getMonth(), 10);
   assert.equal(minDateNormal.getDate(), 20);
 
-  const lateNight = new Date(2026, 10, 20, 23, 59, 0);
-  const minDateLate = getMinScheduleDate(lateNight);
+  const afterLabHours = new Date(2026, 10, 20, 22, 0, 0);
+  const minDateLate = getMinScheduleDate(afterLabHours);
   assert.equal(minDateLate.getDate(), 21);
+
+  assert.throws(
+    () =>
+      validateScheduleInput({
+        classId: 'class-1',
+        title: 'Terlalu Pagi',
+        startAt: new Date(2026, 10, 21, 6, 30, 0),
+        endAt: new Date(2026, 10, 21, 8, 30, 0),
+        location: 'Lab B',
+      }),
+    /07\.00.*22\.00/,
+  );
+  assert.throws(
+    () =>
+      validateScheduleInput({
+        classId: 'class-1',
+        title: 'Terlalu Malam',
+        startAt: new Date(2026, 10, 21, 20, 30, 0),
+        endAt: new Date(2026, 10, 21, 22, 15, 0),
+        location: 'Lab B',
+      }),
+    /07\.00.*22\.00/,
+  );
 
   assert.throws(
     () => validateScheduleNotInPast(new Date(2026, 10, 20, 20, 30, 0), now),

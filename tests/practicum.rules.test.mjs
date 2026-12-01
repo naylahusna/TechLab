@@ -560,6 +560,83 @@ test('manual attendance requires an assigned Asprak and a paired immutable audit
   await assertFails(updateDoc(auditRef, { reason: 'Mengubah log lama.' }));
 });
 
+test('manual attendance overrides and audit records are blocked once schedule is marked deleted or archived', async () => {
+  await seedUser('asisten-1', 'asisten');
+  await seedUser('praktikan-1');
+  await seedClass('class-1', 'asisten-1', ['praktikan-1']);
+  await seedParticipant('class-1', 'praktikan-1', '240101001');
+  await seedSchedule('schedule-del', 'class-1');
+  await seedSession('schedule-del', 'schedule-del', 'class-1', 'open', ['praktikan-1']);
+  await seedSchedule('schedule-arch', 'class-1');
+  await seedSession('schedule-arch', 'schedule-arch', 'class-1', 'open', ['praktikan-1']);
+
+  const assistant = env.authenticatedContext('asisten-1').firestore();
+
+  // Baseline: override succeeds while schedule is active.
+  await assertSucceeds(runTransaction(assistant, async (transaction) => {
+    const overrideRef = doc(assistant, 'attendanceStatusOverrides', 'schedule-del_praktikan-1');
+    const auditRef = doc(assistant, 'attendanceManualChanges', 'manual-active-1');
+    await transaction.get(overrideRef);
+    transaction.set(overrideRef, {
+      sessionId: 'schedule-del', classId: 'class-1', userId: 'praktikan-1',
+      status: 'present', beforeStatus: 'pending', reason: 'Hadir saat jadwal masih aktif.',
+      source: 'assistant-manual', actionId: 'manual-active-1', version: 1,
+      updatedBy: 'asisten-1', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    transaction.set(auditRef, {
+      actionId: 'manual-active-1', version: 1, action: 'status-change', source: 'assistant-manual',
+      sessionId: 'schedule-del', classId: 'class-1', userId: 'praktikan-1', actorId: 'asisten-1',
+      beforeStatus: 'pending', afterStatus: 'present', reason: 'Hadir saat jadwal masih aktif.',
+      createdAt: serverTimestamp(),
+    });
+  }));
+
+  // Mark schedules deleted / archived (simulating schedule deletion while cleanup is pending).
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await updateDoc(doc(db, 'schedules', 'schedule-del'), { deletedAt: Timestamp.now() });
+    await updateDoc(doc(db, 'schedules', 'schedule-arch'), { archivedAt: Timestamp.now() });
+  });
+
+  // Updating existing override on deleted schedule must fail.
+  await assertFails(runTransaction(assistant, async (transaction) => {
+    const overrideRef = doc(assistant, 'attendanceStatusOverrides', 'schedule-del_praktikan-1');
+    const auditRef = doc(assistant, 'attendanceManualChanges', 'manual-deleted-2');
+    const current = await transaction.get(overrideRef);
+    transaction.set(overrideRef, {
+      sessionId: 'schedule-del', classId: 'class-1', userId: 'praktikan-1',
+      status: 'excused', beforeStatus: 'present', reason: 'Koreksi saat jadwal dihapus.',
+      source: 'assistant-manual', actionId: 'manual-deleted-2', version: 2,
+      updatedBy: 'asisten-1', createdAt: current.data().createdAt, updatedAt: serverTimestamp(),
+    });
+    transaction.set(auditRef, {
+      actionId: 'manual-deleted-2', version: 2, action: 'status-change', source: 'assistant-manual',
+      sessionId: 'schedule-del', classId: 'class-1', userId: 'praktikan-1', actorId: 'asisten-1',
+      beforeStatus: 'present', afterStatus: 'excused', reason: 'Koreksi saat jadwal dihapus.',
+      createdAt: serverTimestamp(),
+    });
+  }));
+
+  // Creating new override on archived schedule must also fail.
+  await assertFails(runTransaction(assistant, async (transaction) => {
+    const overrideRef = doc(assistant, 'attendanceStatusOverrides', 'schedule-arch_praktikan-1');
+    const auditRef = doc(assistant, 'attendanceManualChanges', 'manual-archived-1');
+    await transaction.get(overrideRef);
+    transaction.set(overrideRef, {
+      sessionId: 'schedule-arch', classId: 'class-1', userId: 'praktikan-1',
+      status: 'excused', beforeStatus: 'pending', reason: 'Koreksi saat jadwal diarsipkan.',
+      source: 'assistant-manual', actionId: 'manual-archived-1', version: 1,
+      updatedBy: 'asisten-1', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    transaction.set(auditRef, {
+      actionId: 'manual-archived-1', version: 1, action: 'status-change', source: 'assistant-manual',
+      sessionId: 'schedule-arch', classId: 'class-1', userId: 'praktikan-1', actorId: 'asisten-1',
+      beforeStatus: 'pending', afterStatus: 'excused', reason: 'Koreksi saat jadwal diarsipkan.',
+      createdAt: serverTimestamp(),
+    });
+  }));
+});
+
 test('scoped Aslab creates class, sets roster lab, and adds participant via transaction', async () => {
   await seedAslab('admin-1', ['Basis Data']);
   await seedUser('praktikan-1', 'praktikan', '240101001');
@@ -677,6 +754,93 @@ test('scoped Aslab creates class, sets roster lab, and adds participant via tran
   const assistantDb = env.authenticatedContext('asisten-1').firestore();
   await assertSucceeds(getDoc(doc(assistantDb, 'userDirectory', 'asisten-2')));
   await assertFails(getDoc(doc(assistantDb, 'userDirectory', 'praktikan-1')));
+});
+
+test('assigned Asprak can still approve or reject legacy local-AI permissions (aiConsent=false, aiStatus=completed) while new AI writes remain blocked without consent', async () => {
+  await seedUser('asisten-1', 'asisten', 'AS-001');
+  await seedUser('praktikan-1', 'praktikan', '240101001');
+  await seedUser('praktikan-2', 'praktikan', '240101002');
+  await seedClass('class-legacy', 'asisten-1', ['praktikan-1', 'praktikan-2']);
+  await seedParticipant('class-legacy', 'praktikan-1', '240101001');
+  await seedParticipant('class-legacy', 'praktikan-2', '240101002');
+  await seedSchedule('sched-legacy', 'class-legacy');
+  await seedSession('sched-legacy', 'sched-legacy', 'class-legacy', 'open', ['praktikan-1', 'praktikan-2']);
+
+  const legacyBase = (userId, studentNumber) => ({
+    sessionId: 'sched-legacy',
+    classId: 'class-legacy',
+    userId,
+    kind: 'lainnya',
+    reason: 'Saya sedang sakit dan perlu beristirahat di rumah.',
+    studentName: 'Praktikan Demo',
+    studentNumber,
+    sessionTitle: 'Pertemuan 1',
+    className: 'Kelas Demo',
+    sessionStartAt: Timestamp.fromDate(new Date('2026-11-19T08:00:00+07:00')),
+    status: 'pending',
+    decidedBy: null,
+    decidedAt: null,
+    decisionReason: null,
+    aiConsent: false,
+    aiStatus: 'completed',
+    aiCategory: null,
+    aiSentiment: 'negatif',
+    aiConfidence: null,
+    aiSource: 'local:model-edom.json (LinearSVC; eksperimental)',
+    aiClassifiedAt: Timestamp.now(),
+    aiError: null,
+    createdAt: Timestamp.now(),
+    updatedAt: Timestamp.now(),
+  });
+
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'permissions', 'sched-legacy_praktikan-1'), legacyBase('praktikan-1', '240101001'));
+    await setDoc(doc(db, 'permissions', 'sched-legacy_praktikan-2'), legacyBase('praktikan-2', '240101002'));
+  });
+
+  // New AI classification writes are still blocked when aiConsent is false.
+  const practitioner1 = env.authenticatedContext('praktikan-1').firestore();
+  await assertFails(
+    updateDoc(doc(practitioner1, 'permissions', 'sched-legacy_praktikan-1'), {
+      aiStatus: 'processing',
+      aiCategory: null,
+      aiSentiment: null,
+      aiConfidence: null,
+      aiSource: null,
+      aiError: 'Mencoba ulang tanpa consent.',
+      aiClassifiedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Assigned Asprak can approve and reject legacy documents without altering aiConsent.
+  const assistant = env.authenticatedContext('asisten-1').firestore();
+  await assertSucceeds(
+    updateDoc(doc(assistant, 'permissions', 'sched-legacy_praktikan-1'), {
+      status: 'approved',
+      decidedBy: 'asisten-1',
+      decidedAt: serverTimestamp(),
+      decisionReason: 'Semoga lekas sembuh.',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(assistant, 'permissions', 'sched-legacy_praktikan-2'), {
+      status: 'rejected',
+      decidedBy: 'asisten-1',
+      decidedAt: serverTimestamp(),
+      decisionReason: 'Bukti belum sesuai ketentuan kelas.',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  const approvedDoc = await assertSucceeds(getDoc(doc(assistant, 'permissions', 'sched-legacy_praktikan-1')));
+  const rejectedDoc = await assertSucceeds(getDoc(doc(assistant, 'permissions', 'sched-legacy_praktikan-2')));
+  assert.equal(approvedDoc.data().status, 'approved');
+  assert.equal(approvedDoc.data().aiConsent, false);
+  assert.equal(rejectedDoc.data().status, 'rejected');
+  assert.equal(rejectedDoc.data().aiConsent, false);
 });
 
 
