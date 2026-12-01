@@ -364,7 +364,7 @@ test('permission SRS-13/15/16/17: authenticated submit, isolation, race protecti
     ]);
     assert.equal(claims.filter(Boolean).length, 1);
     const aiResult = {
-      aiStatus: 'completed', aiCategory: 'keluarga', aiConfidence: null,
+      aiStatus: 'completed', aiCategory: 'keluarga', aiSentiment: 'netral', aiConfidence: null,
       aiSource: 'https://teacher.example/v1/chat/completions#integration-test', aiError: null,
     };
     await assert.rejects(student2.permissions.saveClassification(submittedId, student2.profile, {
@@ -376,6 +376,7 @@ test('permission SRS-13/15/16/17: authenticated submit, isolation, race protecti
     await student2.permissions.saveClassification(submittedId, student2.profile, aiResult);
     const classified = (await getDoc(doc(student2.db, 'permissions', submittedId))).data();
     assert.equal(classified.aiCategory, 'keluarga');
+    assert.equal(classified.aiSentiment, 'netral');
     assert.equal(classified.aiConfidence, null);
     assert.ok(classified.aiClassifiedAt.toMillis() > 0);
     assert.equal(classified.status, 'pending');
@@ -410,7 +411,7 @@ test('permission SRS-13/15/16/17: authenticated submit, isolation, race protecti
     });
     await student.permissions.beginClassification(raceId, student.profile);
     await student.permissions.saveClassification(raceId, student.profile, {
-      aiStatus: 'failed', aiCategory: null, aiConfidence: null,
+      aiStatus: 'failed', aiCategory: null, aiSentiment: null, aiConfidence: null,
       aiSource: null, aiError: 'Layanan tidak merespons. Tinjau manual.',
     });
     const failed = (await getDoc(doc(student.db, 'permissions', raceId))).data();

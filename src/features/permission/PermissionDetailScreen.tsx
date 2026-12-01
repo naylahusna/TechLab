@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { ScrollView, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { ActionButton } from '../../components/ActionButton';
 import { Text } from '../../components/Text';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
@@ -8,9 +8,10 @@ import { useAuth } from '../auth/AuthProvider';
 import { PracticumHeader } from '../practicum/components/PracticumHeader';
 import { EmptyState, ErrorState, LoadingState } from '../practicum/components/StateViews';
 import { getPermissionRepository, usePermission } from './hooks';
-import { decisionBlockReason, permissionError, permissionLabels, permissionStatusExplanation, validateDecision } from './model';
+import { decisionBlockReason, permissionError, permissionStatusExplanation, validateDecision } from './model';
 import { AiInformation, dateTime, InfoCard, PermissionBadge, ui } from './ui';
 import { PermissionAiRetry } from './PermissionAiControls';
+import { colors } from '../../theme/tokens';
 
 export function PermissionDetailScreen({ id, created = false }: { id: string; created?: boolean }) {
   const { profile } = useAuth();
@@ -128,24 +129,41 @@ export function PermissionDetailScreen({ id, created = false }: { id: string; cr
                 item.status === 'approved' ? 'lime' : item.status === 'rejected' ? 'peach' : 'white'
               }
             >
-              <Text style={ui.copy}>01 · Pengajuan dibuat — {dateTime(item.createdAt)}</Text>
-              <Text style={ui.copy}>
-                {item.status === 'pending'
-                  ? '02 · Menunggu pemeriksaan asisten'
-                  : `02 · ${permissionLabels[item.status]} — ${dateTime(item.decidedAt)}`}
-              </Text>
-              {item.decisionReason && (
-                <>
-                  <Text style={ui.eyebrow}>CATATAN ASISTEN</Text>
-                  <Text selectable style={ui.copy}>
-                    {item.decisionReason}
-                  </Text>
-                </>
-              )}
-              <Text style={ui.meta}>
-                Pengajuan dan keputusan disimpan di Firestore. Hasil AI tidak menentukan status
-                persetujuan.
-              </Text>
+              <View style={styles.timeline}>
+                <View style={styles.timelineItem}>
+                  <View style={styles.timelineRail}>
+                    <View style={[styles.timelineDot, styles.timelineDone]}>
+                      <Text style={styles.timelineDotText}>✓</Text>
+                    </View>
+                    <View style={styles.timelineConnector} />
+                  </View>
+                  <View style={styles.timelineBody}>
+                    <Text style={styles.timelineTitle}>Pengajuan dibuat</Text>
+                    <Text style={ui.meta}>{dateTime(item.createdAt)}</Text>
+                  </View>
+                </View>
+                <View style={styles.timelineItem}>
+                  <View style={styles.timelineRail}>
+                    <View style={[styles.timelineDot, item.status === 'pending' ? styles.timelinePending : item.status === 'approved' ? styles.timelineApproved : styles.timelineRejected]}>
+                      <Text style={styles.timelineDotText}>{item.status === 'pending' ? '2' : item.status === 'approved' ? '✓' : '×'}</Text>
+                    </View>
+                  </View>
+                  <View style={[styles.timelineBody, styles.timelineLastBody]}>
+                    <View style={styles.timelineHeader}>
+                      <Text style={styles.timelineTitle}>Pemeriksaan Asprak</Text>
+                      <PermissionBadge status={item.status} />
+                    </View>
+                    <Text style={ui.meta}>{item.status === 'pending' ? 'Menunggu keputusan Asprak' : 'Diputuskan ' + dateTime(item.decidedAt)}</Text>
+                    {item.decisionReason ? (
+                      <View style={styles.decisionNote}>
+                        <Text style={styles.decisionNoteLabel}>Catatan Asprak</Text>
+                        <Text selectable style={ui.copy}>{item.decisionReason}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+              </View>
+              <Text style={ui.meta}>Analisis AI hanya informasi pendukung. Keputusan tetap dibuat oleh Asprak.</Text>
             </InfoCard>
             {assistant && item.status === 'pending' && (
               <InfoCard label="KEPUTUSAN ASISTEN">
@@ -212,3 +230,40 @@ export function PermissionDetailScreen({ id, created = false }: { id: string; cr
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  timeline: { gap: 0 },
+  timelineItem: { flexDirection: 'row', gap: 12 },
+  timelineRail: { width: 22, alignItems: 'center' },
+  timelineDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timelineDone: { backgroundColor: colors.blue },
+  timelinePending: { backgroundColor: colors.lavender, borderWidth: 1, borderColor: colors.blue },
+  timelineApproved: { backgroundColor: colors.lime },
+  timelineRejected: { backgroundColor: colors.peach },
+  timelineDotText: { color: colors.navy, fontSize: 11, fontWeight: '800' },
+  timelineConnector: { flex: 1, width: 2, minHeight: 30, backgroundColor: colors.line },
+  timelineBody: { flex: 1, gap: 4, paddingBottom: 20 },
+  timelineLastBody: { paddingBottom: 0 },
+  timelineHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  timelineTitle: { color: colors.navy, fontSize: 15, lineHeight: 21, fontWeight: '800' },
+  decisionNote: {
+    marginTop: 8,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFFA8',
+    gap: 4,
+  },
+  decisionNoteLabel: { color: colors.muted, fontSize: 10, letterSpacing: 1, fontWeight: '800' },
+});

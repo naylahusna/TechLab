@@ -20,7 +20,6 @@ type SubmissionPreview = {
   reason: string;
   kind: PermissionKind;
   description: string;
-  aiConsent: boolean;
 };
 
 export function PermissionFormScreen({ initialSessionId }: { initialSessionId?: string }) {
@@ -104,14 +103,12 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
         throw new Error('Tunggu sampai data terbaru berhasil dimuat sebelum mengajukan izin.');
       if (!selected) throw new Error('Pilih jadwal praktikum yang masih berlaku.');
       if (unavailable) throw new Error(unavailable);
-      // The category is intentionally neutral here; the AI result is the source
-      // of classification shown after submission.
+      // AI results remain separate from the applicant's reason and human decision.
       const clean = validateSubmission(reason, 'lainnya');
       setConfirmation({
         sessionId: selected.id,
         ...clean,
-        aiConsent: true,
-        description: `${profile?.name} · ${profile?.number}\n${title}\n${className}\nMulai: ${dateTime(selected.startAt)}\nSelesai: ${dateTime(selected.endAt)}\nKlasifikasi: dianalisis AI setelah pengajuan\n\n${clean.reason}\n\nAnalisis AI akan berjalan otomatis setelah pengajuan tersimpan.\nStatus awal akan menjadi Menunggu.`,
+        description: `${profile?.name} · ${profile?.number}\n${title}\n${className}\nMulai: ${dateTime(selected.startAt)}\nSelesai: ${dateTime(selected.endAt)}\nSentimen alasan akan dianalisis lokal di perangkat\n\n${clean.reason}\n\nAnalisis dijalankan setelah pengajuan tersimpan.\nStatus awal akan menjadi Menunggu.`,
       });
     } catch (cause) {
       setError(permissionError(cause));
@@ -133,13 +130,10 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
         sessionId: confirmation.sessionId,
         reason: confirmation.reason,
         kind: confirmation.kind,
-        aiConsent: confirmation.aiConsent,
+        aiConsent: false,
       });
-      if (confirmation.aiConsent) {
-        // Saving permission succeeded first. A failed AI attempt never rolls it back.
-        // The stored initial AI notice offers retry if this background attempt cannot start.
-        void classifySavedPermission(id, profile).catch(() => {});
-      }
+      // Persist first. Local model failures never roll back the permission request.
+      void classifySavedPermission(id, profile, confirmation.reason).catch(() => {});
       if (mounted.current) router.replace({ pathname: '/izin/[id]', params: { id, created: '1' } });
     } catch (cause) {
       if (mounted.current) setError(permissionError(cause));
@@ -231,8 +225,8 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
         </InfoCard>
         {selected && !unavailable ? <InfoCard label="02 / CERITAKAN ALASANMU">
           <Text style={ui.copy}>
-            Tulis alasan ketidakhadiranmu secara lengkap. Kategori alasan akan diprediksi oleh AI
-            sebagai informasi pendukung untuk pemeriksaan asisten.
+            Tulis alasan ketidakhadiranmu secara lengkap. Jika kamu setuju, AI menganalisis sentimen
+            dan kategori alasan sebagai informasi pendukung untuk pemeriksaan asisten.
           </Text>
           <TextInput
             accessibilityLabel="Alasan izin"
@@ -251,14 +245,14 @@ function FormContent({ initialSessionId }: { initialSessionId?: string }) {
           </Text>
         </InfoCard> : null}
         {selected && !unavailable ? (
-          <InfoCard label="ANALISIS ALASAN · AI" tone="lavender">
+          <InfoCard label="ANALISIS SENTIMEN · DI PERANGKAT" tone="lavender">
             <Text style={ui.copy}>
-              Setelah pengajuan tersimpan, AI akan menganalisis alasanmu secara otomatis sebagai
-              informasi pendukung untuk pemeriksaan asisten.
+              Setelah pengajuan tersimpan, model sentimen menganalisis alasan langsung di perangkat.
+              Teks alasan tidak dikirim ke layanan AI eksternal.
             </Text>
             <Text style={ui.meta}>
-              AI tidak menentukan izin diterima atau ditolak. Keputusan akhir tetap dilakukan oleh
-              asisten.
+              Model ini masih eksperimental dan dilatih dari komentar evaluasi kuliah, bukan alasan
+              izin praktikum. Hasilnya hanya petunjuk; Asprak tetap meninjau dan memutuskan.
             </Text>
           </InfoCard>
         ) : null}

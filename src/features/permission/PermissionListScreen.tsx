@@ -190,9 +190,21 @@ function PermissionListContent() {
               {item.reason}
             </Text>
             {!assistant && (
-              <Text accessibilityLiveRegion="polite" style={ui.meta}>
-                {permissionStatusExplanation(item.status, resource.cached)}
-              </Text>
+              <>
+                <Text accessibilityLiveRegion="polite" style={ui.meta}>
+                  {permissionStatusExplanation(item.status, resource.cached)}
+                </Text>
+                <View style={styles.sentimentPreview}>
+                  <Text style={ui.eyebrow}>ANALISIS SENTIMEN AI</Text>
+                  <Text accessibilityLiveRegion="polite" style={styles.sentimentValue}>
+                    {item.aiStatus === 'processing'
+                      ? 'Sedang dianalisis'
+                      : item.aiSentiment
+                        ? `Sentimen: ${item.aiSentiment.charAt(0).toLocaleUpperCase('id-ID')}${item.aiSentiment.slice(1)}`
+                        : 'Hasil belum tersedia'}
+                  </Text>
+                </View>
+              </>
             )}
             {item.decisionReason && (
               <Text style={ui.copy} numberOfLines={3}>
@@ -314,6 +326,18 @@ const styles = StyleSheet.create({
     color: colors.blue,
     fontSize: 18,
     lineHeight: 18,
+  },
+  sentimentPreview: {
+    backgroundColor: colors.lavender,
+    borderRadius: 14,
+    padding: 12,
+    gap: 4,
+  },
+  sentimentValue: {
+    color: colors.navy,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '800',
   },
   modalRoot: {
     flex: 1,

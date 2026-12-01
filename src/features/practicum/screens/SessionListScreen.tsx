@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
@@ -14,6 +14,7 @@ import { SyncStatusBanner } from '../components/SyncStatusBanner';
 import { practicumErrorMessage } from '../errors';
 import { usePracticumClass, useSchedules, useSessions } from '../hooks';
 import { sessionTimeRange, timestampDateLabel } from '../session-view';
+import { validateSessionOpenWindow } from '../validation';
 import { colors, fontWeights, radius, spacing, typography } from '../theme';
 import type { PracticumSession } from '../types';
 
@@ -56,6 +57,12 @@ export function SessionListScreen({ classId }: { classId: string }) {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   function goBack() {
     if (router.canGoBack()) router.back();
@@ -133,6 +140,7 @@ export function SessionListScreen({ classId }: { classId: string }) {
           renderItem={({ item }) => {
             const meta = STATUS_META[item.status];
             const schedule = scheduleById.get(item.scheduleId);
+            const openWindow = validateSessionOpenWindow(item, now);
             return (
               <Pressable
                 accessibilityRole="button"
@@ -155,7 +163,7 @@ export function SessionListScreen({ classId }: { classId: string }) {
                     <InlineAction
                       label="Buka"
                       variant="primary"
-                      disabled={busyId === item.id}
+                      disabled={busyId === item.id || !openWindow.ok}
                       onPress={() => setPending({ action: 'open', session: item })}
                     />
                   ) : null}
@@ -180,6 +188,9 @@ export function SessionListScreen({ classId }: { classId: string }) {
                     onPress={() => router.push(`/sesi/${item.id}/rekap`)}
                   />
                 </View>
+                {item.status === 'scheduled' && !openWindow.ok ? (
+                  <Text style={styles.windowHint}>{openWindow.message}</Text>
+                ) : null}
               </Pressable>
             );
           }}
@@ -260,6 +271,10 @@ const styles = StyleSheet.create({
     color: colors.danger,
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.lg,
+    fontSize: typography.body,
+  },
+  windowHint: {
+    color: colors.textMuted,
     fontSize: typography.body,
   },
 });

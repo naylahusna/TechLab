@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
-import { createPermissionAiServer, createProviderClassifier, parseProviderCategory } from '../server/permission-ai.mjs';
+import { createPermissionAiServer, createProviderClassifier, parseProviderResult } from '../server/permission-ai.mjs';
 
-const success = { choices: [{ finish_reason: 'stop', message: { content: '{"category":"sakit"}' } }] };
+const success = { choices: [{ finish_reason: 'stop', message: { content: '{"category":"sakit","sentiment":"netral"}' } }] };
 const config = { baseUrl: 'https://provider.example/v1', apiKey: 'private-provider-test-key', model: 'test-model' };
 
 test('provider request contains only stored reason and static instructions; result is advisory without invented confidence', async () => {
@@ -14,6 +14,7 @@ test('provider request contains only stored reason and static instructions; resu
   } });
   const result = await classify('Saya sedang sakit dan perlu istirahat.');
   assert.equal(result.aiCategory, 'sakit');
+  assert.equal(result.aiSentiment, 'netral');
   assert.equal(result.aiConfidence, null);
   assert.equal(result.aiSource, 'https://provider.example/v1/chat/completions#test-model');
   assert.equal(sent.headers.Authorization, `Bearer ${config.apiKey}`);
@@ -22,22 +23,23 @@ test('provider request contains only stored reason and static instructions; resu
   });
   assert.ok(!('status' in result));
   assert.ok(!JSON.stringify(result).includes(config.apiKey));
-  for (const invalid of ['{"category":"positif"}', '{"category":"approved"}',
-    '{"category":"sakit","approved":true}', 'not-json', '{"category":"sakit","confidence":0.9}'])
-    assert.throws(() => parseProviderCategory(invalid));
+  for (const invalid of ['{"category":"positif","sentiment":"netral"}', '{"category":"approved","sentiment":"netral"}',
+    '{"category":"sakit","sentiment":"approved"}', '{"category":"sakit","sentiment":"netral","approved":true}', 'not-json'])
+    assert.throws(() => parseProviderResult(invalid));
 });
 
 test('unknown output, rate limits, malformed JSON and timeout remain manual without exposing upstream errors', async () => {
   const ambiguous = createProviderClassifier({ ...config, fetcher: async () => new Response(JSON.stringify({
-    choices: [{ finish_reason: 'stop', message: { content: '{"category":null}' } }],
+    choices: [{ finish_reason: 'stop', message: { content: '{"category":null,"sentiment":null}' } }],
   })) });
   assert.equal((await ambiguous('Alasan yang belum dapat dipastikan.')).aiStatus, 'unavailable');
   for (const response of [new Response(config.apiKey, { status: 429 }), new Response('bad json'),
-    new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '{"category":"sakit"}' } }] }))]) {
+    new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '{"category":"sakit","sentiment":"netral"}' } }] }))]) {
     const classify = createProviderClassifier({ ...config, fetcher: async () => response });
     const failed = await classify('Saya sedang sakit dan perlu istirahat.');
     assert.equal(failed.aiStatus, 'failed');
     assert.equal(failed.aiCategory, null);
+    assert.equal(failed.aiSentiment, null);
     assert.ok(!JSON.stringify(failed).includes(config.apiKey));
   }
   const hanging = createProviderClassifier({ ...config, timeoutMs: 5, fetcher: () => new Promise(() => {}) });
@@ -84,6 +86,7 @@ test('intermediary enforces Firebase identity, ownership, consent, CORS and per-
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'http://localhost:8084');
     const result = await response.json(); assert.equal(result.aiCategory, 'sakit');
+    assert.equal(result.aiSentiment, 'netral');
     assert.equal(providerCalls.length, 1);
     assert.ok(!providerCalls[0].options.body.includes('student-test'));
     assert.ok(!providerCalls[0].options.body.includes('firebase-id-token'));

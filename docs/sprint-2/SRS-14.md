@@ -10,11 +10,15 @@ Memberikan klasifikasi awal terhadap pengajuan izin untuk membantu proses peninj
 
 ## Kebutuhan
 
-- Sistem mengirim hanya data minimum yang diperlukan ke layanan klasifikasi yang disetujui.
-- Hasil AI berupa saran kategori/indikasi, bukan keputusan final otomatis.
+- Sistem menganalisis teks alasan di perangkat memakai `src/ai/sentiment.js` dan
+  `src/ai/model-edom.json`; teks tidak dikirim ke layanan AI eksternal.
+- Hasil sentimen (`positif`, `netral`, `negatif`) berupa petunjuk, bukan keputusan final.
 - Hasil klasifikasi dan waktu/provenansnya dicatat agar dapat ditinjau.
 - Kegagalan atau hasil tidak pasti ditandai untuk peninjauan manual.
-- Data pribadi dan bukti pengajuan tidak dikirim ke layanan pihak ketiga sebelum kebijakan privasi dan persetujuan ditetapkan.
+- Model EDOM adalah eksperimental dan belum divalidasi pada alasan izin praktikum; keterbatasan
+  ini ditampilkan kepada pemohon dan Asprak.
+- Prediksi model tidak memerlukan jaringan. Sinkronisasi metadata prediksi tetap mengikuti
+  ketersediaan Firestore.
 
 ## Kriteria penerimaan
 
