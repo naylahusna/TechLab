@@ -27,7 +27,7 @@ export function NotificationRegistration() {
           const open = (response: import('expo-notifications').NotificationResponse) => {
             const data = response.notification.request.content.data;
             if (!active || !data || data.ownerId !== uid || typeof data.path !== 'string') return;
-            if (!/^\/(sesi|izin)\/[A-Za-z0-9_.-]+$/.test(data.path)) return;
+            if (!/^\/(sesi|izin|tagihan)\/[A-Za-z0-9_.-]+$/.test(data.path)) return;
             router.push(data.path as '/izin');
             void n.clearLastNotificationResponseAsync();
           };

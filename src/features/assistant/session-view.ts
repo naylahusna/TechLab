@@ -14,7 +14,10 @@ export type AttendanceFilter = 'all' | 'present' | 'not-present';
 export function selectAssistantSessions(state: DemoState) {
   if (selectCurrentUser(state)?.role !== 'asisten') return [];
   return [...selectMySessions(state)]
-    .sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt))
+    .sort((left, right) => {
+      const openPriority = Number(right.status === 'open') - Number(left.status === 'open');
+      return openPriority || Date.parse(right.startsAt) - Date.parse(left.startsAt);
+    })
     .map((session) => ({ session, summary: selectAttendanceSummary(state, session.id)! }));
 }
 

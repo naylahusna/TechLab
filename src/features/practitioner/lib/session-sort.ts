@@ -1,17 +1,20 @@
 import type { RiwayatItem, SessionListItem } from '../types';
 
-const STATUS_ORDER: Record<SessionListItem['status'], number> = {
-  dibuka: 0,
-  'belum-dibuka': 1,
-  ditutup: 2,
-};
+function timestampOf(value: string | undefined): number {
+  if (!value) return Number.NEGATIVE_INFINITY;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
 
-/** Sesi yang sedang dibuka tampil lebih dulu, lalu yang akan datang. */
+/** Sesi dibuka diprioritaskan; tanggal di tiap kelompok terbaru ke terlama. */
 export function sortSessionsForSchedule(sessions: SessionListItem[]): SessionListItem[] {
-  return [...sessions].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]);
+  return [...sessions].sort((a, b) => {
+    const openPriority = Number(b.status === 'dibuka') - Number(a.status === 'dibuka');
+    return openPriority || timestampOf(b.startsAt) - timestampOf(a.startsAt);
+  });
 }
 
 /** Riwayat terbaru tampil lebih dulu. */
 export function sortHistoryByDate(items: RiwayatItem[]): RiwayatItem[] {
-  return [...items].sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
+  return [...items].sort((a, b) => timestampOf(b.startsAt) - timestampOf(a.startsAt));
 }

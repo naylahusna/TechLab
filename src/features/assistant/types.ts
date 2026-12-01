@@ -16,6 +16,7 @@ export type AssistantSessionItem = {
   lab: string;
   dateLabel: string;
   timeRangeLabel: string;
+  startsAt: string;
   status: CoreSessionStatus;
   statusLabel: string;
   studentCount: number;

@@ -76,6 +76,7 @@ export function toAssistantSessionItem(
     lab: session.locationSnapshot?.name ?? schedule?.location ?? '-',
     dateLabel: timestampDateLabel(session.startAt),
     timeRangeLabel: sessionTimeRange(session),
+    startsAt: session.startAt.toDate().toISOString(),
     status: assistantStatus[session.status],
     statusLabel: sessionStatusLabel[session.status],
     studentCount: session.studentIds.length,
@@ -123,23 +124,27 @@ export function toPractitionerSessionDetail(
         status: manualStatus[manualOverride.status],
         attendedAtLabel: manualOverride.status === 'present' && record ? timestampTimeLabel(record.recordedAt) : null,
         attendedAtDateLabel: manualOverride.status === 'present' && record ? timestampDateLabel(record.recordedAt) : null,
+        isLate: manualOverride.status === 'present' && record?.isLate === true,
       }
     : record
     ? {
         status: 'hadir' as const,
         attendedAtLabel: timestampTimeLabel(record.recordedAt),
         attendedAtDateLabel: timestampDateLabel(record.recordedAt),
+        isLate: record.isLate === true,
       }
     : closed
       ? {
           status: 'tidak-hadir' as const,
           attendedAtLabel: null,
           attendedAtDateLabel: null,
+          isLate: false,
         }
       : {
           status: 'belum-presensi' as const,
           attendedAtLabel: null,
           attendedAtDateLabel: null,
+          isLate: false,
         };
 
   return {
@@ -212,6 +217,7 @@ export function toPractitionerHistoryItems(
           status,
           attendedAtLabel: record ? timestampTimeLabel(record.recordedAt) : null,
           attendedAtDateLabel: record ? timestampDateLabel(record.recordedAt) : null,
+          isLate: record?.isLate === true,
         },
       ];
     });

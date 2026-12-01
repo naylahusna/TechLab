@@ -17,6 +17,19 @@ export function sessionOpened(before, after, classItem, schedule, sessionId) {
   };
 }
 
+export function sessionClosed(before, after, classItem, schedule, sessionId) {
+  if (!before || !after || before.status === 'closed' || after.status !== 'closed' || classItem.archivedAt)
+    return null;
+  return {
+    recipients: [...new Set(after.studentIds.filter((uid) => classItem.studentIds.includes(uid)))],
+    type: 'session-closed',
+    title: 'Sesi praktikum ditutup',
+    body: `${classItem.courseName} · ${classItem.className} · ${schedule.title} · ${schedule.location}. Sesi presensi telah ditutup.`,
+    path: `/sesi/${sessionId}`,
+    classId: after.classId,
+  };
+}
+
 const millis = (value) => value?.toMillis?.() ?? value?.getTime?.() ?? null;
 const time = (value) => {
   const ms = millis(value);
@@ -84,6 +97,37 @@ export function permissionDecided(before, after, id) {
     body: `${after.className} · ${after.sessionTitle}. Izin ${rejected ? 'ditolak' : 'disetujui'} oleh asisten.${rejected ? ` Alasan: ${after.decisionReason || 'Lihat catatan asisten pada detail izin.'}` : ''}`,
     path: `/izin/${id}`,
     classId: after.classId,
+  };
+}
+
+const formatIdr = (amount) => new Intl.NumberFormat('id-ID', {
+  style: 'currency', currency: 'IDR', maximumFractionDigits: 0,
+}).format(Number.isSafeInteger(amount) && amount > 0 ? amount : 0);
+
+export function billCreated(bill, billId) {
+  if (!bill || typeof bill.studentUid !== 'string' || !bill.studentUid
+    || !Number.isSafeInteger(bill.amountIdr) || bill.amountIdr <= 0
+    || ['void', 'cancelled', 'deleted'].includes(String(bill.status ?? '').toLowerCase())) return null;
+  return {
+    recipients: [bill.studentUid],
+    type: 'bill-created',
+    title: 'Tagihan praktikum baru',
+    body: `${bill.archiveLabel || 'Denda keterlambatan praktikum'} · ${formatIdr(bill.amountIdr)}. Tagihan baru telah ditambahkan.`,
+    path: `/tagihan/${billId}`,
+    classId: bill.classId ?? null,
+  };
+}
+
+export function billPaid(before, after, billId) {
+  if (!before || !after || before.status === 'paid' || after.status !== 'paid'
+    || typeof after.studentUid !== 'string' || !after.studentUid) return null;
+  return {
+    recipients: [after.studentUid],
+    type: 'bill-paid',
+    title: 'Pembayaran berhasil',
+    body: `${after.archiveLabel || 'Tagihan praktikum'} · ${formatIdr(after.paidAmountIdr ?? after.amountIdr)}. Pembayaran telah dikonfirmasi.`,
+    path: `/tagihan/${billId}`,
+    classId: after.classId ?? null,
   };
 }
 

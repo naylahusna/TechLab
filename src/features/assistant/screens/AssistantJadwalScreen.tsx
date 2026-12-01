@@ -3,6 +3,7 @@ import { FlatList, StyleSheet, View } from 'react-native';
 import { ScreenHeader, type ScreenSummaryItem } from '../../practitioner/components/ScreenHeader';
 import { AssistantEmptyState } from '../components/AssistantEmptyState';
 import { AssistantSessionCard } from '../components/AssistantSessionCard';
+import { sortAssistantSessions } from '../lib/session-sort';
 import { colors, spacing } from '../theme';
 import type { AssistantSessionItem } from '../types';
 
@@ -22,6 +23,7 @@ export function AssistantJadwalScreen({
   onManageClasses,
 }: AssistantJadwalScreenProps) {
   const isEmpty = sessions.length === 0;
+  const sortedSessions = sortAssistantSessions(sessions);
   const openCount = sessions.filter((session) => session.status === 'open').length;
 
   const summary: ScreenSummaryItem[] | undefined = isEmpty
@@ -48,7 +50,7 @@ export function AssistantJadwalScreen({
       />
 
       <FlatList
-        data={sessions}
+        data={sortedSessions}
         keyExtractor={(item) => item.id}
         contentContainerStyle={isEmpty ? styles.emptyContent : styles.listContent}
         ListEmptyComponent={<AssistantEmptyState kind="jadwal" />}

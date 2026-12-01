@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Redirect } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/Text';
 import { ActionButton } from '../../components/ActionButton';
@@ -14,6 +14,7 @@ import { initialsFor } from '../practicum/profile-view';
 import { ScreenHeader } from '../practitioner/components/ScreenHeader';
 
 export function ProfileScreen() {
+  const router = useRouter();
   const auth = useAuth();
   const [draft, setDraft] = useState<{ name: string; number: string } | null>(null);
   const name = draft?.name ?? auth.profile?.name ?? '';
@@ -135,6 +136,13 @@ export function ProfileScreen() {
           onPress={() => setConfirmLogout(true)}
         />
       </View>
+      {auth.profile.role === 'praktikan' && (
+        <View style={styles.card}>
+          <Text style={styles.role}>Tagihan</Text>
+          <Text style={styles.copy}>Lihat denda keterlambatan praktikum dan status pembayarannya.</Text>
+          <ActionButton title="Buka Tagihan" secondary onPress={() => router.push('/tagihan')} />
+        </View>
+      )}
       <NotificationSettings />
       <ConfirmationModal
         visible={confirmLogout}

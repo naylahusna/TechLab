@@ -2,7 +2,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { onDocumentUpdated, onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { sessionOpened, scheduleChanged, sessionCancelled, permissionDecided, attendanceOverrideChanged } from './events.mjs';
+import { sessionOpened, sessionClosed, scheduleChanged, sessionCancelled, permissionDecided, attendanceOverrideChanged, billCreated, billPaid } from './events.mjs';
 import { enqueue, deliver, checkReceipts, maintainDeliveries } from './delivery.mjs';
 
 initializeApp();
@@ -28,6 +28,11 @@ export const notifySessionOpened = onDocumentUpdated(
       `${event.id}:cancelled`,
       sessionCancelled(before, after, classDoc.data(), schedule.data(), event.params.id),
     );
+    await enqueue(
+      db,
+      `${event.id}:closed`,
+      sessionClosed(before, after, classDoc.data(), schedule.data(), event.params.id),
+    );
   },
 );
 export const notifyScheduleChanged = onDocumentUpdated(
@@ -52,6 +57,18 @@ export const notifyPermissionDecided = onDocumentUpdated(
       event.id,
       permissionDecided(event.data.before.data(), event.data.after.data(), event.params.id),
     ),
+);
+export const notifyBillCreated = onDocumentCreated(
+  { ...options, document: 'bills/{id}' },
+  async (event) => enqueue(db, event.id, billCreated(event.data.data(), event.params.id)),
+);
+export const notifyBillPaid = onDocumentUpdated(
+  { ...options, document: 'bills/{id}' },
+  async (event) => enqueue(
+    db,
+    event.id,
+    billPaid(event.data.before.data(), event.data.after.data(), event.params.id),
+  ),
 );
 export const notifyAttendanceOverrideChanged = onDocumentWritten(
   { ...options, document: 'attendanceStatusOverrides/{id}' },

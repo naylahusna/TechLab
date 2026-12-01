@@ -37,7 +37,13 @@ function PermissionListContent() {
     .map((item) => [item.sessionId, item.sessionTitle])).entries()];
   const selectedClassName = classes.find(([id]) => id === classId)?.[1] ?? 'Semua kelas';
   const selectedSessionTitle = sessions.find(([id]) => id === sessionId)?.[1] ?? 'Semua sesi';
-  const items = filterPermissions(resource.data, filter, search, { classId, sessionId });
+  const filteredItems = filterPermissions(resource.data, filter, search, { classId, sessionId });
+  const items = assistant
+    ? [...filteredItems].sort((a, b) => {
+        const pendingPriority = Number(b.status === 'pending') - Number(a.status === 'pending');
+        return pendingPriority || b.createdAt.toMillis() - a.createdAt.toMillis();
+      })
+    : filteredItems;
   const pickerOptions: [string, string][] =
     pickerTarget === 'class'
       ? [['', 'Semua kelas'], ...classes]

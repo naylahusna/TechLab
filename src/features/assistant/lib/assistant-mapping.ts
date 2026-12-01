@@ -72,6 +72,7 @@ export function toAssistantSessionItem(session: Session): AssistantSessionItem {
     lab: session.lab,
     dateLabel: formatDateLabel(session.startsAt),
     timeRangeLabel: `${formatTimeLabel(session.startsAt)} - ${formatTimeLabel(session.endsAt)}`,
+    startsAt: session.startsAt,
     status: session.status,
     statusLabel: sessionStatusLabels[session.status],
     studentCount: session.studentIds.length,
