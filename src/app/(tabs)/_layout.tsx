@@ -108,10 +108,21 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="kelola-pengguna"
+        options={{
+          title: 'Kelola',
+          href: isAdmin ? undefined : null,
+          tabBarButtonTestID: 'tab-kelola',
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon kind="kelola" color={color} selected={focused} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="kelola-kelas"
         options={{
           title: 'Kelas',
-          href: isAdmin ? undefined : null,
+          href: null,
           tabBarButtonTestID: 'tab-kelola-kelas',
           tabBarIcon: ({ color, focused }) => (
             <TabIcon kind="kelas" color={color} selected={focused} />
@@ -148,17 +159,6 @@ export default function TabsLayout() {
           tabBarButtonTestID: 'tab-tagihan',
           tabBarIcon: ({ color, focused }) => (
             <TabIcon kind="tagihan" color={color} selected={focused} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="kelola-pengguna"
-        options={{
-          title: 'Pengguna',
-          href: isAdmin ? undefined : null,
-          tabBarButtonTestID: 'tab-kelola-pengguna',
-          tabBarIcon: ({ color, focused }) => (
-            <TabIcon kind="users" color={color} selected={focused} />
           ),
         }}
       />

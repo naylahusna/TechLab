@@ -51,7 +51,22 @@ test('class validation trims fields and rejects invalid assistant lists', () => 
       assistantIds: ['asisten-01'],
     },
   );
+  assert.deepEqual(
+    validateClassInput({
+      className: '  Informatika A-1 ',
+      courseName: ' Basis Data ',
+      labId: ' lab_if-a ',
+    }),
+    {
+      className: 'Informatika A-1',
+      courseName: 'Basis Data',
+      assistantIds: undefined,
+      labId: 'lab_if-a',
+    },
+  );
   assert.throws(() => validateClassInput({ className: '', courseName: 'X' }));
+  assert.throws(() => validateClassInput({ className: 'X', courseName: 'Y', labId: '' }));
+  assert.throws(() => validateClassInput({ className: 'X', courseName: 'Y', labId: '../bad' }));
   assert.throws(() => validateClassInput({ className: 'X', courseName: 'Y', assistantIds: [] }));
   assert.throws(() =>
     validateClassInput({

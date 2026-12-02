@@ -6,7 +6,7 @@ import { Text } from '../../../components/Text';
 import { useTabBarScroll } from '../../../core/tab-bar-scroll';
 import { colors as themeColors } from '../../../theme/tokens';
 import { useAuth } from '../../auth/AuthProvider';
-import { ScreenHeader } from '../../practitioner/components/ScreenHeader';
+import { ScreenHeader, type ScreenSummaryItem } from '../../practitioner/components/ScreenHeader';
 import { ClassCard } from '../components/ClassCard';
 import { PracticumHeader } from '../components/PracticumHeader';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
@@ -14,17 +14,55 @@ import { SyncStatusBanner } from '../components/SyncStatusBanner';
 import { useAssistantClasses } from '../hooks';
 import { initialsFor } from '../profile-view';
 import { colors, fontWeights, radius, spacing, typography } from '../theme';
+import type { PracticumClass } from '../types';
 
-type ClassListScreenProps = {
-  embeddedInTab?: boolean;
+export type AssistantClassesResource = ReturnType<typeof useAssistantClasses>;
+
+export function summarizeClasses(classes: readonly PracticumClass[]) {
+  let studentCount = 0;
+  const uniqueAssistants = new Set<string>();
+  for (const item of classes) {
+    studentCount += item.studentIds.length;
+    for (const assistantId of item.assistantIds) uniqueAssistants.add(assistantId);
+  }
+  return {
+    classCount: classes.length,
+    studentCount,
+    assistantCount: uniqueAssistants.size,
+  };
+}
+
+export function buildClassHeaderSummary(
+  classes: readonly PracticumClass[],
+): ScreenSummaryItem[] | undefined {
+  if (classes.length === 0) return undefined;
+  const summary = summarizeClasses(classes);
+  return [
+    { value: String(summary.classCount), label: 'kelas' },
+    { value: String(summary.studentCount), label: 'praktikan' },
+    {
+      value: String(summary.assistantCount),
+      label: 'asprak',
+      tone: summary.assistantCount > 0 ? 'success' : 'light',
+    },
+  ];
+}
+
+type ClassListPanelProps = {
+  resource: AssistantClassesResource;
+  embedded?: boolean;
+  showStandaloneCreate?: boolean;
 };
 
-export function ClassListScreen({ embeddedInTab = false }: ClassListScreenProps) {
+export function ClassListPanel({
+  resource,
+  embedded = false,
+  showStandaloneCreate = false,
+}: ClassListPanelProps) {
   const router = useRouter();
   const profile = useAuth().profile;
   const onScroll = useTabBarScroll();
   const isAslab = profile?.role === 'admin';
-  const profileName = profile?.name ?? 'Aslab';
   const [selectedCourse, setSelectedCourse] = useState<string>('ALL');
   const {
     status,
@@ -36,10 +74,13 @@ export function ClassListScreen({ embeddedInTab = false }: ClassListScreenProps)
     fromCache,
     aslabScopeEmpty,
     retrySync,
-  } = useAssistantClasses();
+  } = resource;
 
   const courseOptions = useMemo(
-    () => Array.from(new Set(classes.map((item) => item.courseName))).sort((a, b) => a.localeCompare(b)),
+    () =>
+      Array.from(new Set(classes.map((item) => item.courseName))).sort((a, b) =>
+        a.localeCompare(b),
+      ),
     [classes],
   );
 
@@ -47,31 +88,10 @@ export function ClassListScreen({ embeddedInTab = false }: ClassListScreenProps)
     selectedCourse !== 'ALL' && courseOptions.includes(selectedCourse) ? selectedCourse : 'ALL';
 
   const visibleClasses = useMemo(
-    () => (activeCourse === 'ALL' ? classes : classes.filter((item) => item.courseName === activeCourse)),
+    () =>
+      activeCourse === 'ALL' ? classes : classes.filter((item) => item.courseName === activeCourse),
     [classes, activeCourse],
   );
-
-  const summary = useMemo(() => {
-    let totalStudents = 0;
-    const uniqueAssistants = new Set<string>();
-    for (const item of visibleClasses) {
-      totalStudents += item.studentIds.length;
-      for (const assistantId of item.assistantIds) uniqueAssistants.add(assistantId);
-    }
-    return {
-      classCount: visibleClasses.length,
-      studentCount: totalStudents,
-      assistantCount: uniqueAssistants.size,
-    };
-  }, [visibleClasses]);
-
-  function goBack() {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace(isAslab ? '/kelola-kelas' : '/jadwal');
-    }
-  }
 
   function openCreate() {
     router.push('/kelas/new');
@@ -81,36 +101,21 @@ export function ClassListScreen({ embeddedInTab = false }: ClassListScreenProps)
     router.push(`/kelas/${classId}`);
   }
 
+  const showCreateButton =
+    showStandaloneCreate && isAslab && !aslabScopeEmpty && classes.length > 0;
+  const hasListHeader = showCreateButton || courseOptions.length > 1 || visibleClasses.length > 0;
+
   const listHeader = (
     <View style={styles.headerSection}>
-      <View style={styles.summaryCard}>
-        <View style={styles.summaryStats}>
-          <View style={styles.statBox}>
-            <Text style={styles.statNumber}>{summary.classCount}</Text>
-            <Text style={styles.statLabel}>Kelas</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statBox}>
-            <Text style={styles.statNumber}>{summary.studentCount}</Text>
-            <Text style={styles.statLabel}>Praktikan</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statBox}>
-            <Text style={styles.statNumber}>{summary.assistantCount}</Text>
-            <Text style={styles.statLabel}>Asprak</Text>
-          </View>
-        </View>
-
-        {isAslab && !aslabScopeEmpty ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={openCreate}
-            style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.addButtonText}>+ Tambah Kelas</Text>
-          </Pressable>
-        ) : null}
-      </View>
+      {showCreateButton ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={openCreate}
+          style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.addButtonText}>+ Tambah Kelas</Text>
+        </Pressable>
+      ) : null}
 
       {courseOptions.length > 1 ? (
         <View style={styles.filterBlock}>
@@ -152,39 +157,16 @@ export function ClassListScreen({ embeddedInTab = false }: ClassListScreenProps)
 
       {visibleClasses.length > 0 ? (
         <Text style={styles.sectionLabel}>
-          {activeCourse === 'ALL' ? 'DAFTAR KELAS PRAKTIKUM' : `KELAS · ${activeCourse.toUpperCase()}`}
+          {activeCourse === 'ALL'
+            ? 'DAFTAR KELAS PRAKTIKUM'
+            : `KELAS · ${activeCourse.toUpperCase()}`}
         </Text>
       ) : null}
     </View>
   );
 
   return (
-    <View style={styles.screen}>
-      {embeddedInTab ? (
-        <ScreenHeader
-          title={isAslab ? 'Kelola Kelas' : 'Kelas Penugasan'}
-          subtitle={
-            isAslab
-              ? 'Atur kelas praktikum, jadwal sesi, peserta, dan penugasan Asprak.'
-              : 'Lihat kelas, partner Asprak, dan jadwal sesi penugasanmu.'
-          }
-          roleLabel={isAslab ? 'Aslab' : 'Asprak'}
-          greeting={profileName}
-          initials={initialsFor(profileName)}
-        />
-      ) : (
-        <PracticumHeader
-          eyebrow={isAslab ? 'Aslab' : 'Asprak'}
-          title={isAslab ? 'Kelola Kelas' : 'Kelas Penugasan'}
-          subtitle={
-            isAslab
-              ? 'Tambah kelas dan atur jadwal, peserta, serta Asprak dari detail kelas.'
-              : 'Lihat kelas, partner Asprak, dan jadwal sesi penugasanmu.'
-          }
-          onBack={goBack}
-        />
-      )}
-
+    <View style={styles.panel}>
       <SyncStatusBanner error={syncError} fromCache={fromCache} onRetry={retrySync} />
 
       {status === 'loading' && classes.length === 0 ? (
@@ -199,9 +181,12 @@ export function ClassListScreen({ embeddedInTab = false }: ClassListScreenProps)
         <FlatList
           data={visibleClasses}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={[styles.list, visibleClasses.length === 0 && styles.emptyList]}
+          contentContainerStyle={[
+            embedded ? styles.embeddedList : styles.list,
+            visibleClasses.length === 0 && styles.emptyList,
+          ]}
           ItemSeparatorComponent={() => <View style={styles.separator} />}
-          ListHeaderComponent={classes.length > 0 || (isAslab && !aslabScopeEmpty) ? listHeader : undefined}
+          ListHeaderComponent={hasListHeader ? listHeader : undefined}
           onScroll={onScroll}
           scrollEventThrottle={16}
           renderItem={({ item }) => (
@@ -214,7 +199,7 @@ export function ClassListScreen({ embeddedInTab = false }: ClassListScreenProps)
                 aslabScopeEmpty
                   ? 'Akun Aslab ini belum memiliki dokumen aslabScopes di Firestore. Minta pengelola menetapkan courseNames agar kelas dalam cakupan tampil.'
                   : isAslab
-                    ? 'Belum ada kelas dalam cakupan mata kuliahmu. Klik "+ Tambah Kelas" untuk membuat kelas baru.'
+                    ? 'Belum ada kelas dalam cakupan mata kuliahmu. Klik "+ Tambah kelas" untuk membuat kelas baru.'
                     : 'Belum ada kelas yang ditugaskan kepadamu.'
               }
               actionLabel={isAslab && !aslabScopeEmpty ? 'Tambah Kelas' : undefined}
@@ -235,55 +220,96 @@ export function ClassListScreen({ embeddedInTab = false }: ClassListScreenProps)
   );
 }
 
+type ClassListScreenProps = {
+  embeddedInTab?: boolean;
+};
+
+export function ClassListScreen({ embeddedInTab = false }: ClassListScreenProps) {
+  const router = useRouter();
+  const profile = useAuth().profile;
+  const isAslab = profile?.role === 'admin';
+  const profileName = profile?.name ?? 'Aslab';
+  const resource = useAssistantClasses();
+  const canCreate = isAslab && !resource.aslabScopeEmpty;
+  const headerSummary =
+    resource.status === 'ready' ? buildClassHeaderSummary(resource.classes) : undefined;
+
+  function goBack() {
+    if (router.canGoBack()) {
+      router.back();
+    } else if (isAslab) {
+      router.replace({ pathname: '/kelola-pengguna', params: { tab: 'kelas' } });
+    } else {
+      router.replace('/jadwal');
+    }
+  }
+
+  function openCreate() {
+    router.push('/kelas/new');
+  }
+
+  return (
+    <View style={styles.screen}>
+      {embeddedInTab ? (
+        <ScreenHeader
+          title={isAslab ? 'Kelola Kelas' : 'Kelas Penugasan'}
+          subtitle={
+            isAslab
+              ? 'Atur kelas praktikum, jadwal sesi, peserta, dan penugasan Asprak.'
+              : 'Lihat kelas, partner Asprak, dan jadwal sesi penugasanmu.'
+          }
+          roleLabel={isAslab ? 'Aslab' : 'Asprak'}
+          greeting={profileName}
+          initials={initialsFor(profileName)}
+          summary={headerSummary}
+          actionLabel={canCreate ? '+ Tambah kelas' : undefined}
+          onAction={canCreate ? openCreate : undefined}
+        />
+      ) : (
+        <PracticumHeader
+          eyebrow={isAslab ? 'Aslab' : 'Asprak'}
+          title={isAslab ? 'Kelola Kelas' : 'Kelas Penugasan'}
+          subtitle={
+            isAslab
+              ? 'Tambah kelas dan atur jadwal, peserta, serta Asprak dari detail kelas.'
+              : 'Lihat kelas, partner Asprak, dan jadwal sesi penugasanmu.'
+          }
+          onBack={goBack}
+        />
+      )}
+
+      <ClassListPanel
+        resource={resource}
+        embedded={embeddedInTab}
+        showStandaloneCreate={!embeddedInTab}
+      />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
+  panel: { flex: 1 },
   list: {
-    width: '100%',
-    maxWidth: 760,
-    alignSelf: 'center',
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
     paddingBottom: spacing.xxxl,
   },
+  embeddedList: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xxxl,
+  },
   emptyList: {
     flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.xxl,
+    paddingBottom: spacing.xxxl,
   },
   headerSection: {
     gap: spacing.md,
     marginBottom: spacing.md,
-  },
-  summaryCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  summaryStats: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  statBox: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 2,
-  },
-  statNumber: {
-    color: colors.text,
-    fontSize: 22,
-    fontWeight: fontWeights.bold,
-  },
-  statLabel: {
-    color: colors.textMuted,
-    fontSize: typography.caption,
-    fontWeight: fontWeights.semibold,
-  },
-  statDivider: {
-    width: 1,
-    height: 32,
-    backgroundColor: colors.border,
   },
   addButton: {
     minHeight: 46,
@@ -334,5 +360,5 @@ const styles = StyleSheet.create({
     color: themeColors.white,
     fontWeight: fontWeights.bold,
   },
-  separator: { height: spacing.md },
+  separator: { height: spacing.lg },
 });

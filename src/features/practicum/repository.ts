@@ -675,6 +675,9 @@ export function createPracticumRepository(db: Firestore) {
       await setDoc(ref, {
         className: clean.className,
         courseName: clean.courseName,
+        ...(clean.labId
+          ? { labId: clean.labId, courseId: courseLabKey(clean.courseName) }
+          : {}),
         assistantIds,
         studentIds: [],
         memberIds: assistantIds,
@@ -697,6 +700,10 @@ export function createPracticumRepository(db: Firestore) {
           courseName: clean.courseName,
           updatedAt: serverTimestamp(),
         };
+        if (clean.labId && !current.labId && !current.archivedAt) {
+          patch.labId = clean.labId;
+          patch.courseId = courseLabKey(clean.courseName);
+        }
         if (clean.assistantIds) {
           patch.assistantIds = clean.assistantIds;
           patch.memberIds = Array.from(new Set([...clean.assistantIds, ...current.studentIds]));

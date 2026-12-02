@@ -10,6 +10,7 @@ export type TabIconKind =
   | 'izin'
   | 'users'
   | 'kelas'
+  | 'kelola'
   | 'lab'
   | 'maps'
   | 'tagihan'
@@ -49,6 +50,10 @@ export function TabIcon({
         {kind === 'kelas' ? <>
           <Rect x="3.5" y="4.5" width="17" height="11.5" rx="2" stroke={stroke} strokeWidth="1.8" />
           <Path d="M8 9.2h8M8 12.6h5M12 16v4M8.5 20h7" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </> : null}
+        {kind === 'kelola' ? <>
+          <Path d="M3.5 7.5a2 2 0 0 1 2-2h4.2l1.8 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z" stroke={stroke} strokeWidth="1.8" strokeLinejoin="round" />
+          <Path d="M8 12.5h8M8 15.8h5" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" />
         </> : null}
         {kind === 'lab' ? <>
           <Path d="M9 3.5h6M10 3.5v6l-5.3 9.1A1.9 1.9 0 0 0 6.3 21h11.4a1.9 1.9 0 0 0 1.6-2.4L14 9.5v-6" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />

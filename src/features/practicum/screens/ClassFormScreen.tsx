@@ -1,10 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Redirect, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { ActionButton } from '../../../components/ActionButton';
 import { Text } from '../../../components/Text';
-import { watchAslabCourses } from '../../assistant/lab-locations';
+import { resolveCourseLabs } from '../../assistant/lab-location-policy';
+import {
+  watchAslabCourses,
+  watchCourseLabSettings,
+  watchLabLocations,
+  type CourseLabSettings,
+  type LabLocation,
+} from '../../assistant/lab-locations';
 import { useAuth } from '../../auth/AuthProvider';
 import { getPracticumRepository } from '../client';
 import { OptionPickerField } from '../components/OptionPickerField';
@@ -26,6 +33,12 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   const [className, setClassName] = useState('');
   const [courseName, setCourseName] = useState('');
   const [scopedCourses, setScopedCourses] = useState<string[] | null>(null);
+  const [labs, setLabs] = useState<LabLocation[] | null>(null);
+  const [courseSettings, setCourseSettings] = useState<{
+    course: string;
+    value: CourseLabSettings | null;
+  } | null>(null);
+  const [selectedLabId, setSelectedLabId] = useState<string>();
   const [rosterLabId, setRosterLabId] = useState<string>();
   const [loading, setLoading] = useState(mode === 'edit');
   const [loadFailed, setLoadFailed] = useState(false);
@@ -51,6 +64,30 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
     );
   }, [actorUid, mode]);
 
+  useEffect(
+    () =>
+      watchLabLocations(
+        (items) => setLabs(items),
+        (cause) => {
+          setLabs([]);
+          setError((prev) => prev || practicumErrorMessage(cause));
+        },
+      ),
+    [],
+  );
+
+  useEffect(() => {
+    if (!courseName) return;
+    return watchCourseLabSettings(
+      courseName,
+      (value) => setCourseSettings({ course: courseName, value }),
+      (cause) => {
+        setCourseSettings({ course: courseName, value: null });
+        setError((prev) => prev || practicumErrorMessage(cause));
+      },
+    );
+  }, [courseName]);
+
   useEffect(() => {
     if (mode !== 'edit' || !classId) return;
     let active = true;
@@ -66,6 +103,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
         setClassName(item.className);
         setCourseName(item.courseName);
         setRosterLabId(item.labId);
+        setSelectedLabId(item.labId);
       })
       .catch((cause) => {
         if (!active) return;
@@ -80,11 +118,36 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
     };
   }, [mode, classId, reloadKey]);
 
+  const settingsReady = !courseName || courseSettings?.course === courseName;
+  const labsReady = labs !== null && settingsReady;
+  const courseLabs = useMemo(() => {
+    if (!courseName || !labsReady || !labs) return [];
+    const labIds =
+      courseSettings?.course === courseName ? courseSettings.value?.labIds : undefined;
+    return resolveCourseLabs(labs, courseName, labIds);
+  }, [courseName, labsReady, labs, courseSettings]);
+
+  const effectiveLabId = useMemo(() => {
+    if (rosterLabId) return rosterLabId;
+    if (selectedLabId && courseLabs.some((lab) => lab.id === selectedLabId)) return selectedLabId;
+    if (courseLabs.length === 1) return courseLabs[0].id;
+    return undefined;
+  }, [rosterLabId, selectedLabId, courseLabs]);
+
+  const selectedLabName = useMemo(() => {
+    if (!effectiveLabId) return '';
+    return (
+      courseLabs.find((lab) => lab.id === effectiveLabId)?.name ??
+      labs?.find((lab) => lab.id === effectiveLabId)?.name ??
+      effectiveLabId
+    );
+  }, [effectiveLabId, courseLabs, labs]);
+
   if (!auth.profile) return <Redirect href="/" />;
 
   function goBack() {
     if (router.canGoBack()) router.back();
-    else router.replace('/kelas');
+    else router.replace({ pathname: '/kelola-pengguna', params: { tab: 'kelas' } });
   }
 
   function retryLoad() {
@@ -100,10 +163,19 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
     setError('');
     let targetPath = '';
     try {
-      const clean = validateClassInput({ className, courseName });
+      if (!rosterLabId && courseName.trim() && labsReady && courseLabs.length > 0 && !effectiveLabId) {
+        throw new Error(
+          'Pilih lab roster terlebih dahulu agar kelas siap untuk Kelola Asprak dan Peserta.',
+        );
+      }
+      const clean = validateClassInput({
+        className,
+        courseName,
+        ...(effectiveLabId && !rosterLabId ? { labId: effectiveLabId } : {}),
+      });
       if (mode === 'create') {
         await getPracticumRepository().createClass(clean);
-        targetPath = '/kelas';
+        targetPath = '/kelola-kelas';
       } else if (classId) {
         await getPracticumRepository().updateClass(classId, clean);
         targetPath = `/kelas/${classId}`;
@@ -132,7 +204,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   const title = mode === 'create' ? 'Tambah Kelas' : 'Edit Kelas';
   const subtitle =
     mode === 'create'
-      ? 'Buat kelas praktikum baru dalam cakupan mata kuliahmu.'
+      ? 'Buat kelas praktikum baru beserta lab roster dalam cakupan mata kuliahmu.'
       : 'Perbarui informasi kelas praktikum.';
 
   return (
@@ -179,6 +251,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
               }
               onChange={(value) => {
                 setCourseName(value);
+                setSelectedLabId(undefined);
                 setError('');
               }}
               disabled={submitting || scopedCourses === null || !!rosterLabId}
@@ -189,6 +262,35 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
               {rosterLabId
                 ? 'Mata kuliah terkunci karena kelas sudah terhubung ke lab roster.'
                 : 'Pilihan mata kuliah otomatis mengikuti cakupan penugasan akun Aslabmu.'}
+            </Text>
+            <OptionPickerField
+              label="Lab Roster"
+              value={selectedLabName}
+              options={courseLabs.map((lab) => lab.name)}
+              placeholder={
+                !courseName
+                  ? 'Pilih mata kuliah terlebih dahulu'
+                  : !labsReady
+                    ? 'Memuat daftar lab…'
+                    : courseLabs.length === 0
+                      ? 'Belum ada lab tertaut'
+                      : 'Pilih lab roster kelas'
+              }
+              onChange={(chosenName) => {
+                const matched = courseLabs.find((lab) => lab.name === chosenName);
+                setSelectedLabId(matched?.id);
+                setError('');
+              }}
+              disabled={submitting || !courseName || !labsReady || !!rosterLabId}
+              emptyMessage="Belum ada lab yang tertaut ke mata kuliah ini. Tautkan lab terlebih dahulu di tab Lab."
+              includeCurrentValue={Boolean(rosterLabId)}
+            />
+            <Text style={styles.note}>
+              {rosterLabId
+                ? 'Lab roster sudah ditetapkan untuk kelas ini dan tidak dapat diubah.'
+                : courseName && labsReady && courseLabs.length === 0
+                  ? 'Belum ada lab tertaut ke mata kuliah ini. Kamu bisa menautkan lab di tab Lab lalu menetapkannya nanti.'
+                  : 'Dengan memilih lab roster di sini, kelas langsung siap untuk Kelola Asprak dan Kelola Peserta.'}
             </Text>
             {error ? (
               <Text accessibilityRole="alert" style={styles.error}>

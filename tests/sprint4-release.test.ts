@@ -3,6 +3,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import {
+  countWaitingAsprak,
+  resolveAdminManageSegment,
+} from '../src/features/admin/manage-tab';
+import {
   countPendingPermissions,
   resolveRiwayatSegment,
 } from '../src/features/practitioner/lib/history-tab';
@@ -29,6 +33,28 @@ test('SRS-23: tab layout wires Tagihan (Praktikan), Dasbor (Aslab), and shared n
   const izinTab = readRepoFile('src/app/(tabs)/izin.tsx');
   assert.match(izinTab, /pathname:\s*'\/catatan'/);
   assert.match(izinTab, /tab:\s*'izin'/);
+
+  assert.match(tabsLayout, /tab-kelola/);
+  assert.match(tabsLayout, /name="kelola-kelas"[\s\S]*?href:\s*null/);
+
+  const kelolaKelasTab = readRepoFile('src/app/(tabs)/kelola-kelas.tsx');
+  assert.match(kelolaKelasTab, /pathname:\s*'\/kelola-pengguna'/);
+  assert.match(kelolaKelasTab, /tab:\s*'kelas'/);
+
+  assert.equal(resolveAdminManageSegment(undefined), 'kelas');
+  assert.equal(resolveAdminManageSegment('kelas'), 'kelas');
+  assert.equal(resolveAdminManageSegment('pengguna'), 'pengguna');
+  assert.equal(resolveAdminManageSegment(['pengguna', 'other']), 'pengguna');
+  assert.equal(resolveAdminManageSegment('unknown'), 'kelas');
+  assert.equal(
+    countWaitingAsprak([
+      { role: 'calon_asprak' },
+      { role: 'asisten' },
+      { role: 'praktikan' },
+      { role: 'calon_asprak' },
+    ]),
+    2,
+  );
 
   assert.equal(resolveRiwayatSegment(undefined), 'presensi');
   assert.equal(resolveRiwayatSegment('presensi'), 'presensi');
