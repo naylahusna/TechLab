@@ -93,6 +93,17 @@ export type DashboardRevenueItem = {
   paidOrderId: string | null;
 };
 
+export type DashboardOutstandingBillItem = {
+  studentUid: string;
+  studentName: string;
+  studentNumber: string;
+  classId: string;
+  className: string;
+  courseName: string;
+  amountIdr: number;
+  billCount: number;
+};
+
 export type AslabDashboardMetrics = {
   period: DashboardPeriod;
   periodStartMs: number;
@@ -109,6 +120,7 @@ export type AslabDashboardMetrics = {
   labSummaries: DashboardLabSummary[];
   periodActivities: DashboardActivityItem[];
   verifiedTransactions: DashboardRevenueItem[];
+  outstandingBills: DashboardOutstandingBillItem[];
 };
 
 export function toMillis(value: TimestampLike): number | null {
@@ -216,6 +228,7 @@ export function buildAslabDashboardMetrics({
   schedules,
   sessions,
   bills,
+  practitioners = [],
   period,
   nowMs,
 }: {
@@ -227,6 +240,7 @@ export function buildAslabDashboardMetrics({
   schedules: readonly DashboardScheduleInput[];
   sessions: readonly DashboardSessionInput[];
   bills: readonly PaymentBill[];
+  practitioners?: readonly { uid: string; name: string; number: string }[];
   period: DashboardPeriod;
   nowMs: number;
 }): AslabDashboardMetrics {
@@ -248,6 +262,7 @@ export function buildAslabDashboardMetrics({
     (item) => toMillis(item.archivedAt) == null && scopeSet.has(item.courseName),
   );
   const scopedClassMap = new Map(scopedClasses.map((item) => [item.id, item]));
+  const practitionerByUid = new Map(practitioners.map((item) => [item.uid, item]));
 
   // Separate unique practitioner count from total enrollments across classes.
   const uniquePractitionerSet = new Set<string>();
@@ -260,6 +275,7 @@ export function buildAslabDashboardMetrics({
   // 2. Active non-deleted schedules and sessions within scope.
   const sessionByScheduleId = new Map<string, DashboardSessionInput>();
   const sessionById = new Map<string, DashboardSessionInput>();
+  const scheduleById = new Map(schedules.map((item) => [item.id, item]));
   for (const session of sessions) {
     if (scopedClassMap.has(session.classId)) {
       sessionByScheduleId.set(session.scheduleId, session);
@@ -356,6 +372,7 @@ export function buildAslabDashboardMetrics({
 
   // 6. Verified fine revenue strictly in scope and strictly status === 'paid' within WIB period.
   const verifiedTransactions: DashboardRevenueItem[] = [];
+  const outstandingByKey = new Map<string, DashboardOutstandingBillItem>();
   let verifiedRevenueIdr = 0;
   let pendingBillsCount = 0;
 
@@ -387,6 +404,32 @@ export function buildAslabDashboardMetrics({
     const inLabScope = Boolean(bill.labId && scopedLabIds.has(bill.labId));
     if (!resolvedCourse && !inLabScope) continue;
 
+    if (['unpaid', 'pending', 'failed', 'expired'].includes(bill.status)) {
+      const classId = (bill.sessionId ? sessionById.get(bill.sessionId)?.classId : null)
+        ?? (bill.scheduleId ? scheduleById.get(bill.scheduleId)?.classId : null);
+      const klass = classId ? scopedClassMap.get(classId) : undefined;
+      const practitioner = practitionerByUid.get(bill.studentUid);
+      if (klass && practitioner && Number.isInteger(bill.amountIdr) && bill.amountIdr > 0) {
+        const key = `${bill.studentUid}:${klass.id}`;
+        const existing = outstandingByKey.get(key);
+        if (existing) {
+          existing.amountIdr += bill.amountIdr;
+          existing.billCount += 1;
+        } else {
+          outstandingByKey.set(key, {
+            studentUid: bill.studentUid,
+            studentName: practitioner.name,
+            studentNumber: practitioner.number,
+            classId: klass.id,
+            className: klass.className,
+            courseName: klass.courseName,
+            amountIdr: bill.amountIdr,
+            billCount: 1,
+          });
+        }
+      }
+    }
+
     if (bill.status === 'pending' || bill.status === 'unpaid') {
       pendingBillsCount += 1;
       continue;
@@ -411,6 +454,9 @@ export function buildAslabDashboardMetrics({
     });
   }
   verifiedTransactions.sort((a, b) => b.paidAtMs - a.paidAtMs);
+  const outstandingBills = [...outstandingByKey.values()].sort(
+    (a, b) => b.amountIdr - a.amountIdr || a.studentName.localeCompare(b.studentName, 'id'),
+  );
 
   return {
     period,
@@ -428,6 +474,7 @@ export function buildAslabDashboardMetrics({
     labSummaries,
     periodActivities,
     verifiedTransactions,
+    outstandingBills,
   };
 }
 

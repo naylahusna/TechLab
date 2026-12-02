@@ -48,6 +48,7 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
       schedules: resource.data.activity.schedules,
       sessions: resource.data.activity.sessions,
       bills: resource.data.bills,
+      practitioners: resource.data.practitioners,
       period,
       nowMs,
     });
@@ -156,6 +157,30 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
                     <Text style={styles.kpiValue}>{metrics.uniquePractitioners}</Text>
                     <Text style={styles.meta}>{metrics.totalEnrollments} total penugasan</Text>
                   </View>
+                </View>
+
+                <View style={styles.sectionCard}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.eyebrow}>PRAKTIKAN DENGAN TAGIHAN</Text>
+                    <Text style={styles.meta}>
+                      {metrics.outstandingBills.reduce((count, item) => count + item.billCount, 0)} tagihan
+                    </Text>
+                  </View>
+                  {metrics.outstandingBills.length === 0 ? (
+                    <Text style={styles.mutedCopy}>Tidak ada tagihan yang belum lunas.</Text>
+                  ) : (
+                    metrics.outstandingBills.map((item) => (
+                      <View key={`${item.studentUid}-${item.classId}`} style={styles.rowItem}>
+                        <View style={styles.rowBetween}>
+                          <Text style={styles.itemTitle} numberOfLines={1}>{item.studentName}</Text>
+                          <Text style={styles.outstandingAmount}>{formatIdr(item.amountIdr)}</Text>
+                        </View>
+                        <Text style={styles.meta}>NIM {item.studentNumber}</Text>
+                        <Text style={styles.copy}>{item.courseName} · {item.className}</Text>
+                        <Text style={styles.meta}>{item.billCount} tagihan belum lunas</Text>
+                      </View>
+                    ))
+                  )}
                 </View>
 
                 <ActionButton
@@ -358,6 +383,7 @@ const styles = StyleSheet.create({
   eyebrow: { color: colors.muted, fontSize: 11, fontWeight: '800', letterSpacing: 0.9 },
   itemTitle: { color: colors.navy, fontSize: 15, fontWeight: '800', flex: 1 },
   txAmount: { color: colors.success, fontSize: 16, fontWeight: '800' },
+  outstandingAmount: { color: colors.danger, fontSize: 15, fontWeight: '800' },
   copy: { color: colors.navy, fontSize: 13, lineHeight: 20 },
   mutedCopy: { color: colors.muted, fontSize: 13, lineHeight: 20 },
   meta: { color: colors.muted, fontSize: 12, lineHeight: 18 },
