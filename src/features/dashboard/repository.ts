@@ -1,4 +1,4 @@
-import { collection, onSnapshot, type Firestore, type Unsubscribe } from 'firebase/firestore';
+import { collection, onSnapshot, query, where, type Firestore, type Unsubscribe } from 'firebase/firestore';
 
 import { getFirebaseFirestore } from '../../services/firebase/firestore';
 import {
@@ -20,6 +20,7 @@ export type AslabDashboardSnapshot = {
   labManagers: Record<string, string>;
   activity: LabActivityData;
   bills: PaymentBill[];
+  practitioners: { uid: string; name: string; number: string }[];
 };
 
 export function subscribeAslabDashboard(
@@ -39,6 +40,7 @@ export function subscribeAslabDashboard(
   let activityCached = false;
   let bills: PaymentBill[] | null = null;
   let billsCached = false;
+  let practitioners: { uid: string; name: string; number: string }[] | null = null;
 
   const settingsByCourse = new Map<string, CourseLabSettings | null>();
   const settingsStoppers = new Map<string, Unsubscribe>();
@@ -56,7 +58,8 @@ export function subscribeAslabDashboard(
       labs === null ||
       labManagers === null ||
       activity === null ||
-      bills === null
+      bills === null ||
+      practitioners === null
     ) {
       return;
     }
@@ -71,6 +74,7 @@ export function subscribeAslabDashboard(
         labManagers,
         activity,
         bills,
+        practitioners,
       },
       labsCached || activityCached || billsCached,
     );
@@ -153,6 +157,23 @@ export function subscribeAslabDashboard(
     fail,
   );
 
+  const stopPractitioners = onSnapshot(
+    query(collection(db, 'userDirectory'), where('role', '==', 'praktikan')),
+    (snapshot) => {
+      if (!active || failed) return;
+      practitioners = snapshot.docs.map((item) => {
+        const data = item.data();
+        return {
+          uid: item.id,
+          name: typeof data.name === 'string' ? data.name : '',
+          number: typeof data.number === 'string' ? data.number : '',
+        };
+      });
+      emit();
+    },
+    fail,
+  );
+
   return () => {
     active = false;
     stopCourses();
@@ -160,6 +181,7 @@ export function subscribeAslabDashboard(
     stopManagers();
     stopActivity();
     stopBills();
+    stopPractitioners();
     for (const stop of settingsStoppers.values()) stop();
     settingsStoppers.clear();
   };
