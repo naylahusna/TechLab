@@ -153,3 +153,15 @@ export function billArchiveNotice(bill: PaymentBill): string | null {
   }
   return null;
 }
+
+export function attendanceCorrectionReviewNotice(bill: PaymentBill): string | null {
+  if (!bill.attendanceCorrectionReviewRequired) return null;
+  if (
+    bill.status === 'void' ||
+    bill.reconciliationNote === 'settled-after-void' ||
+    bill.reconciliationNote === 'settled-after-void-and-duplicate'
+  ) {
+    return 'Pembayaran tercatat masuk setelah tagihan dibatalkan karena koreksi presensi menjadi izin. Bukti transaksi tetap tercatat; hubungi pengelola lab untuk meninjau pengembalian dana.';
+  }
+  return 'Presensi telah dikoreksi menjadi izin setelah pembayaran lunas. Pembayaran tetap tercatat; hubungi pengelola lab untuk meninjau pengembalian dana.';
+}

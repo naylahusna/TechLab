@@ -15,6 +15,7 @@ import { paymentApi, paymentApiConfigured } from './client';
 import { useBillDetail } from './hooks';
 import {
   attemptStatusTone,
+  attendanceCorrectionReviewNotice,
   billArchiveNotice,
   billStatusTone,
   resolveBillCheckoutAction,
@@ -64,6 +65,7 @@ export function BillDetailScreen({ billId }: { billId: string }) {
       paymentApiConfigured,
   );
   const archiveNote = bill ? billArchiveNotice(bill) : null;
+  const correctionReviewNote = bill ? attendanceCorrectionReviewNotice(bill) : null;
   // `/tagihan` is Praktikan-only; Aslab reaches bill details from the SRS-20 dashboard.
   const fallbackRoute = isLabAdmin ? '/dashboard-aslab' : '/tagihan';
 
@@ -231,6 +233,11 @@ export function BillDetailScreen({ billId }: { billId: string }) {
               {archiveNote && (
                 <View style={styles.auditNote}>
                   <Text style={styles.auditText}>{archiveNote}</Text>
+                </View>
+              )}
+              {correctionReviewNote && (
+                <View style={styles.auditNote}>
+                  <Text style={styles.auditText}>{correctionReviewNote}</Text>
                 </View>
               )}
               {(bill.duplicatePaymentDetected ||

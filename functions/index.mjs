@@ -18,6 +18,7 @@ import {
 } from './events.mjs';
 import { enqueue, deliver, checkReceipts, maintainDeliveries } from './delivery.mjs';
 import { cleanupDeletedSchedule } from './schedule-cleanup.mjs';
+import { reconcileLateBillForOverride, syncActiveSessionRostersForClass } from './sync.mjs';
 
 initializeApp();
 const db = getFirestore();
@@ -158,6 +159,30 @@ export const notifyAttendanceOverrideChanged = onDocumentWritten(
       event.id,
       attendanceOverrideChanged(before, after, event.params.id, session.data().scheduleId),
     );
+  },
+);
+
+// Keep roster snapshots on active sessions in sync even when the client's
+// best-effort update fails after a class roster transaction has committed.
+export const syncActiveSessionRosters = onDocumentUpdated(
+  { ...options, document: 'classes/{classId}' },
+  async (event) =>
+    syncActiveSessionRostersForClass(db, {
+      classId: event.params.classId,
+      classRef: event.data.after.ref,
+      before: event.data.before.data(),
+      after: event.data.after.data(),
+    }),
+);
+
+// A correction from late attendance to excused voids an unpaid fine. Settled
+// money stays recorded and is flagged for manual reconciliation/refund review.
+export const reconcileLateBillAfterExcusedCorrection = onDocumentWritten(
+  { ...options, document: 'attendanceStatusOverrides/{id}' },
+  async (event) => {
+    const before = event.data?.before.exists ? event.data.before.data() : null;
+    const after = event.data?.after.exists ? event.data.after.data() : null;
+    return reconcileLateBillForOverride(db, before, after);
   },
 );
 

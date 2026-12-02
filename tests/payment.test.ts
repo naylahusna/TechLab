@@ -8,6 +8,7 @@ import {
 } from '../src/features/payment/api';
 import {
   attemptStatusTone,
+  attendanceCorrectionReviewNotice,
   billArchiveNotice,
   billStatusTone,
   filterBills,
@@ -287,4 +288,46 @@ test('SRS-19 / SRS-08: bill and attempt statuses map to shared StatusChip tones'
   assert.equal(attemptStatusTone('failed'), 'danger');
   assert.equal(attemptStatusTone('expired'), 'danger');
   assert.equal(attemptStatusTone('cancelled'), 'neutral');
+});
+
+test('attendance correction review flag parses cleanly and builds accurate refund notices for both timelines', () => {
+  const paidBeforeCorrection = parseBillDocument('b-paid-corr', {
+    studentUid: 'u1',
+    amountIdr: 15000,
+    paidAmountIdr: 15000,
+    status: 'paid',
+    attendanceCorrectionReviewRequired: true,
+  });
+  assert.equal(paidBeforeCorrection.attendanceCorrectionReviewRequired, true);
+  assert.equal(paidBeforeCorrection.voidReason, null);
+  assert.match(
+    attendanceCorrectionReviewNotice(paidBeforeCorrection) ?? '',
+    /setelah pembayaran lunas/i,
+  );
+
+  const settledAfterExcusedVoid = parseBillDocument('b-void-corr', {
+    studentUid: 'u1',
+    amountIdr: 15000,
+    paidAmountIdr: 15000,
+    paidOrderId: 'TLB-LATE-01',
+    status: 'void',
+    voidReason: 'attendance-corrected-to-excused',
+    reconciliationNote: 'settled-after-void',
+    attendanceCorrectionReviewRequired: true,
+  });
+  assert.equal(settledAfterExcusedVoid.attendanceCorrectionReviewRequired, true);
+  assert.equal(settledAfterExcusedVoid.voidReason, 'attendance-corrected-to-excused');
+  assert.match(
+    attendanceCorrectionReviewNotice(settledAfterExcusedVoid) ?? '',
+    /setelah tagihan dibatalkan karena koreksi presensi menjadi izin/i,
+  );
+
+  const scheduleDeletedSettled = parseBillDocument('b-void-sched', {
+    studentUid: 'u1',
+    amountIdr: 15000,
+    status: 'void',
+    reconciliationNote: 'settled-after-void',
+  });
+  assert.equal(scheduleDeletedSettled.attendanceCorrectionReviewRequired, false);
+  assert.equal(attendanceCorrectionReviewNotice(scheduleDeletedSettled), null);
 });
