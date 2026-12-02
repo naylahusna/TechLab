@@ -60,7 +60,9 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
   const [floor, setFloor] = useState('');
   const [formError, setFormError] = useState('');
 
-  // Archive & feedback state
+  // Course tolerance & feedback state
+  const [graceMinutes, setGraceMinutes] = useState('');
+  const [graceSavedNote, setGraceSavedNote] = useState('');
   const [archiveTarget, setArchiveTarget] = useState<LabLocation | null>(null);
   const [archiveImpact, setArchiveImpact] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,6 +92,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
       (value) => {
         setSettings(value);
         setSettingsCourseLoaded(selectedCourse);
+        setGraceMinutes(value?.graceMinutes == null ? '' : String(value.graceMinutes));
       },
       (e) => setNotice({ title: 'Gagal Memuat Pengaturan', message: e.message }),
     );
@@ -170,6 +173,8 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
 
   function changeCourse(course: string) {
     setCourseName(course);
+    setGraceMinutes('');
+    setGraceSavedNote('');
   }
 
   function openCreateModal() {
@@ -238,11 +243,19 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
     }
   }
 
-  async function updateSettings(change: { labId: string; linked: boolean }) {
+  async function updateSettings(change: { graceMinutes: number } | { labId: string; linked: boolean }) {
     if (busy || !selectedCourse) return;
     setBusy(true);
+    setGraceSavedNote('');
     try {
       await saveCourseLabSettings(selectedCourse, change);
+      if ('graceMinutes' in change) {
+        setGraceSavedNote(
+          change.graceMinutes === 0
+            ? `Toleransi ${selectedCourse} disimpan: 0 menit (tanpa toleransi).`
+            : `Toleransi ${selectedCourse} disimpan: ${change.graceMinutes} menit.`,
+        );
+      }
     } catch (cause) {
       setNotice({
         title: 'Pengaturan Gagal Disimpan',
@@ -251,6 +264,17 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
     } finally {
       setBusy(false);
     }
+  }
+
+  function saveGrace() {
+    if (!graceMinutes.trim()) {
+      setNotice({
+        title: 'Toleransi Belum Diisi',
+        message: 'Isi toleransi dalam menit bulat. Gunakan 0 jika tidak ada toleransi keterlambatan.',
+      });
+      return;
+    }
+    void updateSettings({ graceMinutes: Number(graceMinutes) });
   }
 
   async function previewArchive(item: LabLocation) {
@@ -292,7 +316,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
     <View style={styles.page}>
       <ScreenHeader
         title="Laboratorium"
-        subtitle="Kelola lab bersama, radius presensi, dan tautan lab per mata kuliah."
+        subtitle="Kelola lab bersama, radius presensi, dan toleransi per mata kuliah."
         roleLabel="Aslab"
         greeting={profileName}
         initials={initialsFor(profileName)}
@@ -304,7 +328,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.sectionLabel}>MATA KULIAH</Text>
+        <Text style={styles.sectionLabel}>MATA KULIAH & TOLERANSI KETERLAMBATAN</Text>
         <View style={styles.card}>
           <Text style={styles.heading}>Pilih Mata Kuliah</Text>
           {courses.length === 0 ? (
@@ -331,6 +355,50 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
                   </Pressable>
                 );
               })}
+            </View>
+          )}
+
+          {!!selectedCourse && (
+            <View style={styles.graceBox}>
+              <Text style={styles.graceTitle}>Batas keterlambatan · {selectedCourse}</Text>
+              <Text style={styles.muted}>
+                Berlaku khusus untuk mata kuliah ini meski berbagi lab fisik yang sama (isi 0 jika
+                tanpa toleransi).
+              </Text>
+              <View style={styles.graceRow}>
+                <View style={styles.graceInputWrap}>
+                  <TextInput
+                    accessibilityLabel="Toleransi mata kuliah (menit)"
+                    value={graceMinutes}
+                    onChangeText={(value) => {
+                      setGraceMinutes(value);
+                      setGraceSavedNote('');
+                    }}
+                    keyboardType="number-pad"
+                    placeholder="Contoh: 10"
+                    placeholderTextColor={colors.muted}
+                    editable={!busy && !importBusy}
+                    style={styles.input}
+                  />
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy || importBusy || !selectedCourse}
+                  onPress={saveGrace}
+                  style={({ pressed }) => [
+                    styles.graceSaveBtn,
+                    (busy || importBusy) && styles.disabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.graceSaveText}>Simpan</Text>
+                </Pressable>
+              </View>
+              {!!graceSavedNote && (
+                <View style={styles.successBanner}>
+                  <Text style={styles.successText}>{graceSavedNote}</Text>
+                </View>
+              )}
             </View>
           )}
         </View>
@@ -776,6 +844,27 @@ const styles = StyleSheet.create({
   courseChipText: { color: colors.navy, fontSize: 13, fontWeight: '700' },
   courseChipTextActive: { color: colors.white },
 
+  graceBox: {
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+    paddingTop: 12,
+    gap: 8,
+  },
+  graceTitle: { color: colors.navy, fontSize: 14, fontWeight: '800' },
+  graceRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  graceInputWrap: { flex: 1 },
+  graceSaveBtn: {
+    backgroundColor: colors.lime,
+    borderWidth: 1,
+    borderColor: '#CFE685',
+    borderRadius: 12,
+    paddingHorizontal: 18,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  graceSaveText: { color: colors.navy, fontSize: 14, fontWeight: '800' },
+
   quickActions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -908,6 +997,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
     fontSize: 14,
   },
+  successBanner: {
+    backgroundColor: '#F0F9F1',
+    borderWidth: 1,
+    borderColor: '#CBE6CE',
+    borderRadius: 12,
+    padding: 10,
+  },
+  successText: { color: colors.success, fontSize: 12, fontWeight: '700' },
   errorBanner: {
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
