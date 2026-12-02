@@ -3,6 +3,7 @@ import { FlatList, StyleSheet, View } from 'react-native';
 import { EmptyState } from '../components/EmptyState';
 import { ScreenHeader, type ScreenSummaryItem } from '../components/ScreenHeader';
 import { SessionCard } from '../components/SessionCard';
+import { useTabBarScroll } from '../../../core/tab-bar-scroll';
 import { sortSessionsForSchedule } from '../lib/session-sort';
 import { colors, spacing } from '../theme';
 import type { SessionListItem } from '../types';
@@ -24,6 +25,7 @@ export function JadwalScreen({
   onOpenSession,
 }: JadwalScreenProps) {
   const isEmpty = sessions.length === 0;
+  const onScroll = useTabBarScroll();
   const sortedSessions = sortSessionsForSchedule(sessions);
   const openCount = sessions.filter((session) => session.status === 'dibuka').length;
 
@@ -40,18 +42,22 @@ export function JadwalScreen({
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader
-        title="Jadwal Praktikum"
-        subtitle="Pilih sesi untuk melihat status dan melakukan presensi."
-        greeting={praktikanName}
-        initials={praktikanInitials}
-        summary={summary}
-      />
-
       <FlatList
         data={sortedSessions}
         keyExtractor={(item) => item.id}
         contentContainerStyle={isEmpty ? styles.emptyContent : styles.listContent}
+        ListHeaderComponent={
+          <ScreenHeader
+            title="Jadwal Praktikum"
+            subtitle="Pilih sesi untuk melihat status dan melakukan presensi."
+            greeting={praktikanName}
+            initials={praktikanInitials}
+            summary={summary}
+          />
+        }
+        ListHeaderComponentStyle={styles.listHeader}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         ListEmptyComponent={
           <EmptyState
             icon="jadwal"
@@ -80,16 +86,15 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
     paddingBottom: spacing.xxxl,
   },
   emptyContent: {
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xxl,
     paddingBottom: spacing.xxxl,
   },
+  listHeader: { marginHorizontal: -spacing.lg, marginBottom: spacing.lg },
   separator: {
     height: spacing.lg,
   },

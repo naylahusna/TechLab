@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { StatusChip } from '../../components/StatusChip';
 import { Text } from '../../components/Text';
+import { useTabBarScroll } from '../../core/tab-bar-scroll';
 import { roleLabels } from '../../core/roles';
 import { colors, radius, spacing } from '../../theme/tokens';
 import { useAuth } from '../auth/AuthProvider';
@@ -30,6 +31,7 @@ export function BillListScreen({ embeddedInTab = false }: { embeddedInTab?: bool
 
   const summary = summarizeBills(resource.data);
   const filteredBills = filterBills(resource.data, activeFilter);
+  const onScroll = useTabBarScroll();
   const activeOutstandingIdr = summary.unpaidTotalIdr + summary.pendingTotalIdr;
   const activeOutstandingCount = summary.unpaidCount + summary.pendingCount;
 
@@ -54,7 +56,7 @@ export function BillListScreen({ embeddedInTab = false }: { embeddedInTab?: bool
           }}
         />
       )}
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} onScroll={onScroll} scrollEventThrottle={16}>
         {resource.status === 'loading' && <LoadingState message="Memuat daftar tagihan…" />}
         {resource.status === 'error' && (
           <ErrorState

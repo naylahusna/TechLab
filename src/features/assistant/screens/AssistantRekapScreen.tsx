@@ -1,6 +1,7 @@
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
 import { Text } from '../../../components/Text';
+import { useTabBarScroll } from '../../../core/tab-bar-scroll';
 import { ScreenHeader } from '../../practitioner/components/ScreenHeader';
 import { AssistantBadge } from '../components/AssistantBadge';
 import { AssistantEmptyState } from '../components/AssistantEmptyState';
@@ -23,6 +24,7 @@ export function AssistantRekapScreen({
   onSelectSession,
 }: AssistantRekapScreenProps) {
   const sortedItems = sortAssistantRecaps(items);
+  const onScroll = useTabBarScroll();
   const isEmpty = sortedItems.length === 0;
 
   const totalAttendees = sortedItems.reduce((acc, curr) => acc + curr.summary.present, 0);
@@ -55,6 +57,8 @@ export function AssistantRekapScreen({
         keyExtractor={(item) => item.session.id}
         contentContainerStyle={isEmpty ? styles.emptyContent : styles.listContent}
         ListEmptyComponent={<AssistantEmptyState kind="rekap" />}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         renderItem={({ item }) => {
           const tone = getSessionStatusTone(item.session.status);

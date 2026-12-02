@@ -7,6 +7,7 @@ import { ActionButton } from '../../components/ActionButton';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
 import { StatusChip } from '../../components/StatusChip';
 import { Text } from '../../components/Text';
+import { useTabBarScroll } from '../../core/tab-bar-scroll';
 import { roleLabels } from '../../core/roles';
 import { colors, radius, spacing } from '../../theme/tokens';
 import { FormField } from '../auth/AuthForm';
@@ -209,6 +210,7 @@ export function AdminUsersPanel({
   embedded?: boolean;
 }) {
   const { users, fromCache, loadError, counts, reload } = resource;
+  const onScroll = useTabBarScroll();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('semua');
   const [pending, setPending] = useState<RoleChange | null>(null);
@@ -340,6 +342,8 @@ export function AdminUsersPanel({
         contentContainerStyle={embedded ? styles.embeddedContent : styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
       >
         <View style={styles.searchCard}>
           <FormField label="Cari nama atau NIM / ID" value={query} onChangeText={setQuery} />

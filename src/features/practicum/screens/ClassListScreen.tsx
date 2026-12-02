@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Text } from '../../../components/Text';
+import { useTabBarScroll } from '../../../core/tab-bar-scroll';
 import { colors as themeColors } from '../../../theme/tokens';
 import { useAuth } from '../../auth/AuthProvider';
 import { ScreenHeader, type ScreenSummaryItem } from '../../practitioner/components/ScreenHeader';
@@ -60,6 +61,7 @@ export function ClassListPanel({
 }: ClassListPanelProps) {
   const router = useRouter();
   const profile = useAuth().profile;
+  const onScroll = useTabBarScroll();
   const isAslab = profile?.role === 'admin';
   const [selectedCourse, setSelectedCourse] = useState<string>('ALL');
   const {
@@ -185,6 +187,8 @@ export function ClassListPanel({
           ]}
           ItemSeparatorComponent={() => <View style={styles.separator} />}
           ListHeaderComponent={hasListHeader ? listHeader : undefined}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
           renderItem={({ item }) => (
             <ClassCard item={item} onPress={() => openClass(item.id)} />
           )}

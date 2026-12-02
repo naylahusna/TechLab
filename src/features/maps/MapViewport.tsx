@@ -1,5 +1,7 @@
-import { useEffect, useRef } from 'react';
-import { Linking } from 'react-native';
+import { Asset } from 'expo-asset';
+import * as FileSystem from 'expo-file-system/legacy';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
 import { mapDocument } from './map-document';
@@ -10,8 +12,6 @@ const attributionUrls = new Set([
   'https://www.openmaptiles.org/',
   'https://www.openstreetmap.org/copyright',
 ]);
-const source = { html: mapDocument() };
-
 function sendState(view: WebView<unknown>, state: MapState) {
   const serialized = JSON.stringify(state).replace(/</g, '\\u003c');
   view.injectJavaScript(`window.techLabUpdateMap?.(${serialized}); true;`);
@@ -20,9 +20,31 @@ function sendState(view: WebView<unknown>, state: MapState) {
 export function MapViewport({ state, onSelect }: MapViewportProps) {
   const view = useRef<WebView<unknown>>(null);
   const ready = useRef(false);
+  const [markerImageSrc, setMarkerImageSrc] = useState<string | null>(null);
+  const source = useMemo(
+    () => ({ html: mapDocument(markerImageSrc ?? '') }),
+    [markerImageSrc],
+  );
+
+  useEffect(() => {
+    let active = true;
+    void Asset.fromModule(require('../../../assets/techlab-map-marker.png'))
+      .downloadAsync()
+      .then((asset) => FileSystem.readAsStringAsync(asset.localUri!, {
+        encoding: FileSystem.EncodingType.Base64,
+      }))
+      .then((base64) => { if (active) setMarkerImageSrc(`data:image/png;base64,${base64}`); })
+      .catch(() => { if (active) setMarkerImageSrc(''); });
+    return () => { active = false; };
+  }, []);
+
   useEffect(() => {
     if (ready.current && view.current) sendState(view.current, state);
   }, [state]);
+
+  if (markerImageSrc === null) {
+    return <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator /></View>;
+  }
 
   return (
     <WebView<unknown>

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
 import { Text } from '../../../components/Text';
+import { useTabBarScroll } from '../../../core/tab-bar-scroll';
 import { EmptyState } from '../components/EmptyState';
 import { HistoryCard } from '../components/HistoryCard';
 import { ScreenHeader, type ScreenSummaryItem } from '../components/ScreenHeader';
@@ -35,6 +36,7 @@ export function RiwayatScreen({
   syncBanner,
 }: RiwayatScreenProps) {
   const isEmpty = items.length === 0;
+  const onScroll = useTabBarScroll();
   const sortedItems = sortHistoryByDate(items);
   const presentCount = items.filter((item) => item.status === 'hadir').length;
   const absentCount = items.filter((item) => item.status === 'tidak-hadir').length;
@@ -158,6 +160,8 @@ export function RiwayatScreen({
                   message="Catatan kehadiran akan muncul setelah kamu mengikuti sesi praktikum."
                 />
               }
+              onScroll={onScroll}
+              scrollEventThrottle={16}
               ItemSeparatorComponent={() => <View style={styles.separator} />}
               renderItem={({ item }) => <HistoryCard item={item} />}
               showsVerticalScrollIndicator={false}

@@ -1,5 +1,6 @@
 import { FlatList, StyleSheet, View } from 'react-native';
 
+import { useTabBarScroll } from '../../../core/tab-bar-scroll';
 import { ScreenHeader, type ScreenSummaryItem } from '../../practitioner/components/ScreenHeader';
 import { AssistantEmptyState } from '../components/AssistantEmptyState';
 import { AssistantSessionCard } from '../components/AssistantSessionCard';
@@ -23,6 +24,7 @@ export function AssistantJadwalScreen({
   onManageClasses,
 }: AssistantJadwalScreenProps) {
   const isEmpty = sessions.length === 0;
+  const onScroll = useTabBarScroll();
   const sortedSessions = sortAssistantSessions(sessions);
   const openCount = sessions.filter((session) => session.status === 'open').length;
 
@@ -39,20 +41,24 @@ export function AssistantJadwalScreen({
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader
-        title="Selamat datang!"
-        roleLabel="Asprak"
-        greeting={assistantName}
-        initials={assistantInitials}
-        summary={summary}
-        actionLabel={onManageClasses ? 'Kelas & jadwal saya' : undefined}
-        onAction={onManageClasses}
-      />
-
       <FlatList
         data={sortedSessions}
         keyExtractor={(item) => item.id}
         contentContainerStyle={isEmpty ? styles.emptyContent : styles.listContent}
+        ListHeaderComponent={
+          <ScreenHeader
+            title="Selamat datang!"
+            roleLabel="Asprak"
+            greeting={assistantName}
+            initials={assistantInitials}
+            summary={summary}
+            actionLabel={onManageClasses ? 'Kelas & jadwal saya' : undefined}
+            onAction={onManageClasses}
+          />
+        }
+        ListHeaderComponentStyle={styles.listHeader}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         ListEmptyComponent={<AssistantEmptyState kind="jadwal" />}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         renderItem={({ item }) => (
@@ -74,16 +80,15 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
     paddingBottom: spacing.xxxl,
   },
   emptyContent: {
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xxl,
     paddingBottom: spacing.xxxl,
   },
+  listHeader: { marginHorizontal: -spacing.lg, marginBottom: spacing.lg },
   separator: {
     height: spacing.lg,
   },

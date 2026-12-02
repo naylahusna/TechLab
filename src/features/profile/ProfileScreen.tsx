@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Redirect, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/Text';
+import { useTabBarScroll } from '../../core/tab-bar-scroll';
 import { ActionButton } from '../../components/ActionButton';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
 import { useAuth } from '../auth/AuthProvider';
@@ -15,6 +16,7 @@ import { ScreenHeader } from '../practitioner/components/ScreenHeader';
 
 export function ProfileScreen() {
   const auth = useAuth();
+  const onScroll = useTabBarScroll();
   const router = useRouter();
   const [draft, setDraft] = useState<{ name: string; number: string } | null>(null);
   const name = draft?.name ?? auth.profile?.name ?? '';
@@ -71,6 +73,8 @@ export function ProfileScreen() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
       >
         <View style={styles.card}>
         <Text style={styles.role}>{roleLabels[auth.profile.role]}</Text>
