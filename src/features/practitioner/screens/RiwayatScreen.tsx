@@ -11,14 +11,19 @@ type RiwayatScreenProps = {
   items: RiwayatItem[];
   praktikanName?: string;
   praktikanInitials?: string;
+  onBack?: () => void;
 };
 
 /** Riwayat kehadiran pribadi (SRS-20) dengan kondisi kosong (SRS-23). */
-export function RiwayatScreen({ items, praktikanName, praktikanInitials }: RiwayatScreenProps) {
-  const isEmpty = items.length === 0;
-  const sortedItems = sortHistoryByDate(items);
-  const presentCount = items.filter((item) => item.status === 'hadir').length;
-  const absentCount = items.filter((item) => item.status === 'tidak-hadir').length;
+export function RiwayatScreen({ items, praktikanName, praktikanInitials, onBack }: RiwayatScreenProps) {
+  const visibleItems = items.filter(
+    (item) => item.status === 'hadir' || item.status === 'tidak-hadir' || item.status === 'izin',
+  );
+  const isEmpty = visibleItems.length === 0;
+  const sortedItems = sortHistoryByDate(visibleItems);
+  const presentCount = visibleItems.filter((item) => item.status === 'hadir').length;
+  const absentCount = visibleItems.filter((item) => item.status === 'tidak-hadir').length;
+  const approvedLeaveCount = visibleItems.filter((item) => item.status === 'izin').length;
 
   const summary: ScreenSummaryItem[] | undefined = isEmpty
     ? undefined
@@ -33,16 +38,23 @@ export function RiwayatScreen({ items, praktikanName, praktikanInitials }: Riway
           label: 'tidak hadir',
           tone: absentCount > 0 ? 'danger' : 'light',
         },
+        {
+          value: String(approvedLeaveCount),
+          label: 'izin diterima',
+          tone: approvedLeaveCount > 0 ? 'success' : 'light',
+        },
       ];
 
   return (
     <View style={styles.screen}>
       <ScreenHeader
         title="Riwayat Kehadiran"
-        subtitle="Ringkasan presensi dan izin pada sesi praktikummu."
+        subtitle="Riwayat hadir, tidak hadir, dan izin yang diterima."
         greeting={praktikanName}
         initials={praktikanInitials}
         summary={summary}
+        actionLabel={onBack ? 'Kembali ke jadwal' : undefined}
+        onAction={onBack}
       />
 
       <FlatList
@@ -53,7 +65,7 @@ export function RiwayatScreen({ items, praktikanName, praktikanInitials }: Riway
           <EmptyState
             icon="catatan"
             title="Belum ada riwayat"
-            message="Catatan kehadiran akan muncul setelah kamu mengikuti sesi praktikum."
+            message="Riwayat hadir, tidak hadir, dan izin yang diterima akan muncul di sini."
           />
         }
         ItemSeparatorComponent={() => <View style={styles.separator} />}
