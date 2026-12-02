@@ -22,7 +22,11 @@ export function NotificationRegistration() {
       if (state === 'active' && pushStatus.getSnapshot() !== 'loading') register();
     });
     const subscriptions: { remove(): void }[] = [];
-    if (Platform.OS !== 'web' && Constants.appOwnership !== 'expo') {
+    if (
+      Platform.OS !== 'web' &&
+      Constants.appOwnership !== 'expo' &&
+      Constants.executionEnvironment !== 'storeClient'
+    ) {
       void import('expo-notifications')
         .then(async (n) => {
           if (!active) return;

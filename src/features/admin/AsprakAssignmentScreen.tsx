@@ -7,6 +7,13 @@ import { ConfirmationModal } from '../../components/ConfirmationModal';
 import { NoticeModal } from '../../components/NoticeModal';
 import { Text } from '../../components/Text';
 import { colors, radius, spacing } from '../../theme/tokens';
+import { resolveCourseLabs } from '../assistant/lab-location-policy';
+import {
+  watchCourseLabSettings,
+  watchLabLocations,
+  type CourseLabSettings,
+  type LabLocation,
+} from '../assistant/lab-locations';
 import { FormField } from '../auth/AuthForm';
 import type { UserProfile } from '../auth/model';
 import { CsvImport } from '../imports/CsvImport';
@@ -52,6 +59,49 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
     assistant: UserProfile;
     target: PracticumClass;
   } | null>(null);
+  const [labs, setLabs] = useState<LabLocation[]>([]);
+  const [courseSettings, setCourseSettings] = useState<CourseLabSettings | null>(null);
+
+  const needsRosterLab = Boolean(item && !item.archivedAt && !item.labId);
+  const courseName = item?.courseName ?? '';
+
+  useEffect(() => {
+    if (!needsRosterLab) return;
+    return watchLabLocations(setLabs, (cause) =>
+      setNotice({ title: 'Gagal Memuat Lab', message: cause.message }),
+    );
+  }, [needsRosterLab]);
+
+  useEffect(() => {
+    if (!needsRosterLab || !courseName) return;
+    return watchCourseLabSettings(courseName, setCourseSettings, (cause) =>
+      setNotice({ title: 'Gagal Memuat Pengaturan Lab', message: cause.message }),
+    );
+  }, [needsRosterLab, courseName]);
+
+  const courseLabs = useMemo(() => {
+    if (!needsRosterLab || !courseName) return [];
+    const labIds = courseSettings?.courseName === courseName ? courseSettings.labIds : undefined;
+    return resolveCourseLabs(labs, courseName, labIds);
+  }, [needsRosterLab, courseName, labs, courseSettings]);
+
+  async function chooseRosterLab(labId: string) {
+    if (busy || importBusy) return;
+    setBusy(true);
+    setSuccessMessage('');
+    try {
+      await getPracticumRepository().setRosterLab(classId, labId);
+      await reload();
+      setSuccessMessage('Lab roster berhasil ditetapkan. Kamu bisa langsung menugaskan Asprak.');
+    } catch (cause) {
+      setNotice({
+        title: 'Gagal Menetapkan Lab Roster',
+        message: cause instanceof Error ? cause.message : 'Lab roster gagal disimpan.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(
     () =>
@@ -315,16 +365,29 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
 
       {item && !item.archivedAt && !item.labId && (
         <View style={[styles.card, styles.warningCard]}>
-          <Text style={styles.warningTitle}>Lab roster belum ditetapkan</Text>
+          <Text style={styles.warningTitle}>Tetapkan Lab Roster</Text>
           <Text style={styles.muted}>
-            Tetapkan lab roster kelas terlebih dahulu di menu Kelola Peserta sebelum menugaskan
-            Asprak.
+            {courseLabs.length > 0
+              ? 'Pilih lab roster untuk kelas ini agar kamu bisa langsung menugaskan Asprak.'
+              : 'Belum ada lab yang tertaut ke mata kuliah ini. Tautkan lab terlebih dahulu di tab Lab.'}
           </Text>
-          <ActionButton
-            title="Buka Kelola Peserta"
-            secondary
-            onPress={() => router.push(`/kelas/${classId}/peserta`)}
-          />
+          {courseLabs.length > 0 ? (
+            courseLabs.map((lab) => (
+              <ActionButton
+                key={lab.id}
+                title={`Gunakan ${lab.name}`}
+                secondary
+                disabled={busy || importBusy}
+                onPress={() => void chooseRosterLab(lab.id)}
+              />
+            ))
+          ) : (
+            <ActionButton
+              title="Buka Tab Lab"
+              secondary
+              onPress={() => router.push('/lokasi')}
+            />
+          )}
         </View>
       )}
 

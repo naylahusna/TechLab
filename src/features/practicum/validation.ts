@@ -5,15 +5,19 @@ import type {
 } from './types';
 
 const ID_PATTERN = /^[A-Za-z0-9.-]{1,64}$/;
+const LAB_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const NUMBER_PATTERN = /^[A-Za-z0-9.-]{1,32}$/;
 
 export function validateClassInput(input: PracticumClassInput) {
   const className = input.className.trim();
   const courseName = input.courseName.trim();
+  const labId = input.labId?.trim();
   if (className.length < 1 || className.length > 100)
     throw new Error('Nama kelas harus terdiri dari 1–100 karakter.');
   if (courseName.length < 1 || courseName.length > 100)
     throw new Error('Nama mata kuliah harus terdiri dari 1–100 karakter.');
+  if (input.labId !== undefined && (!labId || !LAB_ID_PATTERN.test(labId)))
+    throw new Error('ID lab roster tidak valid.');
   const assistantIds = input.assistantIds
     ? Array.from(new Set(input.assistantIds.map((id) => id.trim()).filter(Boolean)))
     : undefined;
@@ -21,7 +25,7 @@ export function validateClassInput(input: PracticumClassInput) {
     throw new Error('Minimal satu asisten harus ditunjuk.');
   if (assistantIds && assistantIds.length > 20)
     throw new Error('Maksimal 20 asisten per kelas.');
-  return { className, courseName, assistantIds };
+  return { className, courseName, assistantIds, ...(labId ? { labId } : {}) };
 }
 
 export function validateParticipantInput(input: PracticumParticipantInput) {

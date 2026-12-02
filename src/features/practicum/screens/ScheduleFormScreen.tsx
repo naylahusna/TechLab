@@ -68,6 +68,7 @@ export function ScheduleFormScreen({
   const [courseSettingsLoaded, setCourseSettingsLoaded] = useState(false);
   const [originalLocation, setOriginalLocation] = useState('');
   const [originalLabId, setOriginalLabId] = useState<string>();
+  const [rosterLabName, setRosterLabName] = useState('');
   const [labOptions, setLabOptions] = useState<LabLocation[]>([]);
   const [labLoadError, setLabLoadError] = useState('');
   const [now, setNow] = useState(() => new Date());
@@ -103,7 +104,13 @@ export function ScheduleFormScreen({
       setCourseName(course.courseName);
       const refresh = () => {
         if (!active || failed || !items || settings === undefined) return;
-        setLabOptions(resolveCourseLabs(items, course.courseName, settings?.labIds));
+        const resolved = resolveCourseLabs(items, course.courseName, settings?.labIds);
+        setLabOptions(resolved);
+        const rosterLab = course.labId ? resolved.find((lab) => lab.id === course.labId) : undefined;
+        setRosterLabName(rosterLab?.name ?? '');
+        if (mode === 'create' && rosterLab) {
+          setLocation((current) => current || rosterLab.name);
+        }
         setCourseSettings(settings);
         setCourseSettingsLoaded(true);
         setLabLoadError('');
@@ -116,7 +123,7 @@ export function ScheduleFormScreen({
       stopLabs?.();
       stopSettings?.();
     };
-  }, [classId]);
+  }, [classId, mode]);
 
   const selectedLab = labOptions.find((lab) =>
     originalLabId && location === originalLocation && lab.id === originalLabId
@@ -403,6 +410,11 @@ export function ScheduleFormScreen({
               disabled={submitting}
               emptyMessage={labLoadError || 'Belum ada lokasi di koleksi labLocations. Tambahkan lokasi terlebih dahulu.'}
             />
+            {mode === 'create' && rosterLabName ? (
+              <Text style={styles.note}>
+                Default mengikuti lab roster kelas ({rosterLabName}). Ubah jika jadwal ini pindah lab sementara.
+              </Text>
+            ) : null}
             {labLoadError ? <Text accessibilityRole="alert" style={styles.error}>{labLoadError}</Text> : null}
             {selectedLab && <View style={styles.attendanceSettings}>
               <Text style={styles.settingsTitle}>Pengaturan presensi jadwal</Text>

@@ -1,10 +1,11 @@
 import { Redirect } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActionButton } from '../../components/ActionButton';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
+import { StatusChip } from '../../components/StatusChip';
 import { Text } from '../../components/Text';
 import { roleLabels } from '../../core/roles';
 import { colors, radius, spacing } from '../../theme/tokens';
@@ -12,7 +13,7 @@ import { FormField } from '../auth/AuthForm';
 import { useAuth } from '../auth/AuthProvider';
 import { authErrorMessage, rejectionReasonLabels, type UserProfile } from '../auth/model';
 import { initialsFor } from '../practicum/profile-view';
-import { ScreenHeader } from '../practitioner/components/ScreenHeader';
+import { ScreenHeader, type ScreenSummaryItem } from '../practitioner/components/ScreenHeader';
 import {
   changeUserRole,
   getTrackedAsprakClassIds,
@@ -28,11 +29,91 @@ const filters = [
   { value: 'asisten', label: 'Asprak aktif' },
   { value: 'riwayat', label: 'Riwayat' },
 ] as const;
-type Filter = typeof filters[number]['value'];
+type Filter = (typeof filters)[number]['value'];
 
 const NO_CLASS_CHOICE = '__no_class__';
 
 type ActionVariant = 'primary' | 'outlineDanger' | 'outlineMuted';
+
+export type AdminUserCounts = {
+  waiting: number;
+  activeAsprak: number;
+  practitioners: number;
+  history: number;
+  activeAll: number;
+};
+
+export function useAdminUsers() {
+  const [users, setUsers] = useState<UserProfile[] | null>(null);
+  const [fromCache, setFromCache] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(
+    () =>
+      watchUsers(
+        (accounts, cached) => {
+          setLoadError('');
+          setUsers(accounts);
+          setFromCache(cached);
+        },
+        (error) => {
+          setUsers(null);
+          setLoadError(authErrorMessage(error));
+        },
+      ),
+    [attempt],
+  );
+
+  const counts = useMemo<AdminUserCounts>(() => {
+    const list = users ?? [];
+    let waiting = 0;
+    let activeAsprak = 0;
+    let practitioners = 0;
+    let history = 0;
+    let activeAll = 0;
+    for (const user of list) {
+      if (user.role === 'asprak_ditolak' || user.role === 'asprak_dicabut') {
+        history += 1;
+      } else {
+        activeAll += 1;
+        if (user.role === 'calon_asprak') waiting += 1;
+        else if (user.role === 'asisten') activeAsprak += 1;
+        else if (user.role === 'praktikan') practitioners += 1;
+      }
+    }
+    return { waiting, activeAsprak, practitioners, history, activeAll };
+  }, [users]);
+
+  const reload = useCallback(() => {
+    setLoadError('');
+    setAttempt((value) => value + 1);
+  }, []);
+
+  return { users, fromCache, loadError, counts, reload };
+}
+
+export type AdminUsersResource = ReturnType<typeof useAdminUsers>;
+
+export function buildAdminUsersHeaderSummary(
+  users: readonly UserProfile[] | null,
+  counts: AdminUserCounts,
+): ScreenSummaryItem[] | undefined {
+  if (users === null) return undefined;
+  return [
+    {
+      value: String(counts.waiting),
+      label: 'menunggu',
+      tone: counts.waiting > 0 ? 'danger' : 'light',
+    },
+    {
+      value: String(counts.activeAsprak),
+      label: 'asprak aktif',
+      tone: counts.activeAsprak > 0 ? 'success' : 'light',
+    },
+    { value: String(counts.practitioners), label: 'praktikan' },
+  ];
+}
 
 function availableActions({ role, rejectionReason }: UserProfile) {
   if (role === 'calon_asprak') {
@@ -74,19 +155,23 @@ function availableActions({ role, rejectionReason }: UserProfile) {
   return [];
 }
 
-function roleBadgeStyle(role: UserProfile['role']) {
+function roleVisual(role: UserProfile['role']): {
+  tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+  avatarBg: string;
+  avatarText: string;
+} {
   switch (role) {
     case 'asisten':
-      return { bg: colors.lime, text: colors.navy, accent: colors.success, avatarBg: '#EAF7DE' };
+      return { tone: 'success', avatarBg: colors.lime, avatarText: colors.success };
     case 'calon_asprak':
-      return { bg: colors.peach, text: '#8C4310', accent: '#E07A2B', avatarBg: '#FFF1E3' };
+      return { tone: 'warning', avatarBg: colors.lavender, avatarText: colors.navy };
     case 'asprak_ditolak':
     case 'asprak_dicabut':
-      return { bg: '#FCE8E8', text: colors.danger, accent: colors.danger, avatarBg: '#FCE8E8' };
+      return { tone: 'danger', avatarBg: colors.peach, avatarText: colors.danger };
     case 'admin':
-      return { bg: colors.navy, text: colors.white, accent: colors.navy, avatarBg: '#E6ECF8' };
+      return { tone: 'info', avatarBg: colors.paleBlue, avatarText: colors.blue };
     default:
-      return { bg: colors.paleBlue, text: colors.blue, accent: colors.blue, avatarBg: colors.paleBlue };
+      return { tone: 'info', avatarBg: colors.paleBlue, avatarText: colors.blue };
   }
 }
 
@@ -94,12 +179,36 @@ export function AdminUsersScreen() {
   const { profile } = useAuth();
   if (!profile) return <Redirect href="/" />;
   if (profile.role !== 'admin') return <Redirect href="/jadwal" />;
-  return <UserDirectory key={profile.uid} profileName={profile.name} />;
+  return <AdminUsersStandalone key={profile.uid} profileName={profile.name} />;
 }
 
-function UserDirectory({ profileName }: { profileName: string }) {
-  const [users, setUsers] = useState<UserProfile[] | null>(null);
-  const [fromCache, setFromCache] = useState(true);
+function AdminUsersStandalone({ profileName }: { profileName: string }) {
+  const resource = useAdminUsers();
+  const summary = buildAdminUsersHeaderSummary(resource.users, resource.counts);
+
+  return (
+    <View style={styles.page}>
+      <ScreenHeader
+        title="Kelola Pengguna"
+        subtitle="Tinjau pengajuan Asprak dan kelola akses akun TechLab."
+        roleLabel="Aslab"
+        greeting={profileName}
+        initials={initialsFor(profileName)}
+        summary={summary}
+      />
+      <AdminUsersPanel resource={resource} />
+    </View>
+  );
+}
+
+export function AdminUsersPanel({
+  resource,
+  embedded = false,
+}: {
+  resource: AdminUsersResource;
+  embedded?: boolean;
+}) {
+  const { users, fromCache, loadError, counts, reload } = resource;
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('semua');
   const [pending, setPending] = useState<RoleChange | null>(null);
@@ -110,25 +219,7 @@ function UserDirectory({ profileName }: { profileName: string }) {
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
-  const [loadError, setLoadError] = useState('');
   const [feedback, setFeedback] = useState<Record<string, { message: string; error: boolean }>>({});
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(
-    () =>
-      watchUsers(
-        (accounts, cached) => {
-          setLoadError('');
-          setUsers(accounts);
-          setFromCache(cached);
-        },
-        (error) => {
-          setUsers(null);
-          setLoadError(authErrorMessage(error));
-        },
-      ),
-    [attempt],
-  );
 
   const needle = query.trim().toLowerCase();
   const filtered = users?.filter((user) => {
@@ -240,83 +331,18 @@ function UserDirectory({ profileName }: { profileName: string }) {
     }
   }
 
-  const counts = useMemo(() => {
-    const list = users ?? [];
-    let waiting = 0;
-    let activeAsprak = 0;
-    let practitioners = 0;
-    let history = 0;
-    let activeAll = 0;
-    for (const user of list) {
-      if (user.role === 'asprak_ditolak' || user.role === 'asprak_dicabut') {
-        history += 1;
-      } else {
-        activeAll += 1;
-        if (user.role === 'calon_asprak') waiting += 1;
-        else if (user.role === 'asisten') activeAsprak += 1;
-        else if (user.role === 'praktikan') practitioners += 1;
-      }
-    }
-    return { waiting, activeAsprak, practitioners, history, activeAll };
-  }, [users]);
-
   const assignmentIsApproval = assignment?.change.nextRole === 'asisten';
 
   return (
-    <View style={styles.page}>
-      <ScreenHeader
-        title="Kelola Pengguna"
-        subtitle="Tinjau pengajuan Asprak dan kelola akses akun TechLab."
-        roleLabel="Aslab"
-        greeting={profileName}
-        initials={initialsFor(profileName)}
-      />
-
+    <View style={styles.panel}>
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={embedded ? styles.embeddedContent : styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.summaryCard}>
-          <View style={styles.summaryStats}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setFilter('calon_asprak')}
-              style={styles.statBox}
-            >
-              <Text style={[styles.statNumber, counts.waiting > 0 && styles.statPending]}>
-                {counts.waiting}
-              </Text>
-              <Text style={styles.statLabel}>Menunggu</Text>
-            </Pressable>
-            <View style={styles.statDivider} />
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setFilter('asisten')}
-              style={styles.statBox}
-            >
-              <Text style={styles.statNumber}>{counts.activeAsprak}</Text>
-              <Text style={styles.statLabel}>Asprak Aktif</Text>
-            </Pressable>
-            <View style={styles.statDivider} />
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setFilter('semua')}
-              style={styles.statBox}
-            >
-              <Text style={styles.statNumber}>{counts.practitioners}</Text>
-              <Text style={styles.statLabel}>Praktikan</Text>
-            </Pressable>
-          </View>
-        </View>
-
         <View style={styles.searchCard}>
-          <FormField
-            label="Cari nama atau NIM / ID"
-            value={query}
-            onChangeText={setQuery}
-          />
+          <FormField label="Cari nama atau NIM / ID" value={query} onChangeText={setQuery} />
           <View style={styles.filters}>
             {filters.map(({ value, label }) => {
               const count =
@@ -340,7 +366,12 @@ function UserDirectory({ profileName }: { profileName: string }) {
                     {label}
                   </Text>
                   <View style={[styles.filterCount, isSelected && styles.filterCountSelected]}>
-                    <Text style={[styles.filterCountText, isSelected && styles.filterCountTextSelected]}>
+                    <Text
+                      style={[
+                        styles.filterCountText,
+                        isSelected && styles.filterCountTextSelected,
+                      ]}
+                    >
                       {count}
                     </Text>
                   </View>
@@ -355,14 +386,7 @@ function UserDirectory({ profileName }: { profileName: string }) {
             <Text accessibilityRole="alert" style={styles.error}>
               {loadError}
             </Text>
-            <ActionButton
-              title="Muat ulang"
-              secondary
-              onPress={() => {
-                setLoadError('');
-                setAttempt((value) => value + 1);
-              }}
-            />
+            <ActionButton title="Muat ulang" secondary onPress={reload} />
           </View>
         )}
 
@@ -390,86 +414,63 @@ function UserDirectory({ profileName }: { profileName: string }) {
         )}
 
         {filtered && filtered.length > 0 && (
-          <Text style={styles.sectionLabel}>
-            DAFTAR PENGGUNA ({filtered.length})
-          </Text>
+          <Text style={styles.sectionLabel}>DAFTAR PENGGUNA ({filtered.length})</Text>
         )}
 
         {filtered?.map((user) => {
-          const badge = roleBadgeStyle(user.role);
+          const visual = roleVisual(user.role);
           const actions = availableActions(user);
           return (
             <View key={user.uid} style={styles.userCard}>
-              <View style={[styles.cardAccent, { backgroundColor: badge.accent }]} />
-              <View style={styles.userCardBody}>
-                <View style={styles.userHeader}>
-                  <View style={[styles.avatar, { backgroundColor: badge.avatarBg }]}>
-                    <Text style={[styles.avatarText, { color: badge.text }]}>
+              <View style={styles.userHeader}>
+                <View style={styles.userLeft}>
+                  <View style={[styles.avatar, { backgroundColor: visual.avatarBg }]}>
+                    <Text style={[styles.avatarText, { color: visual.avatarText }]}>
                       {initialsFor(user.name)}
                     </Text>
                   </View>
                   <View style={styles.userIdentity}>
-                    <Text style={styles.name}>{user.name}</Text>
+                    <Text style={styles.name} numberOfLines={2}>
+                      {user.name}
+                    </Text>
                     <Text style={styles.detail}>{user.number}</Text>
                   </View>
-                  <View style={[styles.roleBadge, { backgroundColor: badge.bg }]}>
-                    <Text style={[styles.roleBadgeText, { color: badge.text }]}>
-                      {roleLabels[user.role]}
-                    </Text>
-                  </View>
                 </View>
+                <StatusChip label={roleLabels[user.role]} tone={visual.tone} />
+              </View>
 
-                {user.rejectionReason && (
-                  <Text style={styles.reasonNote}>
-                    {rejectionReasonLabels[user.rejectionReason]}
-                  </Text>
-                )}
+              {user.rejectionReason && (
+                <Text style={styles.reasonNote}>
+                  {rejectionReasonLabels[user.rejectionReason]}
+                </Text>
+              )}
 
-                {feedback[user.uid] && (
-                  <View
-                    accessibilityLiveRegion="polite"
-                    style={[styles.feedback, feedback[user.uid].error && styles.feedbackError]}
+              {feedback[user.uid] && (
+                <View
+                  accessibilityLiveRegion="polite"
+                  style={[styles.feedback, feedback[user.uid].error && styles.feedbackError]}
+                >
+                  {feedback[user.uid].error && (
+                    <Text style={styles.errorTitle}>Perubahan akses gagal</Text>
+                  )}
+                  <Text
+                    accessibilityRole={feedback[user.uid].error ? 'alert' : undefined}
+                    style={feedback[user.uid].error ? styles.error : styles.success}
                   >
-                    {feedback[user.uid].error && (
-                      <Text style={styles.errorTitle}>Perubahan akses gagal</Text>
-                    )}
-                    <Text
-                      accessibilityRole={feedback[user.uid].error ? 'alert' : undefined}
-                      style={feedback[user.uid].error ? styles.error : styles.success}
-                    >
-                      {feedback[user.uid].message}
-                    </Text>
-                  </View>
-                )}
+                    {feedback[user.uid].message}
+                  </Text>
+                </View>
+              )}
 
-                {actions.length > 0 && (
-                  <View style={styles.actions}>
-                    {actions.map((action) => {
-                      const disabled = busy || fromCache;
-                      if (action.variant === 'primary') {
-                        return (
-                          <ActionButton
-                            key={action.label}
-                            title={action.label}
-                            disabled={disabled}
-                            onPress={() =>
-                              void prepare({
-                                user,
-                                nextRole: action.nextRole,
-                                rejectionReason:
-                                  'rejectionReason' in action ? action.rejectionReason : undefined,
-                              })
-                            }
-                          />
-                        );
-                      }
-                      const isDanger = action.variant === 'outlineDanger';
+              {actions.length > 0 && (
+                <View style={styles.actions}>
+                  {actions.map((action) => {
+                    const disabled = busy || fromCache;
+                    if (action.variant === 'primary') {
                       return (
-                        <Pressable
+                        <ActionButton
                           key={action.label}
-                          accessibilityRole="button"
-                          accessibilityLabel={action.label}
-                          accessibilityState={{ disabled }}
+                          title={action.label}
                           disabled={disabled}
                           onPress={() =>
                             void prepare({
@@ -479,28 +480,46 @@ function UserDirectory({ profileName }: { profileName: string }) {
                                 'rejectionReason' in action ? action.rejectionReason : undefined,
                             })
                           }
-                          style={({ pressed }) => [
-                            styles.outlineAction,
-                            isDanger ? styles.outlineDanger : styles.outlineMuted,
-                            disabled && styles.outlineDisabled,
-                            pressed && !disabled && styles.pressed,
+                        />
+                      );
+                    }
+                    const isDanger = action.variant === 'outlineDanger';
+                    return (
+                      <Pressable
+                        key={action.label}
+                        accessibilityRole="button"
+                        accessibilityLabel={action.label}
+                        accessibilityState={{ disabled }}
+                        disabled={disabled}
+                        onPress={() =>
+                          void prepare({
+                            user,
+                            nextRole: action.nextRole,
+                            rejectionReason:
+                              'rejectionReason' in action ? action.rejectionReason : undefined,
+                          })
+                        }
+                        style={({ pressed }) => [
+                          styles.outlineAction,
+                          isDanger ? styles.outlineDanger : styles.outlineMuted,
+                          disabled && styles.outlineDisabled,
+                          pressed && !disabled && styles.pressed,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.outlineActionText,
+                            isDanger ? styles.outlineDangerText : styles.outlineMutedText,
+                            disabled && styles.outlineDisabledText,
                           ]}
                         >
-                          <Text
-                            style={[
-                              styles.outlineActionText,
-                              isDanger ? styles.outlineDangerText : styles.outlineMutedText,
-                              disabled && styles.outlineDisabledText,
-                            ]}
-                          >
-                            {action.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                )}
-              </View>
+                          {action.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
             </View>
           );
         })}
@@ -695,84 +714,63 @@ function UserDirectory({ profileName }: { profileName: string }) {
   );
 }
 
+const cardShadow = {
+  shadowColor: colors.navy,
+  shadowOffset: { width: 0, height: 2 },
+  shadowOpacity: 0.04,
+  shadowRadius: 8,
+  elevation: 2,
+} as const;
+
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
+  panel: { flex: 1 },
   scroll: { flex: 1 },
   content: {
-    width: '100%',
-    maxWidth: 760,
-    alignSelf: 'center',
-    padding: spacing.lg,
-    paddingBottom: 40,
-    gap: 14,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.xxxl,
+    gap: spacing.lg,
   },
-  summaryCard: {
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.white,
-    paddingVertical: 14,
-    paddingHorizontal: 12,
-  },
-  summaryStats: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  statBox: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 2,
-  },
-  statNumber: {
-    color: colors.navy,
-    fontSize: 22,
-    fontWeight: '800',
-  },
-  statPending: {
-    color: '#D96B1B',
-  },
-  statLabel: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  statDivider: {
-    width: 1,
-    height: 30,
-    backgroundColor: colors.line,
+  embeddedContent: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xxxl,
+    gap: spacing.lg,
   },
   searchCard: {
-    gap: 12,
-    borderRadius: 20,
+    gap: spacing.md,
+    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.white,
-    padding: 16,
+    padding: spacing.lg,
+    ...cardShadow,
   },
   card: {
-    gap: 12,
-    borderRadius: 20,
+    gap: spacing.md,
+    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.white,
-    padding: 16,
+    padding: spacing.lg,
+    ...cardShadow,
   },
   sectionLabel: {
     color: colors.muted,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.8,
-    marginTop: 2,
   },
   stateBox: {
-    borderRadius: 20,
+    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.white,
-    padding: 20,
+    padding: spacing.xl,
     alignItems: 'center',
-    gap: 4,
+    gap: spacing.xs,
+    ...cardShadow,
   },
   emptyTitle: {
     color: colors.navy,
@@ -780,7 +778,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   cacheBanner: {
-    borderRadius: 12,
+    borderRadius: radius.md,
     backgroundColor: colors.paleBlue,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -790,12 +788,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   filter: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    borderRadius: 999,
+    borderRadius: radius.pill,
     backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.line,
@@ -827,59 +825,52 @@ const styles = StyleSheet.create({
     color: colors.navy,
   },
   userCard: {
-    flexDirection: 'row',
-    borderRadius: 20,
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.line,
-    backgroundColor: colors.white,
-    overflow: 'hidden',
-  },
-  cardAccent: {
-    width: 5,
-  },
-  userCardBody: {
-    flex: 1,
-    padding: 16,
-    gap: 12,
+    padding: spacing.lg,
+    gap: spacing.sm,
+    ...cardShadow,
   },
   userHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: spacing.sm,
+  },
+  userLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.md,
   },
   avatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 38,
+    height: 38,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
   },
   userIdentity: { flex: 1, gap: 2 },
-  name: { fontSize: 16, color: colors.navy, fontWeight: '800' },
+  name: { fontSize: 16, color: colors.navy, fontWeight: '700', lineHeight: 22 },
   detail: { color: colors.muted, fontSize: 13 },
-  roleBadge: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  roleBadgeText: { fontSize: 11, fontWeight: '800' },
   reasonNote: {
     color: colors.muted,
     fontSize: 13,
     backgroundColor: colors.background,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
   feedback: {
-    padding: 10,
-    gap: 4,
-    borderRadius: 12,
+    padding: spacing.md,
+    gap: spacing.xs,
+    borderRadius: radius.md,
     backgroundColor: '#F0F9F1',
     borderWidth: 1,
     borderColor: '#CBE6CE',
@@ -891,12 +882,18 @@ const styles = StyleSheet.create({
   errorTitle: { color: colors.danger, fontWeight: '800', fontSize: 13 },
   error: { color: colors.danger, fontSize: 13 },
   success: { color: colors.success, fontSize: 13, fontWeight: '600' },
-  actions: { gap: 8, marginTop: 4 },
+  actions: {
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
   outlineAction: {
-    borderRadius: radius.lg,
-    minHeight: 46,
+    borderRadius: radius.md,
+    minHeight: 44,
     paddingHorizontal: spacing.lg,
-    paddingVertical: 11,
+    paddingVertical: 10,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -966,10 +963,10 @@ const styles = StyleSheet.create({
   },
   choiceCard: {
     backgroundColor: colors.white,
-    borderRadius: 16,
+    borderRadius: radius.lg,
     borderWidth: 1.5,
     borderColor: colors.line,
-    padding: 16,
+    padding: spacing.lg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

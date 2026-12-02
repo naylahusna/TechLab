@@ -133,6 +133,7 @@ export type PracticumClassInput = Readonly<{
   className: string;
   courseName: string;
   assistantIds?: readonly string[];
+  labId?: string;
 }>;
 
 export type PracticumParticipantInput = Readonly<{
