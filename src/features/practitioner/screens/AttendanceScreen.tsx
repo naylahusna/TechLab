@@ -25,7 +25,12 @@ type AttendanceScreenProps = {
   onBack: () => void;
   onScanQr: () => void;
   onConfirmAttendance: (location: AttendanceLocationInput, labLocationId: string, qrCode: string) => AttendanceActionResult | Promise<AttendanceActionResult>;
+  onOpenBill?: (billId: string | null) => void;
 };
+
+function formatRupiah(amount: number): string {
+  return `Rp${amount.toLocaleString('id-ID')}`;
+}
 
 export function AttendanceScreen({
   session,
@@ -34,12 +39,18 @@ export function AttendanceScreen({
   onBack,
   onScanQr,
   onConfirmAttendance,
+  onOpenBill,
 }: AttendanceScreenProps) {
   const insets = useSafeAreaInsets();
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [succeeded, setSucceeded] = useState(false);
+  const [lateOutcome, setLateOutcome] = useState<{
+    isLate: boolean;
+    billId: string | null;
+    lateFeeAmountIdr: number | null;
+  } | null>(null);
   const [now, setNow] = useState(Date.now);
   const [labLocations, setLabLocations] = useState<LabLocation[]>([]);
   const location = useDeviceLocation();
@@ -55,9 +66,10 @@ export function AttendanceScreen({
     [],
   );
 
+  const isLateRecorded = session.myAttendance.isLate === true || lateOutcome?.isLate === true;
   const attendance = succeeded && session.myAttendance.status !== 'hadir'
-    ? { ...session.myAttendance, status: 'hadir' as const }
-    : session.myAttendance;
+    ? { ...session.myAttendance, status: 'hadir' as const, isLate: isLateRecorded }
+    : { ...session.myAttendance, isLate: isLateRecorded };
   const sessionStatus = SESSION_STATUS_META[session.status];
   const attendanceStatus = ATTENDANCE_STATUS_META[attendance.status];
   const attendanceAction = getAttendanceAction(
@@ -83,18 +95,21 @@ export function AttendanceScreen({
           ? 'Izin Lokasi Ditolak'
           : location.state.status === 'services-off'
             ? 'GPS Mati'
-            : location.state.status === 'network-off'
-              ? 'Jaringan Bermasalah'
-              : location.state.status === 'native-unavailable'
-                ? 'Modul Lokasi Tidak Tersedia'
-                : 'Koordinat Belum Tersedia';
+            : location.state.status === 'native-unavailable'
+              ? 'Modul Lokasi Tidak Tersedia'
+              : 'Koordinat Belum Tersedia';
   const statusTitle = succeeded
-    ? 'Presensi berhasil'
+    ? (isLateRecorded ? 'Presensi terlambat tercatat' : 'Presensi berhasil')
     : qrCode && location.state.status === 'ready' && locationValidation.status === 'inside'
       ? 'Barcode valid · Lokasi sesuai'
       : locationStatusTitle;
+  const lateFeeCopy = lateOutcome?.lateFeeAmountIdr
+    ? `Tagihan denda keterlambatan ${formatRupiah(lateOutcome.lateFeeAmountIdr)} telah dibuat otomatis.`
+    : 'Tagihan denda keterlambatan dapat dilihat dan dibayar di tab Tagihan.';
   const statusMessage = succeeded
-    ? 'Kehadiranmu sudah tercatat untuk sesi ini.'
+    ? (isLateRecorded
+      ? `Kehadiranmu tercatat terlambat untuk sesi ini. ${lateFeeCopy}`
+      : 'Kehadiranmu sudah tercatat untuk sesi ini.')
     : [
         qrCode ? 'Barcode valid.' : 'Barcode belum dipindai.',
         location.state.status === 'ready' ? locationValidation.message : location.state.message,
@@ -118,6 +133,11 @@ export function AttendanceScreen({
     try {
       const result = await onConfirmAttendance(location.state.coordinates, labLocation.id, qrCode);
       if (result.ok) {
+        setLateOutcome({
+          isLate: result.isLate === true,
+          billId: result.billId ?? null,
+          lateFeeAmountIdr: result.lateFeeAmountIdr ?? null,
+        });
         setSucceeded(true);
         setConfirmVisible(false);
       } else setSubmitError(result.reason);
@@ -173,7 +193,7 @@ export function AttendanceScreen({
               <View style={styles.attendanceCopy}>
                 <Text style={styles.cardTitle}>Presensi Kamu</Text>
                 {attendedAt ? <Text style={styles.note}>Tercatat {attendedAt}</Text> : <Text style={styles.note}>Status diperbarui mengikuti sesi.</Text>}
-                {attendance.isLate && <Text style={styles.note}>Presensi terlambat · lihat tagihan melalui menu Tagihan di Profil.</Text>}
+                {attendance.isLate && <Text style={styles.note}>Presensi terlambat · lihat dan bayar tagihan denda di tab Tagihan.</Text>}
               </View>
               <Badge label={attendanceStatus.label} tone={attendanceStatus.tone} />
             </View>
@@ -234,12 +254,18 @@ export function AttendanceScreen({
                 }}
               />
             ) : null}
-            {qrCode ? (
+            {qrCode && !succeeded && attendance.status !== 'hadir' ? (
               <Button
                 label="Scan Ulang Barcode"
                 variant="secondary"
                 disabled={submitting}
                 onPress={onScanQr}
+              />
+            ) : null}
+            {attendance.status === 'hadir' && isLateRecorded && onOpenBill ? (
+              <Button
+                label="Lihat & Bayar Tagihan"
+                onPress={() => onOpenBill(lateOutcome?.billId ?? null)}
               />
             ) : null}
             {attendanceAction.reason ? <Text style={styles.reason}>{attendanceAction.reason}</Text> : null}

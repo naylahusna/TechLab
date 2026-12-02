@@ -17,7 +17,10 @@
         "EXPO_PUBLIC_FIREBASE_APP_ID": "1:1005021249046:web:86496141595dbe4cc73f37",
         "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "techlab-naylahusna-2026.firebasestorage.app",
         "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "1005021249046",
-        "EXPO_PUBLIC_USE_FIREBASE_EMULATORS": "false"
+        "EXPO_PUBLIC_USE_FIREBASE_EMULATORS": "false",
+        "EXPO_PUBLIC_PAYMENT_API_URL": "https://techlab-payment-sandbox.vercel.app",
+        "EXPO_PUBLIC_ATTENDANCE_API_URL": "https://techlab-payment-sandbox.vercel.app",
+        "EXPO_PUBLIC_PERMISSION_AI_URL": "https://techlab-payment-sandbox.vercel.app/permission/classify"
       }
     },
     "preview": {
@@ -32,7 +35,10 @@
         "EXPO_PUBLIC_FIREBASE_APP_ID": "1:1005021249046:web:86496141595dbe4cc73f37",
         "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "techlab-naylahusna-2026.firebasestorage.app",
         "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "1005021249046",
-        "EXPO_PUBLIC_USE_FIREBASE_EMULATORS": "false"
+        "EXPO_PUBLIC_USE_FIREBASE_EMULATORS": "false",
+        "EXPO_PUBLIC_PAYMENT_API_URL": "https://techlab-payment-sandbox.vercel.app",
+        "EXPO_PUBLIC_ATTENDANCE_API_URL": "https://techlab-payment-sandbox.vercel.app",
+        "EXPO_PUBLIC_PERMISSION_AI_URL": "https://techlab-payment-sandbox.vercel.app/permission/classify"
       }
     },
     "production": {
@@ -47,7 +53,10 @@
         "EXPO_PUBLIC_FIREBASE_APP_ID": "1:1005021249046:web:86496141595dbe4cc73f37",
         "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "techlab-naylahusna-2026.firebasestorage.app",
         "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "1005021249046",
-        "EXPO_PUBLIC_USE_FIREBASE_EMULATORS": "false"
+        "EXPO_PUBLIC_USE_FIREBASE_EMULATORS": "false",
+        "EXPO_PUBLIC_PAYMENT_API_URL": "https://techlab-payment-sandbox.vercel.app",
+        "EXPO_PUBLIC_ATTENDANCE_API_URL": "https://techlab-payment-sandbox.vercel.app",
+        "EXPO_PUBLIC_PERMISSION_AI_URL": "https://techlab-payment-sandbox.vercel.app/permission/classify"
       }
     }
   },

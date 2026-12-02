@@ -454,6 +454,66 @@ test('attendance QR codes are assistant-only, tied to an open assigned session, 
   }));
 });
 
+test('attendance QR stays generatable and regeneratable for late sessions left open past scheduled endAt', async () => {
+  const now = Date.now();
+  const pastEndAt = Timestamp.fromMillis(now - 60_000);
+  const openEndedExpiry = Timestamp.fromMillis(253402300799999);
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'users/assistant'), data('assistant', { role: 'asisten' }));
+    await setDoc(doc(context.firestore(), 'users/student'), data('student'));
+    await setDoc(doc(context.firestore(), 'classes/class-late'), { className: 'A', assistantIds: ['assistant'], studentIds: ['student'], memberIds: ['assistant', 'student'] });
+    await setDoc(doc(context.firestore(), 'schedules/session-late'), { classId: 'class-late', archivedAt: null });
+    await setDoc(doc(context.firestore(), 'sessions/session-late'), { scheduleId: 'session-late', classId: 'class-late', status: 'open', endAt: pastEndAt });
+    // Seed a legacy QR session that expired at pastEndAt to verify regeneration upgrades expiresAt cleanly.
+    await setDoc(doc(context.firestore(), 'attendanceQrSessions/session-late-legacy'), {
+      sessionId: 'session-late-legacy',
+      classId: 'class-late',
+      assistantId: 'assistant',
+      attendanceCode: 'TL-OLD12345-ABCDEFGH',
+      status: 'active',
+      expiresAt: pastEndAt,
+      updatedAt: pastEndAt,
+    });
+    await setDoc(doc(context.firestore(), 'schedules/session-late-legacy'), { classId: 'class-late', archivedAt: null });
+    await setDoc(doc(context.firestore(), 'sessions/session-late-legacy'), { scheduleId: 'session-late-legacy', classId: 'class-late', status: 'open', endAt: pastEndAt });
+  });
+  const assistantDb = env.authenticatedContext('assistant').firestore();
+  const studentDb = env.authenticatedContext('student').firestore();
+
+  const lateRecord = {
+    sessionId: 'session-late',
+    classId: 'class-late',
+    assistantId: 'assistant',
+    attendanceCode: 'TL-LATE0001-ABCDEFGH',
+    status: 'active',
+    expiresAt: openEndedExpiry,
+    updatedAt: serverTimestamp(),
+  };
+  await assertSucceeds(setDoc(doc(assistantDb, 'attendanceQrSessions/session-late'), lateRecord));
+  await assertSucceeds(setDoc(doc(assistantDb, 'attendanceQrCodes/TL-LATE0001-ABCDEFGH'), lateRecord));
+  await assertSucceeds(getDoc(doc(studentDb, 'attendanceQrCodes/TL-LATE0001-ABCDEFGH')));
+
+  // Regenerating a legacy expired QR on an open session updates expiresAt cleanly.
+  const regeneratedRecord = {
+    sessionId: 'session-late-legacy',
+    classId: 'class-late',
+    assistantId: 'assistant',
+    attendanceCode: 'TL-LATE0002-ABCDEFGH',
+    status: 'active',
+    expiresAt: openEndedExpiry,
+    updatedAt: serverTimestamp(),
+  };
+  await assertSucceeds(setDoc(doc(assistantDb, 'attendanceQrSessions/session-late-legacy'), regeneratedRecord));
+  await assertSucceeds(setDoc(doc(assistantDb, 'attendanceQrCodes/TL-LATE0002-ABCDEFGH'), regeneratedRecord));
+
+  // Expired timestamps must still be rejected.
+  await assertFails(setDoc(doc(assistantDb, 'attendanceQrCodes/TL-PAST0001-ABCDEFGH'), {
+    ...lateRecord,
+    attendanceCode: 'TL-PAST0001-ABCDEFGH',
+    expiresAt: pastEndAt,
+  }));
+});
+
 test('Aslab approves, revokes (partial and final) via Firestore rules, and revoked account can reapply and be re-approved', async () => {
   await seed('admin', 'admin');
   await seedLabScope('admin', ['Basis Data', 'Pemrograman Perangkat Bergerak']);

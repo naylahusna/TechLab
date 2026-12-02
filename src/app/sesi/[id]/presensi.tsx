@@ -67,10 +67,16 @@ export default function AttendanceRoute() {
 
   async function confirmAttendance(location: { latitude: number; longitude: number; accuracy: number | null }, labLocationId: string, code: string) {
     try {
-      await getPracticumRepository().recordAttendance(
+      const submitted = await getPracticumRepository().recordAttendanceWithResult(
         session.id, auth.profile!.uid, location, labLocationId, code, attendanceClassId,
       );
-      return { ok: true as const };
+      void detail.reload();
+      return {
+        ok: true as const,
+        isLate: submitted.isLate,
+        billId: submitted.billId,
+        lateFeeAmountIdr: submitted.lateFeeAmountIdr,
+      };
     } catch (cause) {
       return { ok: false as const, reason: practicumErrorMessage(cause) };
     }
@@ -86,6 +92,7 @@ export default function AttendanceRoute() {
         onBack={goBack}
         onScanQr={() => router.push({ pathname: '/qr-attendance', params: { sessionId } })}
         onConfirmAttendance={confirmAttendance}
+        onOpenBill={(billId) => router.push(billId ? `/tagihan/${billId}` : '/tagihan')}
       />
     </View>
   );

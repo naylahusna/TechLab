@@ -17,6 +17,7 @@ type SessionDetailScreenProps = {
   session: SessionDetail;
   onBack: () => void;
   onOpenAttendance: () => void;
+  onOpenBills?: () => void;
 };
 
 function getAttendanceMomentLabel(attendance: AttendanceInfo): string | null {
@@ -40,8 +41,8 @@ function getAttendanceHint(attendance: AttendanceInfo): string {
     const moment = getAttendanceMomentLabel(attendance);
     if (attendance.isLate) {
       return moment
-        ? `Presensi tercatat terlambat ${moment}. Cek menu Tagihan di Profil untuk melihat tagihan.`
-        : 'Presensi tercatat terlambat. Cek menu Tagihan di Profil untuk melihat tagihan.';
+        ? `Presensi tercatat terlambat ${moment}. Cek tab Tagihan untuk melihat dan membayar tagihan denda.`
+        : 'Presensi tercatat terlambat. Cek tab Tagihan untuk melihat dan membayar tagihan denda.';
     }
     return moment ? `Tercatat hadir ${moment}.` : 'Kehadiranmu berhasil dicatat.';
   }
@@ -61,6 +62,7 @@ function SessionDetailContent({
   session,
   onBack,
   onOpenAttendance,
+  onOpenBills,
 }: SessionDetailScreenProps) {
   const insets = useSafeAreaInsets();
   const effectiveAttendance = session.myAttendance;
@@ -119,6 +121,11 @@ function SessionDetailContent({
             <Badge label={attendanceStatus.label} tone={attendanceStatus.tone} />
           </View>
           <Text style={styles.attendanceHint}>{attendanceHint}</Text>
+          {effectiveAttendance.status === 'hadir' && effectiveAttendance.isLate && onOpenBills ? (
+            <View style={{ marginTop: spacing.md }}>
+              <Button label="Lihat & Bayar Tagihan" onPress={onOpenBills} />
+            </View>
+          ) : null}
         </View>
       </ScrollView>
     </>

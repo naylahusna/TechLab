@@ -70,7 +70,14 @@ export type RiwayatItem = {
  * Hasil aksi presensi dari sumber state bersama; layar hanya menampilkan hasilnya.
  * Waktu hadir dibaca dari record tersimpan agar sama dengan rekap asisten.
  */
-export type AttendanceActionResult = { ok: true } | { ok: false; reason: string };
+export type AttendanceActionResult =
+  | {
+      ok: true;
+      isLate?: boolean;
+      billId?: string | null;
+      lateFeeAmountIdr?: number | null;
+    }
+  | { ok: false; reason: string };
 export type AttendanceLocationInput = Readonly<{
   latitude: number;
   longitude: number;

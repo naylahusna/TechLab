@@ -26,8 +26,17 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { PracticumError } from './errors';
-import { submitAttendanceToServer } from '../attendance-qr/api';
+import {
+  submitAttendanceToServer,
+  type AttendanceSubmitResult,
+} from '../attendance-qr/api';
+import { dispatchActivityNotification } from '../notifications/dispatch';
+import { useEmulators } from '../../services/firebase/app';
 import { getFirebaseFunctions } from '../../services/firebase/functions';
+import {
+  deleteScheduleOnCloudServer,
+  syncClassSessionRostersOnCloudServer,
+} from './cloud-ops';
 import { attendanceId, participantId, PRACTICUM_COLLECTIONS, sessionIdForSchedule } from './ids';
 import type {
   PracticumAttendance,
@@ -526,6 +535,7 @@ export function createPracticumRepository(db: Firestore) {
   }
 
   async function syncActiveSessionStudents(classId: string): Promise<void> {
+    let hadFailure = false;
     try {
       const [classSnapshot, sessionSnapshots] = await Promise.all([
         getDoc(doc(classes, classId)),
@@ -546,13 +556,18 @@ export function createPracticumRepository(db: Firestore) {
                 updatedAt: serverTimestamp(),
               });
             } catch (cause) {
+              hadFailure = true;
               console.warn(`syncActiveSessionStudents(${session.id}) dilewati:`, cause);
             }
           }
         }),
       );
     } catch (cause) {
+      hadFailure = true;
       console.warn(`syncActiveSessionStudents(${classId}) dilewati:`, cause);
+    }
+    if (hadFailure && !useEmulators) {
+      void syncClassSessionRostersOnCloudServer(classId);
     }
   }
 
@@ -644,6 +659,14 @@ export function createPracticumRepository(db: Firestore) {
       }
       transaction.update(ref, patch);
     });
+
+    const dispatchKind =
+      next === 'open'
+        ? 'session-opened'
+        : next === 'closed'
+          ? 'session-closed'
+          : 'session-cancelled';
+    void dispatchActivityNotification({ kind: dispatchKind, sessionId });
   }
 
   return {
@@ -740,6 +763,7 @@ export function createPracticumRepository(db: Firestore) {
         archivedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      void dispatchActivityNotification({ kind: 'class-cancelled', classId });
     },
 
     // SRS-07 — Participant Management
@@ -1060,6 +1084,17 @@ export function createPracticumRepository(db: Firestore) {
           });
         }
       }
+
+      void dispatchActivityNotification({
+        kind: 'schedule-changed',
+        scheduleId,
+        previous: {
+          title: current.title,
+          startAtMs: current.startAt.toMillis(),
+          endAtMs: current.endAt.toMillis(),
+          location: current.location,
+        },
+      });
     },
 
     async archiveSchedule(scheduleId: string): Promise<void> {
@@ -1067,14 +1102,19 @@ export function createPracticumRepository(db: Firestore) {
         archivedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      void dispatchActivityNotification({ kind: 'schedule-cancelled', scheduleId });
     },
 
     async deleteSchedule(scheduleId: string): Promise<void> {
-      const deleteSchedule = httpsCallable<{ scheduleId: string }, { ok: boolean }>(
-        getFirebaseFunctions(),
-        'deleteSchedule',
-      );
-      await deleteSchedule({ scheduleId });
+      if (useEmulators) {
+        const callDeleteSchedule = httpsCallable<{ scheduleId: string }, { ok: boolean }>(
+          getFirebaseFunctions(),
+          'deleteSchedule',
+        );
+        await callDeleteSchedule({ scheduleId });
+        return;
+      }
+      await deleteScheduleOnCloudServer(scheduleId);
     },
 
     // SRS-09 — Practicum Session Management
@@ -1283,6 +1323,10 @@ export function createPracticumRepository(db: Firestore) {
           sessionId, classId, userId, actorId: assistantId, beforeStatus,
           afterStatus: status, reason: cleanReason, createdAt: now,
         });
+      });
+      void dispatchActivityNotification({
+        kind: 'attendance-manual-updated',
+        overrideId: attendanceId(sessionId, userId),
       });
     },
 
@@ -1847,6 +1891,31 @@ export function createPracticumRepository(db: Firestore) {
       });
     },
 
+    async recordAttendanceWithResult(
+      sessionId: string,
+      userId: string,
+      location: { latitude: number; longitude: number; accuracy: number | null },
+      labLocationId: string,
+      attendanceCode: string,
+      classId?: string,
+    ): Promise<AttendanceSubmitResult & { attendanceId: string }> {
+      if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude))
+        throw new PracticumError('INVALID_INPUT', 'Koordinat perangkat belum tersedia. Presensi tidak dapat dicatat.');
+      const cleanAttendanceCode = attendanceCode?.trim().toUpperCase();
+      if (!cleanAttendanceCode) throw new PracticumError('INVALID_INPUT', 'Barcode presensi tidak valid.');
+      void labLocationId;
+      const submitted = await submitAttendanceToServer({
+        sessionId,
+        classId,
+        attendanceCode: cleanAttendanceCode,
+        location,
+      });
+      return {
+        ...submitted,
+        attendanceId: attendanceId(sessionId, userId),
+      };
+    },
+
     async recordAttendance(
       sessionId: string,
       userId: string,
@@ -1855,13 +1924,15 @@ export function createPracticumRepository(db: Firestore) {
       attendanceCode: string,
       classId?: string,
     ): Promise<string> {
-      if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude))
-        throw new PracticumError('INVALID_INPUT', 'Koordinat perangkat belum tersedia. Presensi tidak dapat dicatat.');
-      const cleanAttendanceCode = attendanceCode?.trim().toUpperCase();
-      if (!cleanAttendanceCode) throw new PracticumError('INVALID_INPUT', 'Barcode presensi tidak valid.');
-      void labLocationId;
-      await submitAttendanceToServer({ sessionId, classId, attendanceCode: cleanAttendanceCode, location });
-      return attendanceId(sessionId, userId);
+      const submitted = await this.recordAttendanceWithResult(
+        sessionId,
+        userId,
+        location,
+        labLocationId,
+        attendanceCode,
+        classId,
+      );
+      return submitted.attendanceId;
     },
   };
 }

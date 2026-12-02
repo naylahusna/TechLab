@@ -11,6 +11,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import type { UserProfile } from '../auth/model';
+import { dispatchActivityNotification } from '../notifications/dispatch';
 import {
   permissionId,
   validateDecision,
@@ -152,6 +153,7 @@ export function createPermissionRepository(db: Firestore) {
           updatedAt: serverTimestamp(),
         });
       });
+      void dispatchActivityNotification({ kind: 'permission-decided', permissionId: id });
     },
     async beginClassification(id: string, actor: UserProfile) {
       return runTransaction(db, async (tx) => {

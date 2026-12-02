@@ -1691,3 +1691,98 @@ test('SRS-18: late Midtrans settlement after attendance-correction void sets att
     await harness.close();
   }
 });
+
+test('unified Vercel server exposes /healthz, /api/attendance, /api/asprak-assignments, /api/practicum, and /permission/classify safely', async () => {
+  const aiCalls = [];
+  const db = createFakeFirestore({
+    'users/alice': { role: 'praktikan', name: 'Alice', number: '240101' },
+    'permissions/ses-1_alice': {
+      userId: 'alice',
+      reason: 'Saya sedang sakit demam tinggi sejak semalam dan perlu istirahat.',
+      aiConsent: true,
+      aiStatus: 'processing',
+      aiClassifiedAt: FakeTimestamp.fromMillis(Date.now() - 2_000),
+    },
+  });
+  const auth = {
+    verifyIdToken: async (token) => {
+      if (token === 'tok-alice') return { uid: 'alice' };
+      throw new Error('invalid');
+    },
+  };
+  const app = createPaymentApp({
+    db,
+    auth,
+    midtrans: null,
+    fieldValue: FakeFieldValue,
+    timestamp: FakeTimestamp,
+    lateFeeAmountIdr: 15000,
+    pushSender: null,
+    permissionAi: {
+      baseUrl: 'https://ai.example.test/v1',
+      apiKey: 'test-ai-key',
+      model: 'test-model',
+      fetcher: async (url, init) => {
+        aiCalls.push({ url: String(url), body: JSON.parse(init.body) });
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: { content: JSON.stringify({ category: 'sakit', sentiment: 'negatif' }) },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    },
+  });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const baseUrl = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const health = await (await fetch(`${baseUrl}/healthz`)).json();
+    assert.equal(health.ok, true);
+    assert.equal(health.attendanceConfigured, true);
+    assert.equal(health.lateFeeAmountIdr, 15000);
+    assert.equal(health.permissionAiConfigured, true);
+    assert.equal(health.notificationsEnabled, true);
+    assert.equal(health.practicumOpsEnabled, true);
+    assert.equal(health.asprakAssignmentsEnabled, true);
+
+    // /api/attendance, /api/practicum, and /api/asprak-assignments all enforce auth
+    const unauthAtt = await fetch(`${baseUrl}/api/attendance/submit-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(unauthAtt.status, 401);
+
+    const unauthDelete = await fetch(`${baseUrl}/api/practicum/schedules/sch-1/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(unauthDelete.status, 401);
+
+    // /permission/classify verifies owner + processing state and returns structured AI result
+    const aiRes = await fetch(`${baseUrl}/permission/classify`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer tok-alice',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ permissionId: 'ses-1_alice' }),
+    });
+    assert.equal(aiRes.status, 200);
+    const aiBody = await aiRes.json();
+    assert.equal(aiBody.aiStatus, 'completed');
+    assert.equal(aiBody.aiCategory, 'sakit');
+    assert.equal(aiBody.aiSentiment, 'negatif');
+    assert.equal(aiCalls.length, 1);
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+});

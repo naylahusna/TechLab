@@ -8,7 +8,7 @@
     "start": "node index.mjs",
     "payment:dev": "node --watch payment.mjs",
     "payment:start": "node payment.mjs",
-    "test": "node --test attendance-api.test.mjs aslab-scope-backfill.test.mjs payment-api.test.mjs",
+    "test": "node --test attendance-api.test.mjs aslab-scope-backfill.test.mjs payment-api.test.mjs notifications-api.test.mjs practicum-ops.test.mjs",
     "test:assignments": "node --test asprak-assignments.integration.mjs"
   },
   "dependencies": {
