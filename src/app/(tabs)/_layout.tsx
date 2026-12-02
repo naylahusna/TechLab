@@ -91,7 +91,7 @@ export default function TabsLayout() {
         name="catatan"
         options={{
           title: navigation.catatan.label,
-          href: isAdmin || isPractitioner ? null : undefined,
+          href: isAdmin ? null : undefined,
           tabBarButtonTestID: 'tab-catatan',
           tabBarIcon: ({ color, focused }) => (
             <TabIcon kind="catatan" color={color} selected={focused} />

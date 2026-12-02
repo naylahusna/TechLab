@@ -11,7 +11,6 @@ type JadwalScreenProps = {
   sessions: SessionListItem[];
   praktikanName?: string;
   praktikanInitials?: string;
-  onOpenHistory: () => void;
   onOpenAttendance: (sessionId: string) => void;
   onOpenSession: (sessionId: string) => void;
 };
@@ -21,7 +20,6 @@ export function JadwalScreen({
   sessions,
   praktikanName,
   praktikanInitials,
-  onOpenHistory,
   onOpenAttendance,
   onOpenSession,
 }: JadwalScreenProps) {
@@ -48,8 +46,6 @@ export function JadwalScreen({
         greeting={praktikanName}
         initials={praktikanInitials}
         summary={summary}
-        summaryActionLabel="Riwayat"
-        onSummaryAction={onOpenHistory}
       />
 
       <FlatList

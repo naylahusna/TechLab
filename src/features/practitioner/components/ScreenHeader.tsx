@@ -20,8 +20,6 @@ type ScreenHeaderProps = {
   initials?: string;
   roleLabel?: string;
   summary?: ScreenSummaryItem[];
-  summaryActionLabel?: string;
-  onSummaryAction?: () => void;
   actionLabel?: string;
   onAction?: () => void;
   hideNotificationsButton?: boolean;
@@ -34,8 +32,6 @@ export function ScreenHeader({
   initials,
   roleLabel = 'Praktikan',
   summary,
-  summaryActionLabel,
-  onSummaryAction,
   actionLabel,
   onAction,
   hideNotificationsButton = false,
@@ -107,9 +103,9 @@ export function ScreenHeader({
 
       {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
 
-      {summary?.length || (summaryActionLabel && onSummaryAction) ? (
+      {summary?.length ? (
         <View style={styles.summaryRow}>
-          {summary?.map((item) => {
+          {summary.map((item) => {
             const success = item.tone === 'success';
             const danger = item.tone === 'danger';
 
@@ -143,17 +139,6 @@ export function ScreenHeader({
               </View>
             );
           })}
-          {summaryActionLabel && onSummaryAction ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={summaryActionLabel}
-              onPress={onSummaryAction}
-              style={({ pressed }) => [styles.summaryAction, pressed && styles.actionPressed]}
-            >
-              <Text style={styles.summaryActionLabel}>{summaryActionLabel}</Text>
-              <Text style={styles.summaryActionArrow}>→</Text>
-            </Pressable>
-          ) : null}
         </View>
       ) : null}
 
@@ -323,25 +308,6 @@ const styles = StyleSheet.create({
     color: colors.onBlue,
     fontSize: typography.caption,
     fontWeight: fontWeights.semibold,
-  },
-  summaryAction: {
-    minHeight: 36,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    borderRadius: radius.pill,
-    backgroundColor: colors.successSoft,
-    paddingHorizontal: spacing.md,
-  },
-  summaryActionLabel: {
-    color: colors.text,
-    fontSize: typography.caption,
-    fontWeight: fontWeights.bold,
-  },
-  summaryActionArrow: {
-    color: colors.text,
-    fontSize: typography.body,
-    fontWeight: fontWeights.bold,
   },
   summarySuccessText: {
     color: colors.text,

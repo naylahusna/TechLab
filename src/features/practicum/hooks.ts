@@ -500,14 +500,6 @@ export function usePractitionerHistory() {
     try {
       const repository = getPracticumRepository();
       const { classes, schedules, sessions } = await repository.listPractitionerHistoryData(userId);
-      // Treat an open session as completed for history once its scheduled end has passed.
-      // This keeps no-show records visible even if the assistant has not closed the session yet.
-      const now = Date.now();
-      const historySessions = sessions.map((session) =>
-        session.status === 'open' && session.endAt.toMillis() <= now
-          ? { ...session, status: 'closed' as const }
-          : session,
-      );
       const relevantSessions = sessions.filter(
         (session) => session.studentIds.includes(userId) && session.status !== 'scheduled',
       );
@@ -534,7 +526,7 @@ export function usePractitionerHistory() {
         items: toPractitionerHistoryItems(
           classes,
           schedules,
-          historySessions,
+          sessions,
           attendanceBySession,
           userId,
           permissionResource.data,

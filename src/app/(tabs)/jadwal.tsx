@@ -104,7 +104,6 @@ export default function ScheduleRoute() {
         sessions={sessions}
         praktikanName={auth.profile.name}
         praktikanInitials={initialsFor(auth.profile.name)}
-        onOpenHistory={() => router.push('/riwayat')}
         onOpenAttendance={(sessionId) =>
           router.push({ pathname: '/sesi/[id]/presensi', params: { id: sessionId } })
         }
