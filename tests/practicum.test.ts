@@ -543,23 +543,24 @@ test('session can be opened only during its scheduled window, rejecting too-earl
   if (!tooLate.ok) assert.equal(tooLate.reason, 'too-late');
 });
 
-test('schedule time helpers support every minute within lab hours 07:00-22:00 while disallowing past times', () => {
+test('schedule time helpers allow any time of day and earlier start times today for late-attendance testing', () => {
   const now = new Date(2026, 10, 20, 20, 38, 0);
 
   assert.deepEqual(getAvailableStartTimes('2026-11-19', now), []);
   assert.deepEqual(getAvailableEndTimes('2026-11-19', '08:00', now), []);
 
   const todayStarts = getAvailableStartTimes('2026-11-20', now);
-  assert.equal(todayStarts[0], '20:39');
-  assert.equal(todayStarts[todayStarts.length - 1], '21:59');
+  assert.equal(todayStarts[0], '00:00');
+  assert.equal(todayStarts[todayStarts.length - 1], '23:58');
+  assert.ok(todayStarts.includes('08:00'));
   const todayEnds = getAvailableEndTimes('2026-11-20', '21:00', now);
   assert.equal(todayEnds[0], '21:01');
-  assert.equal(todayEnds[todayEnds.length - 1], '22:00');
-  assert.deepEqual(getAvailableEndTimes('2026-11-20', '22:00', now), []);
+  assert.equal(todayEnds[todayEnds.length - 1], '23:59');
+  assert.equal(getAvailableEndTimes('2026-11-20', '22:00', now)[0], '22:01');
 
   const tomorrowStarts = getAvailableStartTimes('2026-11-21', now);
-  assert.equal(tomorrowStarts[0], '07:00');
-  assert.equal(tomorrowStarts[tomorrowStarts.length - 1], '21:59');
+  assert.equal(tomorrowStarts[0], '00:00');
+  assert.equal(tomorrowStarts[tomorrowStarts.length - 1], '23:58');
 
   const minDateNormal = getMinScheduleDate(now);
   assert.equal(minDateNormal.getFullYear(), 2026);
@@ -568,30 +569,14 @@ test('schedule time helpers support every minute within lab hours 07:00-22:00 wh
 
   const afterLabHours = new Date(2026, 10, 20, 22, 0, 0);
   const minDateLate = getMinScheduleDate(afterLabHours);
-  assert.equal(minDateLate.getDate(), 21);
-
-  assert.throws(
-    () =>
-      validateScheduleInput({
-        classId: 'class-1',
-        title: 'Terlalu Pagi',
-        startAt: new Date(2026, 10, 21, 6, 30, 0),
-        endAt: new Date(2026, 10, 21, 8, 30, 0),
-        location: 'Lab B',
-      }),
-    /07\.00.*22\.00/,
-  );
-  assert.throws(
-    () =>
-      validateScheduleInput({
-        classId: 'class-1',
-        title: 'Terlalu Malam',
-        startAt: new Date(2026, 10, 21, 20, 30, 0),
-        endAt: new Date(2026, 10, 21, 22, 15, 0),
-        location: 'Lab B',
-      }),
-    /07\.00.*22\.00/,
-  );
+  assert.equal(minDateLate.getDate(), 20);
+  assert.doesNotThrow(() => validateScheduleInput({
+    classId: 'class-1',
+    title: 'Tes Jam Bebas',
+    startAt: new Date(2026, 10, 21, 0, 30, 0),
+    endAt: new Date(2026, 10, 21, 23, 30, 0),
+    location: 'Lab B',
+  }));
 
   assert.throws(
     () => validateScheduleNotInPast(new Date(2026, 10, 20, 20, 30, 0), now),

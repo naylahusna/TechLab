@@ -157,12 +157,42 @@ test('late attendance bill uses the schedule title when the session has no title
       expiresAt: stamp(Date.now() + 600_000),
     });
     const response = await ctx.request('submit-code', 'student-token', {
-      attendanceCode, sessionId: 's1', location: { latitude: 0, longitude: 0, accuracy: 4 },
+      attendanceCode, sessionId: 's1', classId: 'c1', location: { latitude: 0, longitude: 0, accuracy: 4 },
     });
     assert.equal(response.status, 200);
     assert.equal(ctx.db.values.get('attendances/s1_student')?.isLate, true, JSON.stringify({ body: response.body, attendance: ctx.db.values.get('attendances/s1_student') }));
     assert.equal(ctx.db.values.get('sessions/s1').title, undefined);
     assert.equal(ctx.db.values.get('bills/s1_student').archiveLabel, 'Modul Uji Tanpa Seed');
+    assert.equal(ctx.db.values.get('bills/s1_student').amountIdr, 15000);
+    assert.equal(ctx.db.values.get('bills/s1_student').status, 'unpaid');
+    const duplicate = await ctx.request('submit-code', 'student-token', {
+      attendanceCode, sessionId: 's1', classId: 'c1', location: { latitude: 0, longitude: 0, accuracy: 4 },
+    });
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.body.code, 'already-recorded');
+    assert.equal([...ctx.db.values.keys()].filter((path) => path === 'bills/s1_student').length, 1);
+  } finally { await closeServer(ctx.server); }
+});
+
+test('a session left open accepts late attendance after the scheduled end time', async () => {
+  const ctx = await setup();
+  try {
+    ctx.db.values.set('sessions/s1', {
+      ...ctx.db.values.get('sessions/s1'),
+      endAt: stamp(Date.now() - 60_000),
+    });
+    const attendanceCode = 'TL-LATE-ABCDEFGH';
+    ctx.db.values.set(`attendanceQrCodes/${attendanceCode}`, {
+      attendanceCode, sessionId: 's1', classId: 'c1', assistantId: 'asst', status: 'active',
+      expiresAt: stamp(Date.now() + 60_000),
+    });
+
+    const response = await ctx.request('submit-code', 'student-token', {
+      attendanceCode, sessionId: 's1', classId: 'c1', location: { latitude: 0, longitude: 0, accuracy: 4 },
+    });
+
+    assert.equal(response.status, 200);
+    assert.equal(ctx.db.values.get('attendances/s1_student')?.isLate, true);
   } finally { await closeServer(ctx.server); }
 });
 

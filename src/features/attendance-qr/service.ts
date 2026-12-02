@@ -1,10 +1,11 @@
-import { doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, runTransaction, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { getFirebaseAuth } from '../../services/firebase/auth';
 import { getFirebaseFirestore } from '../../services/firebase/firestore';
 
 const qrCollection = 'attendanceQrSessions';
 const codeCollection = 'attendanceQrCodes';
 const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const qrExpiry = Timestamp.fromMillis(253402300799999);
 
 export function extractAttendanceCode(rawInput: string): string {
   const trimmed = rawInput.trim();
@@ -33,7 +34,6 @@ export async function createQr(sessionId: string, classId: string, attendanceCod
     const session = sessionSnap.data();
     if (session.classId !== classId) throw new Error('Kelas sesi tidak cocok.');
     if (session.status !== 'open') throw new Error('Buka sesi praktikum sebelum membuat QR.');
-    if (session.endAt.toMillis() <= Date.now()) throw new Error('Waktu presensi sesi sudah berakhir.');
     if (existingQrSnap.exists()) {
       const oldCode = existingQrSnap.data().attendanceCode as string;
       if (oldCode !== attendanceCode) {
@@ -48,7 +48,7 @@ export async function createQr(sessionId: string, classId: string, attendanceCod
       assistantId: uid,
       attendanceCode,
       status: 'active',
-      expiresAt: session.endAt,
+      expiresAt: qrExpiry,
       updatedAt: serverTimestamp(),
     });
     transaction.set(codeRef, {
@@ -57,10 +57,10 @@ export async function createQr(sessionId: string, classId: string, attendanceCod
       assistantId: uid,
       attendanceCode,
       status: 'active',
-      expiresAt: session.endAt,
+      expiresAt: qrExpiry,
       updatedAt: serverTimestamp(),
     });
-    return session.endAt.toDate().toISOString();
+    return qrExpiry.toDate().toISOString();
   });
   return { expiresAt };
 }

@@ -1853,13 +1853,14 @@ export function createPracticumRepository(db: Firestore) {
       location: { latitude: number; longitude: number; accuracy: number | null },
       labLocationId: string,
       attendanceCode: string,
+      classId?: string,
     ): Promise<string> {
       if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude))
         throw new PracticumError('INVALID_INPUT', 'Koordinat perangkat belum tersedia. Presensi tidak dapat dicatat.');
       const cleanAttendanceCode = attendanceCode?.trim().toUpperCase();
       if (!cleanAttendanceCode) throw new PracticumError('INVALID_INPUT', 'Barcode presensi tidak valid.');
       void labLocationId;
-      await submitAttendanceToServer({ sessionId, attendanceCode: cleanAttendanceCode, location });
+      await submitAttendanceToServer({ sessionId, classId, attendanceCode: cleanAttendanceCode, location });
       return attendanceId(sessionId, userId);
     },
   };

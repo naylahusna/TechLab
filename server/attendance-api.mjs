@@ -26,6 +26,7 @@ function requireDocumentId(value, label) {
 
 export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFeeAmountIdr = null, publicAppUrl = 'techlab://attendance', qrGenerator = QRCode.toDataURL }) {
   const router = Router();
+  const qrExpiry = Timestamp.fromMillis(253402300799999);
 
   router.use(async (req, _res, next) => {
     try {
@@ -59,35 +60,32 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
     const boundary = millis(scheduledStartAt) + (Number.isInteger(graceMinutes) && graceMinutes >= 0 ? graceMinutes : 0) * 60_000;
     const isLate = Number.isFinite(boundary) && millis(recordedAt) > boundary;
     const billRef = db.doc(`bills/${attendanceRef.id}`);
-    const billSnapPromise = isLate && Number.isSafeInteger(lateFeeAmountIdr) && lateFeeAmountIdr > 0
-      ? tx.get(billRef) : Promise.resolve(null);
-    return billSnapPromise.then((billSnap) => {
-      tx.create(attendanceRef, {
-        sessionId, classId, userId: uid, status: 'present', recordedAt,
-        latitude: location.latitude, longitude: location.longitude,
-        accuracyMeters: typeof location.accuracy === 'number' ? location.accuracy : null,
-        distanceMeters: Math.round(distance * 10) / 10,
-        allowedRadiusMeters: snapshot.radiusMeters, locationValidated: true,
-        labName: snapshot.name, source, attendanceCode,
-        isLate, scheduledStartAt, graceMinutes: Number.isInteger(graceMinutes) && graceMinutes >= 0 ? graceMinutes : 0,
-        lateFeeStatus: isLate ? (Number.isSafeInteger(lateFeeAmountIdr) && lateFeeAmountIdr > 0 ? 'bill-created' : 'configuration-required') : 'not-applicable',
-      });
-      if (isLate && Number.isSafeInteger(lateFeeAmountIdr) && lateFeeAmountIdr > 0 && !billSnap.exists) {
-        const classCourseId = session.policySnapshot?.courseId;
-        const labId = session.policySnapshot?.labId ?? snapshot.labId ?? null;
-        tx.create(billRef, {
-          billId: attendanceRef.id, studentUid: uid, attendanceId: attendanceRef.id,
-          sessionId, scheduleId: session.scheduleId ?? null, labId, courseId: classCourseId ?? null,
-          amountIdr: lateFeeAmountIdr, status: 'unpaid',
-          archiveLabel: session.title ?? session.name ?? schedule?.title ?? schedule?.name ?? null,
-          activeOrderId: null, activeCheckoutUrl: null, latestOrderId: null,
-          latestGatewayStatus: null, paidOrderId: null, paidAmountIdr: null,
-          paymentType: null, reconciliationNote: null, duplicatePaymentDetected: false,
-          duplicatePaidOrderIds: [], createdAt: recordedAt, paidAt: null, updatedAt: recordedAt,
-        });
-      }
-      return { recordedAt, isLate };
+    const shouldCreateBill = isLate && Number.isSafeInteger(lateFeeAmountIdr) && lateFeeAmountIdr > 0;
+    tx.create(attendanceRef, {
+      sessionId, classId, userId: uid, status: 'present', recordedAt,
+      latitude: location.latitude, longitude: location.longitude,
+      accuracyMeters: typeof location.accuracy === 'number' ? location.accuracy : null,
+      distanceMeters: Math.round(distance * 10) / 10,
+      allowedRadiusMeters: snapshot.radiusMeters, locationValidated: true,
+      labName: snapshot.name, source, attendanceCode,
+      isLate, scheduledStartAt, graceMinutes: Number.isInteger(graceMinutes) && graceMinutes >= 0 ? graceMinutes : 0,
+      lateFeeStatus: isLate ? (shouldCreateBill ? 'bill-created' : 'configuration-required') : 'not-applicable',
     });
+    if (shouldCreateBill) {
+      const classCourseId = session.policySnapshot?.courseId;
+      const labId = session.policySnapshot?.labId ?? snapshot.labId ?? null;
+      tx.create(billRef, {
+        billId: attendanceRef.id, studentUid: uid, attendanceId: attendanceRef.id,
+        sessionId, scheduleId: session.scheduleId ?? null, labId, courseId: classCourseId ?? null,
+        amountIdr: lateFeeAmountIdr, status: 'unpaid',
+        archiveLabel: session.title ?? session.name ?? schedule?.title ?? schedule?.name ?? null,
+        activeOrderId: null, activeCheckoutUrl: null, latestOrderId: null,
+        latestGatewayStatus: null, paidOrderId: null, paidAmountIdr: null,
+        paymentType: null, reconciliationNote: null, duplicatePaymentDetected: false,
+        duplicatePaidOrderIds: [], createdAt: recordedAt, paidAt: null, updatedAt: recordedAt,
+      });
+    }
+    return { recordedAt, isLate };
   }
 
   async function assistantCanManage(req, classId, tx) {
@@ -114,10 +112,9 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
   }
 
   async function validateLiveQr(qr, session) {
-    const now = Date.now();
     if (!qr || qr.status !== 'active') throw new HttpError(410, 'qr-disabled', 'QR Code telah dinonaktifkan.');
-    if (session.status !== 'open' || now < millis(session.startAt) || now > millis(session.endAt) || now > millis(qr.expiresAt))
-      throw new HttpError(410, 'session-expired', 'Sesi presensi sudah berakhir atau belum aktif.');
+    if (session.status !== 'open' || Date.now() > millis(qr.expiresAt))
+      throw new HttpError(410, 'session-expired', 'Sesi presensi sudah ditutup atau QR Code kedaluwarsa.');
   }
 
   router.post('/qr', async (req, res, next) => {
@@ -128,16 +125,15 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
       const qrRef = db.doc(`${qrCollection}/${sessionId}`);
       const appBase = publicAppUrl.replace(/\?token=.*$/i, '').replace(/\/$/, '');
       const qrDataUrl = await qrGenerator(`${appBase}?token=${encodeURIComponent(token)}`, { errorCorrectionLevel: 'H', margin: 2, width: 420 });
-      const now = Date.now();
       let expiresAt;
       await db.runTransaction(async (tx) => {
         const sessionSnap = await tx.get(sessionRef);
         if (!sessionSnap.exists) throw new HttpError(404, 'not-found', 'Sesi praktikum tidak ditemukan.');
         const session = sessionSnap.data();
         await assistantCanManage(req, session.classId, tx);
-        if (session.status !== 'open' || now < millis(session.startAt) || now > millis(session.endAt))
-          throw new HttpError(409, 'session-not-open', 'Sesi harus sedang dibuka dan masih dalam waktu presensi.');
-        expiresAt = Timestamp.fromMillis(millis(session.endAt));
+        if (session.status !== 'open')
+          throw new HttpError(409, 'session-not-open', 'Buka sesi praktikum sebelum membuat QR.');
+        expiresAt = qrExpiry;
         tx.set(qrRef, { sessionId, classId: session.classId, assistantId: req.identity.uid, tokenHash: hashToken(token), status: 'active', expiresAt, updatedAt: FieldValue.serverTimestamp() });
       });
       res.json({ qrDataUrl, expiresAt: expiresAt.toDate().toISOString(), status: 'active' });
@@ -186,25 +182,38 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
       const qrRef = db.doc(`attendanceQrCodes/${attendanceCode}`);
       const sessionRef = db.doc(`sessions/${sessionId}`);
       const attendanceRef = db.doc(`attendances/${sessionId}_${req.identity.uid}`);
+      let classId;
+      if (typeof req.body?.classId === 'string' && req.body.classId.trim()) {
+        classId = requireDocumentId(req.body.classId, 'Kelas');
+      } else {
+        // Compatibility for older clients. Current clients send the session's class ID so the
+        // authoritative QR check can happen inside the attendance transaction without a
+        // separate serial Firestore read.
+        const initialQrSnap = await qrRef.get();
+        if (!initialQrSnap.exists) throw new HttpError(404, 'invalid-token', 'Barcode presensi tidak ditemukan.');
+        classId = requireDocumentId(initialQrSnap.data().classId, 'Kelas');
+      }
       let result;
       await db.runTransaction(async (tx) => {
-        const qrSnap = await tx.get(qrRef);
-        if (!qrSnap.exists) throw new HttpError(404, 'invalid-token', 'Barcode presensi tidak ditemukan.');
-        const qr = qrSnap.data();
-        if (qr.attendanceCode !== attendanceCode || qr.sessionId !== sessionId || qr.status !== 'active')
-          throw new HttpError(410, 'qr-disabled', 'Barcode presensi tidak aktif atau bukan untuk sesi ini.');
-        const [sessionSnap, classSnap, participantSnap, profileSnap, attendanceSnap, permissionSnap] = await Promise.all([
-          tx.get(sessionRef), tx.get(db.doc(`classes/${qr.classId}`)),
-          tx.get(db.doc(`participants/${qr.classId}_${req.identity.uid}`)),
+        const [qrSnap, sessionSnap, classSnap, participantSnap, profileSnap, attendanceSnap, permissionSnap, sameIdScheduleSnap] = await Promise.all([
+          tx.get(qrRef), tx.get(sessionRef), tx.get(db.doc(`classes/${classId}`)),
+          tx.get(db.doc(`participants/${classId}_${req.identity.uid}`)),
           tx.get(db.doc(`users/${req.identity.uid}`)), tx.get(attendanceRef),
           tx.get(db.doc(`permissions/${sessionId}_${req.identity.uid}`)),
+          tx.get(db.doc(`schedules/${sessionId}`)),
         ]);
+        if (!qrSnap.exists) throw new HttpError(404, 'invalid-token', 'Barcode presensi tidak ditemukan.');
+        const qr = qrSnap.data();
+        if (qr.attendanceCode !== attendanceCode || qr.sessionId !== sessionId || qr.classId !== classId || qr.status !== 'active')
+          throw new HttpError(410, 'qr-disabled', 'Barcode presensi tidak aktif atau bukan untuk sesi ini.');
         if (!sessionSnap.exists) throw new HttpError(404, 'not-found', 'Sesi praktikum tidak ditemukan.');
         const session = sessionSnap.data();
-        const scheduleSnap = await tx.get(db.doc(`schedules/${session.scheduleId}`));
+        const scheduleSnap = session.scheduleId === sessionId
+          ? sameIdScheduleSnap
+          : await tx.get(db.doc(`schedules/${session.scheduleId}`));
         if (!scheduleSnap.exists || scheduleSnap.data()?.archivedAt || scheduleSnap.data()?.deletedAt)
           throw new HttpError(410, 'schedule-deleted', 'Jadwal ini sudah dihapus atau dibatalkan.');
-        if (profileSnap.data()?.role !== 'praktikan' || session.classId !== qr.classId
+        if (profileSnap.data()?.role !== 'praktikan' || session.classId !== classId
           || !classSnap.data()?.studentIds?.includes(req.identity.uid)
           || !participantSnap.exists || participantSnap.data().leftAt)
           throw new HttpError(403, 'not-enrolled', 'Praktikan tidak terdaftar aktif pada kelas ini.');
@@ -222,7 +231,7 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
         if (attendanceSnap.exists) throw new HttpError(409, 'already-recorded', 'Kamu sudah presensi pada sesi ini.');
         if (permissionSnap.exists && ['pending', 'approved'].includes(permissionSnap.data().status))
           throw new HttpError(409, 'permission-pending', 'Presensi tidak tersedia karena pengajuan izin sedang menunggu atau disetujui.');
-        const saved = await attendanceAndOptionalBill({ tx, attendanceRef, session, schedule: scheduleSnap.data(), sessionId, uid: req.identity.uid, classId: qr.classId, location, distance, snapshot, source: 'qr', attendanceCode });
+        const saved = await attendanceAndOptionalBill({ tx, attendanceRef, session, schedule: scheduleSnap.data(), sessionId, uid: req.identity.uid, classId, location, distance, snapshot, source: 'qr', attendanceCode });
         result = { alreadyRecorded: false, attendanceTime: saved.recordedAt.toDate().toISOString(), isLate: saved.isLate, sessionId };
       });
       res.json(result);

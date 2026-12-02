@@ -57,10 +57,6 @@ export function validateScheduleInput(input: PracticumScheduleInput) {
     throw new Error('Waktu mulai tidak valid.');
   if (!(input.endAt instanceof Date) || Number.isNaN(input.endAt.getTime()))
     throw new Error('Waktu selesai tidak valid.');
-  const startMinutes = input.startAt.getHours() * 60 + input.startAt.getMinutes();
-  const endMinutes = input.endAt.getHours() * 60 + input.endAt.getMinutes();
-  if (startMinutes < 7 * 60 || endMinutes > 22 * 60)
-    throw new Error('Jadwal hanya boleh dimulai pukul 07.00 dan selesai paling lambat pukul 22.00.');
   if (input.startAt.getTime() >= input.endAt.getTime())
     throw new Error('Waktu selesai harus setelah waktu mulai.');
   return { classId, title, startAt: input.startAt, endAt: input.endAt, location, ...(labId ? { labId } : {}) };
@@ -103,20 +99,12 @@ export function validateSessionOpenWindow(
   return { ok: true };
 }
 
-export const SCHEDULE_TIME_OPTIONS: readonly string[] = Array.from({ length: 15 * 60 + 1 }, (_, index) => {
-  const totalMinutes = 7 * 60 + index;
+export const SCHEDULE_TIME_OPTIONS: readonly string[] = Array.from({ length: 24 * 60 }, (_, index) => {
+  const totalMinutes = index;
   const hour = Math.floor(totalMinutes / 60);
   const minute = totalMinutes % 60;
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 });
-
-function padTwo(value: number): string {
-  return String(value).padStart(2, '0');
-}
-
-function localDateKey(date: Date): string {
-  return `${date.getFullYear()}-${padTwo(date.getMonth() + 1)}-${padTwo(date.getDate())}`;
-}
 
 function parseDateOnly(value: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
@@ -137,8 +125,8 @@ function slotDateTime(day: Date, slot: string): Date {
 
 /**
  * Mengembalikan pilihan jam mulai yang valid secara real-time untuk tanggal tertentu.
- * Tanggal sebelum hari ini mengembalikan array kosong; hari ini hanya memuat menit setelah `now`
- * dan menyisakan minimal satu menit jam selesai.
+ * Tanggal sebelum hari ini mengembalikan array kosong. Pada hari ini, jam mulai yang sudah lewat
+ * tetap tersedia untuk pengujian sesi terlambat; jam selesai tetap harus masih akan datang.
  */
 export function getAvailableStartTimes(dateValue: string, now: Date = new Date()): string[] {
   const startSlots = SCHEDULE_TIME_OPTIONS.slice(0, -1);
@@ -150,7 +138,7 @@ export function getAvailableStartTimes(dateValue: string, now: Date = new Date()
   if (day.getTime() < todayStart.getTime()) return [];
   if (day.getTime() > todayStart.getTime()) return [...startSlots];
 
-  return startSlots.filter((slot) => slotDateTime(day, slot).getTime() > now.getTime());
+  return [...startSlots];
 }
 
 /**
@@ -181,20 +169,19 @@ export function getAvailableEndTimes(
   });
 }
 
-/**
- * Tanggal minimum yang bisa dipilih pada kalender jadwal: hari ini bila masih ada
- * slot jam mulai tersisa, atau besok bila waktu hari ini sudah melewati slot terakhir.
- */
+/** Tanggal minimum yang bisa dipilih tetap hari ini; jam mulai lampau dibutuhkan untuk simulasi terlambat. */
 export function getMinScheduleDate(now: Date = new Date()): Date {
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  if (getAvailableStartTimes(localDateKey(todayStart), now).length > 0) {
-    return todayStart;
-  }
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
 export function validateScheduleNotInPast(startAt: Date, now: Date = new Date()): void {
   if (startAt.getTime() < now.getTime()) {
     throw new Error('Tanggal dan jam mulai jadwal tidak boleh di masa lalu.');
+  }
+}
+
+export function validateScheduleEndNotInPast(endAt: Date, now: Date = new Date()): void {
+  if (endAt.getTime() <= now.getTime()) {
+    throw new Error('Jam selesai jadwal harus masih akan datang agar sesi dapat dibuka.');
   }
 }

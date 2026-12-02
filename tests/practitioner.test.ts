@@ -73,7 +73,6 @@ test('location states preserve coordinates and disable attendance until ready', 
     },
     { status: 'permission-denied', coordinates: null, message: 'Ditolak' },
     { status: 'services-off', coordinates: null, message: 'GPS mati' },
-    { status: 'network-off', coordinates: null, message: 'Jaringan' },
     { status: 'location-unavailable', coordinates: null, message: 'Belum terbaca' },
     { status: 'native-unavailable', coordinates: null, message: 'Modul tidak tersedia' },
   ];
@@ -130,7 +129,11 @@ test('attendance action follows session and attendance state', () => {
   );
   assert.equal(
     getAttendanceAction('dibuka', 'belum-presensi', startsAt, endsAt, Date.parse('2026-11-20T22:45:00+07:00')).kind,
-    'outside-time',
+    'available',
+  );
+  assert.equal(
+    getAttendanceAction('dibuka', 'belum-presensi', startsAt, endsAt, Date.parse('2026-11-20T22:45:00+07:00')).disabled,
+    false,
   );
   assert.equal(
     getAttendanceAction('ditutup', 'tidak-hadir', startsAt, endsAt, Date.parse('2026-11-20T22:45:00+07:00')).kind,

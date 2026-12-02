@@ -11,7 +11,6 @@ export type DeviceLocationState =
   | { status: 'ready'; coordinates: DeviceLocationCoordinates; message: string }
   | { status: 'permission-denied'; coordinates: null; message: string }
   | { status: 'services-off'; coordinates: null; message: string }
-  | { status: 'network-off'; coordinates: null; message: string }
   | { status: 'location-unavailable'; coordinates: null; message: string }
   | { status: 'native-unavailable'; coordinates: null; message: string };
 
@@ -42,18 +41,6 @@ export function useDeviceLocation() {
 
     try {
       const Location = await import('expo-location');
-      const Network = await import('expo-network');
-      const network = await Network.getNetworkStateAsync();
-      if (!active.current || currentSequence !== sequence.current) return;
-      if (network.isConnected === false || network.isInternetReachable === false) {
-        setState({
-          status: 'network-off',
-          coordinates: null,
-          message: 'Koneksi jaringan bermasalah. Aktifkan Wi-Fi atau data seluler, lalu periksa ulang lokasi.',
-        });
-        return;
-      }
-
       let permission = await Location.getForegroundPermissionsAsync();
       if (!active.current || currentSequence !== sequence.current) return;
       if (!permission.granted) {
@@ -80,10 +67,20 @@ export function useDeviceLocation() {
         return;
       }
 
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-        mayShowUserSettingsDialog: true,
+      const cachedPosition = await Location.getLastKnownPositionAsync({
+        maxAge: 10_000,
+        requiredAccuracy: 20,
       });
+      if (!active.current || currentSequence !== sequence.current) return;
+      const hasUsableCachedPosition = cachedPosition
+        && Number.isFinite(cachedPosition.coords.latitude)
+        && Number.isFinite(cachedPosition.coords.longitude);
+      const position = hasUsableCachedPosition
+        ? cachedPosition
+        : await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.High,
+            mayShowUserSettingsDialog: true,
+          });
       if (!active.current || currentSequence !== sequence.current) return;
       const { latitude, longitude, accuracy } = position.coords;
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {

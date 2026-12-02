@@ -31,7 +31,7 @@ import {
   getAvailableStartTimes,
   getMinScheduleDate,
   validateScheduleInput,
-  validateScheduleNotInPast,
+  validateScheduleEndNotInPast,
 } from '../validation';
 
 const weekdays = [
@@ -243,7 +243,7 @@ export function ScheduleFormScreen({
         location,
         labId: activeLab.id,
       });
-      validateScheduleNotInPast(clean.startAt, new Date());
+      validateScheduleEndNotInPast(clean.endAt, new Date());
       if (mode === 'create') {
         await getPracticumRepository().createSchedule(clean);
       } else if (scheduleId) {
