@@ -33,8 +33,9 @@ export function TabIcon({
           <Path d="M7.5 3.5v3M16.5 3.5v3M4 9.5h16M8 13h3M8 16.5h3M14 13h2" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" />
         </> : null}
         {kind === 'catatan' ? <>
-          <Path d="M7 3.5h7l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V5a1.5 1.5 0 0 1 1-1.5Z" stroke={stroke} strokeWidth="1.8" strokeLinejoin="round" />
-          <Path d="M14 3.8V8h4M9 12h6M9 16h6" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <Path d="M4.2 12a7.8 7.8 0 1 0 1.3-4.4L4.5 8.6" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <Path d="M4.5 5v3.6h3.6" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <Path d="M12 8.2V12l2.8 1.6" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         </> : null}
         {kind === 'izin' ? <>
           <Path d="M7 3.5h10A1.5 1.5 0 0 1 18.5 5v14a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5Z" stroke={stroke} strokeWidth="1.8" />
@@ -62,8 +63,8 @@ export function TabIcon({
           <Path d="M8.5 3.8v14M15.5 5.5v14" stroke={stroke} strokeWidth="1.8" />
         </> : null}
         {kind === 'tagihan' ? <>
-          <Rect x="4.5" y="4" width="15" height="16" rx="2.5" stroke={stroke} strokeWidth="1.8" />
-          <Path d="M8.5 9h7M8.5 13h5M8.5 16.5h3.5" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" />
+          <Rect x="3.5" y="5.5" width="17" height="13" rx="2.5" stroke={stroke} strokeWidth="1.8" />
+          <Path d="M3.8 10h16.4M7.5 14.5h3.5M14.5 14.5h2" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" />
         </> : null}
         {kind === 'dashboard' ? <>
           <Rect x="3.5" y="4" width="7.2" height="7.2" rx="1.8" stroke={stroke} strokeWidth="1.8" />
