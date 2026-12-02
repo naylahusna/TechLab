@@ -437,7 +437,8 @@ export function ScheduleFormScreen({
               />
             </View>}
             <Text style={styles.note}>
-              Jadwal hanya dapat disimpan mulai dari waktu sekarang ke depan.
+              Jam selesai jadwal harus setelah waktu sekarang agar sesi dapat dibuka. Untuk simulasi
+              presensi terlambat, jam mulai hari ini dapat dipilih sebelum waktu sekarang.
             </Text>
             {error ? (
               <Text accessibilityRole="alert" style={styles.error}>

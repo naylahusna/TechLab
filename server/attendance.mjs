@@ -38,9 +38,13 @@ export function startAttendanceServer(env = process.env) {
   const firebaseApp = getApps().length ? getApp() : initializeApp({ credential, projectId });
   const origins = [env.FRONTEND_URL, ...(env.CORS_ALLOWED_ORIGINS ?? '').split(',')].filter(Boolean);
   if (!origins.length) throw new Error('Isi FRONTEND_URL atau CORS_ALLOWED_ORIGINS di server/.env.');
-  const feeRaw = env.LATE_ATTENDANCE_FEE_IDR;
-  const lateFeeAmountIdr = typeof feeRaw === 'string' && /^\d+$/.test(feeRaw) && Number.isSafeInteger(Number(feeRaw)) && Number(feeRaw) > 0
-    ? Number(feeRaw) : null;
+  const feeRaw = env.LATE_ATTENDANCE_FEE_IDR?.trim();
+  const lateFeeAmountIdr =
+    feeRaw === '0' || feeRaw?.toLowerCase() === 'off'
+      ? null
+      : typeof feeRaw === 'string' && /^\d+$/.test(feeRaw) && Number.isSafeInteger(Number(feeRaw)) && Number(feeRaw) > 0
+        ? Number(feeRaw)
+        : 15000;
   const db = getFirestore(firebaseApp);
   const notificationsEnabled = (env.NOTIFICATIONS_SERVER_DISPATCH ?? 'on').trim().toLowerCase() !== 'off';
   const pushSender = (env.EXPO_PUSH_DELIVERY ?? 'on').trim().toLowerCase() !== 'off' ? sendExpoPush : null;

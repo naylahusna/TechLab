@@ -627,7 +627,6 @@ service cloud.firestore {
         && qrSession().classId == request.resource.data.classId
         && qrSession().status == 'open'
         && sessionScheduleIsActive(qrSession())
-        && qrSession().endAt == request.resource.data.expiresAt
         && request.time < request.resource.data.expiresAt
         && request.resource.data.status == 'active';
       allow update: if isAssistant()
@@ -635,9 +634,7 @@ service cloud.firestore {
         && isAssignedAssistant(resource.data.classId)
         && request.resource.data.sessionId == resource.data.sessionId
         && request.resource.data.classId == resource.data.classId
-        && request.resource.data.assistantId == resource.data.assistantId
-        && request.resource.data.expiresAt == resource.data.expiresAt
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attendanceCode', 'status', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attendanceCode', 'status', 'expiresAt', 'assistantId', 'updatedAt'])
         && qrSession() != null
         && qrSession().classId == resource.data.classId
         && (request.resource.data.status == 'disabled' || (qrSession().status == 'open' && sessionScheduleIsActive(qrSession()) && request.time < request.resource.data.expiresAt));
@@ -648,7 +645,7 @@ service cloud.firestore {
       allow get: if (isActiveAccount() && resource == null)
         || (resource != null
         && resource.data.attendanceCode == attendanceCode
-        && ((isAssistant() && resource.data.assistantId == request.auth.uid && isAssignedAssistant(resource.data.classId))
+        && ((isAssistant() && isAssignedAssistant(resource.data.classId))
           || (isActiveAccount() && resource.data.status == 'active')));
       allow list: if false;
       allow create: if isAssistant()
@@ -658,19 +655,18 @@ service cloud.firestore {
         && attendanceCode.matches('^TL-[A-Z0-9]{1,12}-[A-Z0-9]{8}$')
         && request.resource.data.status == 'active'
         && request.resource.data.assistantId == request.auth.uid
+        && request.resource.data.expiresAt is timestamp
         && request.resource.data.updatedAt == request.time
         && exists(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId))
         && get(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId)).data.classId == request.resource.data.classId
         && get(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId)).data.status == 'open'
         && sessionScheduleIsActive(get(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId)).data)
-        && get(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId)).data.endAt == request.resource.data.expiresAt
         && request.time < request.resource.data.expiresAt
         && isAssignedAssistant(request.resource.data.classId);
       allow update: if isAssistant()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
         && request.resource.data.status == 'disabled'
         && request.resource.data.updatedAt == request.time
-        && resource.data.assistantId == request.auth.uid
         && isAssignedAssistant(resource.data.classId);
       allow delete: if false;
     }

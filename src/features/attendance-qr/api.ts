@@ -6,17 +6,36 @@ const apiBase = developmentServiceUrl(
   resolveCloudApiBaseUrl(process.env.EXPO_PUBLIC_ATTENDANCE_API_URL),
 );
 
+export type AttendanceSubmitResult = {
+  sessionId: string;
+  attendanceTime: string | null;
+  isLate: boolean;
+  lateFeeStatus: 'not-applicable' | 'bill-created' | 'configuration-required' | null;
+  billId: string | null;
+  lateFeeAmountIdr: number | null;
+};
+
 export async function submitAttendanceToServer(input: {
   sessionId: string;
   classId?: string;
   attendanceCode: string;
   location: { latitude: number; longitude: number; accuracy: number | null };
-}): Promise<void> {
+}): Promise<AttendanceSubmitResult> {
   if (!apiBase) throw new Error('Server presensi belum dikonfigurasi (EXPO_PUBLIC_ATTENDANCE_API_URL).');
   const user = getFirebaseAuth().currentUser;
   if (!user) throw new Error('Silakan login kembali.');
   let response: Response;
-  let payload: { message?: unknown; code?: unknown; alreadyRecorded?: unknown } = {};
+  let payload: {
+    message?: unknown;
+    code?: unknown;
+    alreadyRecorded?: unknown;
+    sessionId?: unknown;
+    attendanceTime?: unknown;
+    isLate?: unknown;
+    lateFeeStatus?: unknown;
+    billId?: unknown;
+    lateFeeAmountIdr?: unknown;
+  } = {};
   try {
     const idToken = await user.getIdToken();
     response = await fetch(`${apiBase}/api/attendance/submit-code`, {
@@ -28,7 +47,7 @@ export async function submitAttendanceToServer(input: {
       },
       body: JSON.stringify(input),
     });
-    payload = await response.json().catch(() => ({})) as typeof payload;
+    payload = (await response.json().catch(() => ({}))) as typeof payload;
   } catch {
     throw new Error('Tidak dapat terhubung ke server presensi. Periksa koneksi internet lalu coba lagi.');
   }
@@ -36,4 +55,22 @@ export async function submitAttendanceToServer(input: {
     throw new Error(typeof payload.message === 'string' ? payload.message : 'Presensi tidak dapat dicatat.');
   }
   if (payload.alreadyRecorded) throw new Error('Kamu sudah presensi pada sesi ini.');
+  const rawFeeStatus = payload.lateFeeStatus;
+  const lateFeeStatus =
+    rawFeeStatus === 'not-applicable' ||
+    rawFeeStatus === 'bill-created' ||
+    rawFeeStatus === 'configuration-required'
+      ? rawFeeStatus
+      : null;
+  return {
+    sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : input.sessionId,
+    attendanceTime: typeof payload.attendanceTime === 'string' ? payload.attendanceTime : null,
+    isLate: payload.isLate === true,
+    lateFeeStatus,
+    billId: typeof payload.billId === 'string' ? payload.billId : null,
+    lateFeeAmountIdr:
+      typeof payload.lateFeeAmountIdr === 'number' && Number.isFinite(payload.lateFeeAmountIdr)
+        ? payload.lateFeeAmountIdr
+        : null,
+  };
 }

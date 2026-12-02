@@ -26,7 +26,10 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { PracticumError } from './errors';
-import { submitAttendanceToServer } from '../attendance-qr/api';
+import {
+  submitAttendanceToServer,
+  type AttendanceSubmitResult,
+} from '../attendance-qr/api';
 import { dispatchActivityNotification } from '../notifications/dispatch';
 import { useEmulators } from '../../services/firebase/app';
 import { getFirebaseFunctions } from '../../services/firebase/functions';
@@ -1888,6 +1891,31 @@ export function createPracticumRepository(db: Firestore) {
       });
     },
 
+    async recordAttendanceWithResult(
+      sessionId: string,
+      userId: string,
+      location: { latitude: number; longitude: number; accuracy: number | null },
+      labLocationId: string,
+      attendanceCode: string,
+      classId?: string,
+    ): Promise<AttendanceSubmitResult & { attendanceId: string }> {
+      if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude))
+        throw new PracticumError('INVALID_INPUT', 'Koordinat perangkat belum tersedia. Presensi tidak dapat dicatat.');
+      const cleanAttendanceCode = attendanceCode?.trim().toUpperCase();
+      if (!cleanAttendanceCode) throw new PracticumError('INVALID_INPUT', 'Barcode presensi tidak valid.');
+      void labLocationId;
+      const submitted = await submitAttendanceToServer({
+        sessionId,
+        classId,
+        attendanceCode: cleanAttendanceCode,
+        location,
+      });
+      return {
+        ...submitted,
+        attendanceId: attendanceId(sessionId, userId),
+      };
+    },
+
     async recordAttendance(
       sessionId: string,
       userId: string,
@@ -1896,13 +1924,15 @@ export function createPracticumRepository(db: Firestore) {
       attendanceCode: string,
       classId?: string,
     ): Promise<string> {
-      if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude))
-        throw new PracticumError('INVALID_INPUT', 'Koordinat perangkat belum tersedia. Presensi tidak dapat dicatat.');
-      const cleanAttendanceCode = attendanceCode?.trim().toUpperCase();
-      if (!cleanAttendanceCode) throw new PracticumError('INVALID_INPUT', 'Barcode presensi tidak valid.');
-      void labLocationId;
-      await submitAttendanceToServer({ sessionId, classId, attendanceCode: cleanAttendanceCode, location });
-      return attendanceId(sessionId, userId);
+      const submitted = await this.recordAttendanceWithResult(
+        sessionId,
+        userId,
+        location,
+        labLocationId,
+        attendanceCode,
+        classId,
+      );
+      return submitted.attendanceId;
     },
   };
 }

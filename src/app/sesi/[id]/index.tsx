@@ -175,6 +175,7 @@ export default function SesiRoute() {
         session={practitionerSession}
         onBack={goBack}
         onOpenAttendance={() => router.push(`/sesi/${session.id}/presensi`)}
+        onOpenBills={() => router.push(`/tagihan/${session.id}_${userId}`)}
       />
       {session.status === 'open' && practitionerSession.myAttendance.status === 'belum-presensi' ? (
         <View style={{ paddingHorizontal: 16, paddingTop: 4, width: '100%', maxWidth: 900, alignSelf: 'center' }}>
