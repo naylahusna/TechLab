@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Text } from '../../components/Text';
+import { useTabBarScroll } from '../../core/tab-bar-scroll';
 import { roleLabels } from '../../core/roles';
 import { useRole } from '../../core/role-context';
 import { watchLabLocations, type LabLocation } from '../assistant/lab-locations';
@@ -126,8 +127,9 @@ function ZoomButton({ label, symbol, onPress }: { label: string; symbol: string;
 }
 
 function LabDetails({ lab, onClose }: { lab: LabLocation; onClose: () => void }) {
+  const onScroll = useTabBarScroll();
   return (
-    <ScrollView style={styles.detailsScroll} contentContainerStyle={styles.details} testID="lab-details" accessibilityLiveRegion="polite">
+    <ScrollView style={styles.detailsScroll} contentContainerStyle={styles.details} testID="lab-details" accessibilityLiveRegion="polite" onScroll={onScroll} scrollEventThrottle={16}>
       <View style={styles.detailsHeader}>
         <Text accessibilityRole="header" style={styles.detailsTitle}>{lab.name}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Tutup detail laboratorium"

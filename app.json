@@ -26,7 +26,7 @@
       "package": "com.TechLab"
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/techlab-browser-favicon.png"
     },
     "plugins": [
       "expo-notifications",

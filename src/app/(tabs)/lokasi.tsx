@@ -7,6 +7,7 @@ import { ActionButton } from '../../components/ActionButton';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
 import { NoticeModal } from '../../components/NoticeModal';
 import { Text } from '../../components/Text';
+import { useTabBarScroll } from '../../core/tab-bar-scroll';
 import { routeRedirectForRole } from '../../core/navigation';
 import {
   type CourseLabSettings,
@@ -40,6 +41,7 @@ export default function LabLocationsRoute() {
 }
 
 function LabLocations({ uid, name: profileName }: { uid: string; name: string }) {
+  const onScroll = useTabBarScroll();
   const [locations, setLocations] = useState<LabLocation[]>([]);
   const [courses, setCourses] = useState<string[]>([]);
   const [courseName, setCourseName] = useState('');
@@ -327,6 +329,8 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
       >
         <Text style={styles.sectionLabel}>MATA KULIAH & TOLERANSI KETERLAMBATAN</Text>
         <View style={styles.card}>

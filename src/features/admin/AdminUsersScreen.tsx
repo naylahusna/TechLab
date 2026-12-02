@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActionButton } from '../../components/ActionButton';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
 import { Text } from '../../components/Text';
+import { useTabBarScroll } from '../../core/tab-bar-scroll';
 import { roleLabels } from '../../core/roles';
 import { colors, radius, spacing } from '../../theme/tokens';
 import { FormField } from '../auth/AuthForm';
@@ -98,6 +99,7 @@ export function AdminUsersScreen() {
 }
 
 function UserDirectory({ profileName }: { profileName: string }) {
+  const onScroll = useTabBarScroll();
   const [users, setUsers] = useState<UserProfile[] | null>(null);
   const [fromCache, setFromCache] = useState(true);
   const [query, setQuery] = useState('');
@@ -277,6 +279,8 @@ function UserDirectory({ profileName }: { profileName: string }) {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
       >
         <View style={styles.summaryCard}>
           <View style={styles.summaryStats}>

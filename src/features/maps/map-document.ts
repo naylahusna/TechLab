@@ -2,7 +2,7 @@ import type { MapCenter } from './map-viewport-model';
 
 export const campusCenter: MapCenter = { latitude: -7.0482375, longitude: 110.440765625 };
 
-export function mapDocument() {
+export function mapDocument(markerImageSrc: string) {
   const { latitude, longitude } = campusCenter;
   return `<!doctype html>
 <html lang="id">
@@ -18,14 +18,21 @@ export function mapDocument() {
     #status { position: absolute; z-index: 1000; top: 12px; right: 12px;
       max-width: calc(100% - 76px); padding: 8px 12px; border-radius: 6px;
       background: white; color: #172554; font: 14px system-ui, sans-serif; }
-    .lab-marker {
-      width: 34px; height: 34px; box-sizing: border-box; display: grid; place-items: center; border-radius: 50% 50% 50% 12%;
-      transform: rotate(-45deg); border: 2px solid white; background: #4268e8;
-      color: white; box-shadow: 0 2px 5px #17255455;
+    .lab-marker { position: relative; width: 52px; height: 52px; }
+    .lab-marker img { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .lab-marker.is-selected { transform: scale(1.14); filter: drop-shadow(0 2px 5px #172554aa); }
+    .lab-marker .count {
+      position: absolute; top: 0; right: 0; min-width: 19px; height: 19px;
+      box-sizing: border-box; padding: 0 4px; border-radius: 10px;
+      background: #4268e8; border: 2px solid white; color: white;
+      text-align: center; font: bold 11px/15px system-ui, sans-serif;
+    }
+    .lab-marker:not(.with-art) {
+      width: 34px; height: 34px; display: grid; place-items: center;
+      border-radius: 50%; background: #4268e8; color: white;
+      border: 2px solid white; box-sizing: border-box; box-shadow: 0 2px 5px #17255455;
       font: bold 13px system-ui, sans-serif;
     }
-    .lab-marker span { transform: rotate(45deg); }
-    .lab-marker.is-selected { border-color: #20251f; background: #eafcad; color: #20251f; }
     .user-pin {
       width: 18px; height: 18px; box-sizing: border-box; border: 3px solid white;
       border-radius: 50%; background: #1565d8; box-shadow: 0 0 0 5px #1565d844;
@@ -48,6 +55,7 @@ export function mapDocument() {
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"
     integrity="sha256-Hmz4yz61/ZCYeaob82o4P7UGyaWy27+rq85lopTdH8s=" crossorigin="anonymous"></script>
   <script>
+    const markerImageSrc = ${JSON.stringify(markerImageSrc)};
     const status = document.getElementById('status');
     if (!window.L || !window.L.version) {
       status.textContent = 'Peta gagal dimuat. Periksa koneksi internet.';
@@ -113,13 +121,27 @@ export function mapDocument() {
         const first = group[0];
         const pin = document.createElement('div');
         pin.className = 'lab-marker';
-        const label = document.createElement('span');
-        const shortLabel = first.name.match(/^Lab Informatika ([A-Z])$/i)?.[1];
-        label.textContent = group.length > 1 ? String(group.length) : (shortLabel?.toUpperCase() ?? '•');
-        pin.append(label);
+        if (markerImageSrc) {
+          pin.classList.add('with-art');
+          const image = document.createElement('img');
+          image.src = markerImageSrc;
+          image.alt = '';
+          image.draggable = false;
+          pin.append(image);
+          if (group.length > 1) {
+            const count = document.createElement('span');
+            count.className = 'count';
+            count.textContent = String(group.length);
+            pin.append(count);
+          }
+        } else {
+          pin.textContent = group.length > 1 ? String(group.length) : '•';
+        }
         const marker = L.marker([first.latitude, first.longitude], {
           icon: L.divIcon({
-            className: 'lab-pin-container', iconSize: [34, 34], iconAnchor: [17 - offsetX, 31],
+            className: 'lab-pin-container',
+            iconSize: markerImageSrc ? [52, 52] : [34, 34],
+            iconAnchor: markerImageSrc ? [26 - offsetX, 50] : [17 - offsetX, 31],
             html: pin,
           }),
           title: group.length > 1 ? group.length + ' laboratorium di lokasi ini' : first.name,

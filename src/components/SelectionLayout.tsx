@@ -1,9 +1,8 @@
 import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { RoleIcon } from '../features/auth/RoleIcon';
 import { colors } from '../theme/tokens';
 import { Text } from './Text';
 
@@ -45,18 +44,24 @@ export function SelectionLayout({
             <View pointerEvents="none" style={styles.ring} />
             <View pointerEvents="none" style={styles.outerRing} />
             <View style={styles.brand}>
-              <View style={styles.brandMark}>
-                <RoleIcon kind="lab" />
-              </View>
+              <Image
+                source={require('../../assets/techlab-favicon.png')}
+                style={styles.brandMark}
+                resizeMode="contain"
+                accessibilityLabel="Maskot TechLab"
+              />
               <Text style={styles.brandName}>
                 TechLab<Text style={styles.dot}>.</Text>
               </Text>
             </View>
             {wide && (
               <View style={styles.illustration}>
-                <View style={styles.tile}>
-                  <RoleIcon kind="lab" />
-                </View>
+                <Image
+                  source={require('../../assets/techlab-mascot.png')}
+                  style={styles.mascot}
+                  resizeMode="contain"
+                  accessibilityLabel="Maskot TechLab"
+                />
               </View>
             )}
             <View style={styles.storyCopy}>
@@ -96,15 +101,7 @@ const styles = StyleSheet.create({
   },
   storyWide: { flex: 0.95, borderRadius: 30, minHeight: 650, padding: 40 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  brandMark: {
-    width: 43,
-    height: 43,
-    borderRadius: 15,
-    backgroundColor: colors.lime,
-    alignItems: 'center',
-    justifyContent: 'center',
-    transform: [{ rotate: '-6deg' }],
-  },
+  brandMark: { width: 46, height: 46 },
   brandName: { fontSize: 24, fontWeight: '800', color: colors.white, letterSpacing: -0.8 },
   dot: { color: colors.lime },
   storyCopy: { marginTop: 34 },
@@ -144,16 +141,8 @@ const styles = StyleSheet.create({
     borderWidth: 20,
     borderColor: '#EAFCAD12',
   },
-  illustration: { height: 240, alignItems: 'center', justifyContent: 'center', marginTop: 30 },
-  tile: {
-    width: 130,
-    height: 150,
-    borderRadius: 32,
-    backgroundColor: colors.lavender,
-    transform: [{ rotate: '-9deg' }],
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
+  illustration: { height: 290, alignItems: 'center', justifyContent: 'center', marginTop: 24 },
+  mascot: { width: 280, height: 280 },
   panel: {
     backgroundColor: colors.white,
     marginHorizontal: 14,

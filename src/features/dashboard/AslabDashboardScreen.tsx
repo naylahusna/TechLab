@@ -8,6 +8,7 @@ import { Text } from '../../components/Text';
 import { roleLabels } from '../../core/roles';
 import { colors, controls, radius, spacing } from '../../theme/tokens';
 import { useAuth } from '../auth/AuthProvider';
+import { useTabBarScroll } from '../../core/tab-bar-scroll';
 import { formatIdr, formatPaymentDateTime } from '../payment/types';
 import { PracticumHeader } from '../practicum/components/PracticumHeader';
 import { EmptyState, ErrorState, LoadingState } from '../practicum/components/StateViews';
@@ -29,6 +30,7 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
   const resource = useAslabDashboard();
   const [period, setPeriod] = useState<DashboardPeriod>('day');
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const onScroll = useTabBarScroll();
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 60_000);
@@ -53,26 +55,27 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
 
   return (
     <View style={styles.screen}>
-      {embeddedInTab ? (
-        <ScreenHeader
-          title="Dashboard Aslab"
-          subtitle="Pantau lab dalam cakupan mata kuliah, aktivitas real-time, dan pemasukan terverifikasi."
-          roleLabel={profile ? roleLabels[profile.role] : 'Aslab'}
-          greeting={profile?.name}
-          initials={profile ? initialsFor(profile.name) : undefined}
-        />
-      ) : (
-        <PracticumHeader
-          title="Dashboard Aslab."
-          eyebrow="Ringkasan lab · Peserta · Pemasukan"
-          subtitle="Pantau lab dalam cakupan mata kuliah, aktivitas real-time, dan pemasukan terverifikasi."
-          onBack={() => {
-            if (router.canGoBack()) router.back();
-            else router.replace('/profil');
-          }}
-        />
-      )}
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.scrollContent} onScroll={onScroll} scrollEventThrottle={16}>
+        {embeddedInTab ? (
+          <ScreenHeader
+            title="Dashboard Aslab"
+            subtitle="Pantau lab dalam cakupan mata kuliah, aktivitas real-time, dan pemasukan terverifikasi."
+            roleLabel={profile ? roleLabels[profile.role] : 'Aslab'}
+            greeting={profile?.name}
+            initials={profile ? initialsFor(profile.name) : undefined}
+          />
+        ) : (
+          <PracticumHeader
+            title="Dashboard Aslab."
+            eyebrow="Ringkasan lab · Peserta · Pemasukan"
+            subtitle="Pantau lab dalam cakupan mata kuliah, aktivitas real-time, dan pemasukan terverifikasi."
+            onBack={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace('/profil');
+            }}
+          />
+        )}
+        <View style={styles.content}>
         {resource.status === 'loading' && <LoadingState message="Memuat dashboard Aslab…" />}
         {resource.status === 'error' && (
           <ErrorState
@@ -265,6 +268,7 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
             )}
           </>
         )}
+        </View>
       </ScrollView>
     </View>
   );
@@ -272,6 +276,7 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
+  scrollContent: { paddingBottom: spacing.xxxl },
   content: {
     padding: spacing.lg,
     gap: spacing.md,

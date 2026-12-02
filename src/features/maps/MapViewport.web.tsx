@@ -1,9 +1,11 @@
+import { Asset } from 'expo-asset';
 import { useEffect, useRef } from 'react';
 
 import { mapDocument } from './map-document';
 import { readMapEvent, type MapViewportProps } from './map-viewport-model';
 
-const html = mapDocument();
+const markerImageSrc = Asset.fromModule(require('../../../assets/techlab-map-marker.png')).uri;
+const html = mapDocument(markerImageSrc);
 
 export function MapViewport({ state, onSelect }: MapViewportProps) {
   const frame = useRef<HTMLIFrameElement>(null);

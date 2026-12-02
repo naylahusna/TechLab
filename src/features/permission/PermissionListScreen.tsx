@@ -4,6 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react
 import { AppPage } from '../../components/AppPage';
 import { ActionButton } from '../../components/ActionButton';
 import { Text } from '../../components/Text';
+import { useTabBarScroll } from '../../core/tab-bar-scroll';
 import { routeRedirectForRole } from '../../core/navigation';
 import { useAuth } from '../auth/AuthProvider';
 import { EmptyState, ErrorState, LoadingState } from '../practicum/components/StateViews';
@@ -36,6 +37,7 @@ export function PermissionListPanel({
   resource: PermissionListResource;
   embedded?: boolean;
 }) {
+  const onScroll = useTabBarScroll();
   const router = useRouter();
   const { profile } = useAuth();
   const assistant = profile?.role === 'asisten';
@@ -305,6 +307,8 @@ export function PermissionListPanel({
         contentContainerStyle={styles.embeddedContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
+        scrollEventThrottle={16}
       >
         {body}
       </ScrollView>
