@@ -146,6 +146,7 @@ export default function TabsLayout() {
         name="maps"
         options={{
           title: 'Maps',
+          href: isPractitioner ? null : undefined,
           tabBarButtonTestID: 'tab-maps',
           tabBarIcon: ({ color, focused }) => (
             <TabIcon kind="maps" color={color} selected={focused} />

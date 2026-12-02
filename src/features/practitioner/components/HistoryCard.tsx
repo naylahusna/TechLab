@@ -11,7 +11,7 @@ type HistoryCardProps = {
 };
 
 function getAttendanceLabel(item: RiwayatItem): string {
-  if (item.status === 'izin') return 'Izin disetujui asisten';
+  if (item.status === 'izin') return 'Izin diterima';
   if (item.status === 'izin-menunggu') return 'Menunggu keputusan asisten';
   if (item.attendedAtLabel) {
     const prefix = item.isLate ? 'Hadir terlambat' : 'Hadir';
