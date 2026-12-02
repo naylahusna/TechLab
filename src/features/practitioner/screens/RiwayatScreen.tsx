@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   segmentButtonActive: {
-    backgroundColor: colors.text,
+    backgroundColor: colors.primary,
   },
   segmentPressed: {
     opacity: 0.85,
@@ -219,7 +219,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.warningSoft,
+    backgroundColor: colors.primarySoft,
   },
   segmentBadgeActive: {
     backgroundColor: colors.successSoft,
