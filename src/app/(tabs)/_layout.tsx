@@ -91,7 +91,7 @@ export default function TabsLayout() {
         name="catatan"
         options={{
           title: navigation.catatan.label,
-          href: isAdmin ? null : undefined,
+          href: isAdmin || isPractitioner ? null : undefined,
           tabBarButtonTestID: 'tab-catatan',
           tabBarIcon: ({ color, focused }) => (
             <TabIcon kind="catatan" color={color} selected={focused} />
@@ -146,7 +146,6 @@ export default function TabsLayout() {
         name="maps"
         options={{
           title: 'Maps',
-          href: isPractitioner ? null : undefined,
           tabBarButtonTestID: 'tab-maps',
           tabBarIcon: ({ color, focused }) => (
             <TabIcon kind="maps" color={color} selected={focused} />

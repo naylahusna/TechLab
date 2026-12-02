@@ -11,10 +11,11 @@ type RiwayatScreenProps = {
   items: RiwayatItem[];
   praktikanName?: string;
   praktikanInitials?: string;
+  onBack?: () => void;
 };
 
 /** Riwayat kehadiran pribadi (SRS-20) dengan kondisi kosong (SRS-23). */
-export function RiwayatScreen({ items, praktikanName, praktikanInitials }: RiwayatScreenProps) {
+export function RiwayatScreen({ items, praktikanName, praktikanInitials, onBack }: RiwayatScreenProps) {
   const visibleItems = items.filter(
     (item) => item.status === 'hadir' || item.status === 'tidak-hadir' || item.status === 'izin',
   );
@@ -52,6 +53,8 @@ export function RiwayatScreen({ items, praktikanName, praktikanInitials }: Riway
         greeting={praktikanName}
         initials={praktikanInitials}
         summary={summary}
+        actionLabel={onBack ? 'Kembali ke jadwal' : undefined}
+        onAction={onBack}
       />
 
       <FlatList
