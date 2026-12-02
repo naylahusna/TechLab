@@ -59,35 +59,32 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
     const boundary = millis(scheduledStartAt) + (Number.isInteger(graceMinutes) && graceMinutes >= 0 ? graceMinutes : 0) * 60_000;
     const isLate = Number.isFinite(boundary) && millis(recordedAt) > boundary;
     const billRef = db.doc(`bills/${attendanceRef.id}`);
-    const billSnapPromise = isLate && Number.isSafeInteger(lateFeeAmountIdr) && lateFeeAmountIdr > 0
-      ? tx.get(billRef) : Promise.resolve(null);
-    return billSnapPromise.then((billSnap) => {
-      tx.create(attendanceRef, {
-        sessionId, classId, userId: uid, status: 'present', recordedAt,
-        latitude: location.latitude, longitude: location.longitude,
-        accuracyMeters: typeof location.accuracy === 'number' ? location.accuracy : null,
-        distanceMeters: Math.round(distance * 10) / 10,
-        allowedRadiusMeters: snapshot.radiusMeters, locationValidated: true,
-        labName: snapshot.name, source, attendanceCode,
-        isLate, scheduledStartAt, graceMinutes: Number.isInteger(graceMinutes) && graceMinutes >= 0 ? graceMinutes : 0,
-        lateFeeStatus: isLate ? (Number.isSafeInteger(lateFeeAmountIdr) && lateFeeAmountIdr > 0 ? 'bill-created' : 'configuration-required') : 'not-applicable',
-      });
-      if (isLate && Number.isSafeInteger(lateFeeAmountIdr) && lateFeeAmountIdr > 0 && !billSnap.exists) {
-        const classCourseId = session.policySnapshot?.courseId;
-        const labId = session.policySnapshot?.labId ?? snapshot.labId ?? null;
-        tx.create(billRef, {
-          billId: attendanceRef.id, studentUid: uid, attendanceId: attendanceRef.id,
-          sessionId, scheduleId: session.scheduleId ?? null, labId, courseId: classCourseId ?? null,
-          amountIdr: lateFeeAmountIdr, status: 'unpaid',
-          archiveLabel: session.title ?? session.name ?? schedule?.title ?? schedule?.name ?? null,
-          activeOrderId: null, activeCheckoutUrl: null, latestOrderId: null,
-          latestGatewayStatus: null, paidOrderId: null, paidAmountIdr: null,
-          paymentType: null, reconciliationNote: null, duplicatePaymentDetected: false,
-          duplicatePaidOrderIds: [], createdAt: recordedAt, paidAt: null, updatedAt: recordedAt,
-        });
-      }
-      return { recordedAt, isLate };
+    const shouldCreateBill = isLate && Number.isSafeInteger(lateFeeAmountIdr) && lateFeeAmountIdr > 0;
+    tx.create(attendanceRef, {
+      sessionId, classId, userId: uid, status: 'present', recordedAt,
+      latitude: location.latitude, longitude: location.longitude,
+      accuracyMeters: typeof location.accuracy === 'number' ? location.accuracy : null,
+      distanceMeters: Math.round(distance * 10) / 10,
+      allowedRadiusMeters: snapshot.radiusMeters, locationValidated: true,
+      labName: snapshot.name, source, attendanceCode,
+      isLate, scheduledStartAt, graceMinutes: Number.isInteger(graceMinutes) && graceMinutes >= 0 ? graceMinutes : 0,
+      lateFeeStatus: isLate ? (shouldCreateBill ? 'bill-created' : 'configuration-required') : 'not-applicable',
     });
+    if (shouldCreateBill) {
+      const classCourseId = session.policySnapshot?.courseId;
+      const labId = session.policySnapshot?.labId ?? snapshot.labId ?? null;
+      tx.create(billRef, {
+        billId: attendanceRef.id, studentUid: uid, attendanceId: attendanceRef.id,
+        sessionId, scheduleId: session.scheduleId ?? null, labId, courseId: classCourseId ?? null,
+        amountIdr: lateFeeAmountIdr, status: 'unpaid',
+        archiveLabel: session.title ?? session.name ?? schedule?.title ?? schedule?.name ?? null,
+        activeOrderId: null, activeCheckoutUrl: null, latestOrderId: null,
+        latestGatewayStatus: null, paidOrderId: null, paidAmountIdr: null,
+        paymentType: null, reconciliationNote: null, duplicatePaymentDetected: false,
+        duplicatePaidOrderIds: [], createdAt: recordedAt, paidAt: null, updatedAt: recordedAt,
+      });
+    }
+    return { recordedAt, isLate };
   }
 
   async function assistantCanManage(req, classId, tx) {
@@ -193,15 +190,18 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
         const qr = qrSnap.data();
         if (qr.attendanceCode !== attendanceCode || qr.sessionId !== sessionId || qr.status !== 'active')
           throw new HttpError(410, 'qr-disabled', 'Barcode presensi tidak aktif atau bukan untuk sesi ini.');
-        const [sessionSnap, classSnap, participantSnap, profileSnap, attendanceSnap, permissionSnap] = await Promise.all([
+        const [sessionSnap, classSnap, participantSnap, profileSnap, attendanceSnap, permissionSnap, sameIdScheduleSnap] = await Promise.all([
           tx.get(sessionRef), tx.get(db.doc(`classes/${qr.classId}`)),
           tx.get(db.doc(`participants/${qr.classId}_${req.identity.uid}`)),
           tx.get(db.doc(`users/${req.identity.uid}`)), tx.get(attendanceRef),
           tx.get(db.doc(`permissions/${sessionId}_${req.identity.uid}`)),
+          tx.get(db.doc(`schedules/${sessionId}`)),
         ]);
         if (!sessionSnap.exists) throw new HttpError(404, 'not-found', 'Sesi praktikum tidak ditemukan.');
         const session = sessionSnap.data();
-        const scheduleSnap = await tx.get(db.doc(`schedules/${session.scheduleId}`));
+        const scheduleSnap = session.scheduleId === sessionId
+          ? sameIdScheduleSnap
+          : await tx.get(db.doc(`schedules/${session.scheduleId}`));
         if (!scheduleSnap.exists || scheduleSnap.data()?.archivedAt || scheduleSnap.data()?.deletedAt)
           throw new HttpError(410, 'schedule-deleted', 'Jadwal ini sudah dihapus atau dibatalkan.');
         if (profileSnap.data()?.role !== 'praktikan' || session.classId !== qr.classId

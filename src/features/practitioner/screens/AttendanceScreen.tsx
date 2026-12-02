@@ -205,9 +205,18 @@ export function AttendanceScreen({
             {!qrCode ? (
               <Button
                 label="Scan Barcode Presensi"
-                disabled={attendance.status === 'hadir' || session.status !== 'dibuka'}
+                disabled={
+                  attendance.status === 'hadir' ||
+                  session.status !== 'dibuka' ||
+                  location.state.status !== 'ready' ||
+                  locationValidation.status !== 'inside' ||
+                  !labLocation
+                }
                 onPress={onScanQr}
               />
+            ) : null}
+            {!qrCode && session.status === 'dibuka' && locationValidation.status !== 'inside' ? (
+              <Text style={styles.reason}>Pastikan lokasi sudah terbaca dan berada dalam radius lab sebelum memindai barcode.</Text>
             ) : null}
             {qrCode ? (
               <Button
