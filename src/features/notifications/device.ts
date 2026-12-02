@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { Platform } from 'react-native';
 import { getFirebaseFirestore } from '../../services/firebase/firestore';
 import { registerPush } from './registration';
 import type { PushState } from './registration';
@@ -47,8 +48,11 @@ export function registerDevicePush(uid: string, notify: (state: PushState) => vo
     .catch(() => {})
     .then(async () => {
       try {
-        const { Platform } = await import('react-native');
-        if (Platform.OS === 'web' || Constants.appOwnership === 'expo') {
+        if (
+          Platform.OS === 'web' ||
+          Constants.appOwnership === 'expo' ||
+          Constants.executionEnvironment === 'storeClient'
+        ) {
           if (generation === epoch) notify('unsupported');
           return;
         }
