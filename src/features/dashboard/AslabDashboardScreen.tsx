@@ -152,7 +152,7 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
                     <Text style={styles.meta}>{metrics.ongoingLabsCount} sedang berlangsung</Text>
                   </View>
                   <View style={styles.kpiCard}>
-                    <Text style={styles.eyebrow}>PRAKTIKAN UNIK</Text>
+                    <Text style={styles.eyebrow}>PRAKTIKAN</Text>
                     <Text style={styles.kpiValue}>{metrics.uniquePractitioners}</Text>
                     <Text style={styles.meta}>{metrics.totalEnrollments} total penugasan</Text>
                   </View>
