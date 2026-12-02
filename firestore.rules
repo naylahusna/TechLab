@@ -287,10 +287,11 @@ service cloud.firestore {
 
     function isValidAsprakInvite(data, inviteEmail) {
       return data.keys().hasAll(['email', 'number', 'classIds', 'createdBy', 'claimedByUid', 'claimedAt', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['email', 'number', 'classIds', 'createdBy', 'claimedByUid', 'claimedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'number', 'name', 'classIds', 'createdBy', 'claimedByUid', 'claimedAt', 'createdAt', 'updatedAt'])
         && data.email is string && data.email == inviteEmail
         && data.email.size() >= 3 && data.email.size() <= 254
         && data.number is string && data.number.matches('^[A-Za-z0-9.-]{1,32}$')
+        && (!('name' in data) || (data.name is string && data.name.size() <= 100))
         && validClassIdList(data.classIds)
         && data.createdBy is string && data.createdBy.size() > 0 && data.createdBy.size() <= 128
         && (data.claimedByUid == null || (data.claimedByUid is string && data.claimedByUid.size() > 0 && data.claimedByUid.size() <= 128))

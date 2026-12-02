@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Redirect, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ActionButton } from '../../../components/ActionButton';
 import { Text } from '../../../components/Text';
@@ -14,13 +14,38 @@ import {
 } from '../../assistant/lab-locations';
 import { useAuth } from '../../auth/AuthProvider';
 import { getPracticumRepository } from '../client';
+import { DatePickerField } from '../components/DatePickerField';
 import { OptionPickerField } from '../components/OptionPickerField';
 import { PracticumField } from '../components/PracticumField';
 import { PracticumHeader } from '../components/PracticumHeader';
 import { ErrorState, LoadingState } from '../components/StateViews';
+import { TimePickerField } from '../components/TimePickerField';
+import {
+  getScheduleDuration,
+  nextDateForWeekday,
+  parseDateTime,
+  weekdayForDate,
+} from '../date-input';
 import { practicumErrorMessage } from '../errors';
-import { colors, lineHeights, spacing, typography } from '../theme';
-import { validateClassInput } from '../validation';
+import { colors, fontWeights, lineHeights, radius, spacing, typography } from '../theme';
+import {
+  getAvailableEndTimes,
+  getAvailableStartTimes,
+  getMinScheduleDate,
+  validateClassInput,
+  validateScheduleNotInPast,
+} from '../validation';
+
+const weekdays = [
+  { label: 'Sen', full: 'Senin', value: 1 },
+  { label: 'Sel', full: 'Selasa', value: 2 },
+  { label: 'Rab', full: 'Rabu', value: 3 },
+  { label: 'Kam', full: 'Kamis', value: 4 },
+  { label: 'Jum', full: 'Jumat', value: 5 },
+  { label: 'Sab', full: 'Sabtu', value: 6 },
+] as const;
+
+const weekCountOptions = [1, 4, 8, 12, 14] as const;
 
 type ClassFormScreenProps = {
   mode: 'create' | 'edit';
@@ -40,6 +65,12 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   } | null>(null);
   const [selectedLabId, setSelectedLabId] = useState<string>();
   const [rosterLabId, setRosterLabId] = useState<string>();
+  const [createWeeklySchedule, setCreateWeeklySchedule] = useState(false);
+  const [firstDate, setFirstDate] = useState('');
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [weekCount, setWeekCount] = useState<number>(4);
+  const [now] = useState(() => new Date());
   const [loading, setLoading] = useState(mode === 'edit');
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -134,14 +165,30 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
     return undefined;
   }, [rosterLabId, selectedLabId, courseLabs]);
 
-  const selectedLabName = useMemo(() => {
-    if (!effectiveLabId) return '';
-    return (
-      courseLabs.find((lab) => lab.id === effectiveLabId)?.name ??
-      labs?.find((lab) => lab.id === effectiveLabId)?.name ??
+  const selectedLab = useMemo(
+    () =>
       effectiveLabId
-    );
-  }, [effectiveLabId, courseLabs, labs]);
+        ? (courseLabs.find((lab) => lab.id === effectiveLabId) ??
+          labs?.find((lab) => lab.id === effectiveLabId))
+        : undefined,
+    [effectiveLabId, courseLabs, labs],
+  );
+  const selectedLabName = selectedLab?.name ?? effectiveLabId ?? '';
+
+  const minSelectableDate = getMinScheduleDate(now);
+  const selectedWeekday = weekdayForDate(firstDate);
+  const weekdayFullName = weekdays.find((item) => item.value === selectedWeekday)?.full ?? '';
+  const duration = getScheduleDuration(startTime, endTime);
+  const availableStartTimes = getAvailableStartTimes(firstDate, now);
+  const availableEndTimes = getAvailableEndTimes(firstDate, startTime, now);
+
+  function handleDateChange(nextDate: string) {
+    setFirstDate(nextDate);
+    const nextStartTimes = getAvailableStartTimes(nextDate, now);
+    setStartTime((current) => (nextStartTimes.includes(current) ? current : ''));
+    setEndTime('');
+    setError('');
+  }
 
   if (!auth.profile) return <Redirect href="/" />;
 
@@ -173,11 +220,64 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
         courseName,
         ...(effectiveLabId && !rosterLabId ? { labId: effectiveLabId } : {}),
       });
+
+      const weeklySlots: { title: string; startAt: Date; endAt: Date }[] = [];
+      if (mode === 'create' && createWeeklySchedule) {
+        if (!selectedLab) {
+          throw new Error('Pilih lab roster terlebih dahulu untuk membuat jadwal rutin mingguan.');
+        }
+        const firstStart = parseDateTime(firstDate, startTime);
+        const firstEnd = parseDateTime(firstDate, endTime);
+        if (!firstStart || !firstEnd) {
+          throw new Error('Lengkapi tanggal pertemuan pertama, jam mulai, dan jam selesai.');
+        }
+        if (firstStart.getTime() >= firstEnd.getTime()) {
+          throw new Error('Jam selesai harus lebih besar daripada jam mulai.');
+        }
+        validateScheduleNotInPast(firstStart, new Date());
+        for (let i = 0; i < weekCount; i += 1) {
+          const startAt = new Date(
+            firstStart.getFullYear(),
+            firstStart.getMonth(),
+            firstStart.getDate() + i * 7,
+            firstStart.getHours(),
+            firstStart.getMinutes(),
+            0,
+            0,
+          );
+          const endAt = new Date(
+            firstEnd.getFullYear(),
+            firstEnd.getMonth(),
+            firstEnd.getDate() + i * 7,
+            firstEnd.getHours(),
+            firstEnd.getMinutes(),
+            0,
+            0,
+          );
+          weeklySlots.push({ title: `Pertemuan ${i + 1}`, startAt, endAt });
+        }
+      }
+
+      const repo = getPracticumRepository();
       if (mode === 'create') {
-        await getPracticumRepository().createClass(clean);
-        targetPath = '/kelola-kelas';
+        const createdClassId = await repo.createClass(clean);
+        if (weeklySlots.length > 0 && selectedLab) {
+          for (const slot of weeklySlots) {
+            await repo.createSchedule({
+              classId: createdClassId,
+              title: slot.title,
+              startAt: slot.startAt,
+              endAt: slot.endAt,
+              location: selectedLab.name,
+              labId: selectedLab.id,
+            });
+          }
+          targetPath = `/kelas/${createdClassId}`;
+        } else {
+          targetPath = '/kelola-kelas';
+        }
       } else if (classId) {
-        await getPracticumRepository().updateClass(classId, clean);
+        await repo.updateClass(classId, clean);
         targetPath = `/kelas/${classId}`;
       } else {
         throw new Error('Kelas tidak ditemukan.');
@@ -190,7 +290,9 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
 
     if (targetPath) {
       try {
-        if (router.canGoBack()) {
+        if (targetPath.startsWith('/kelas/') && mode === 'create') {
+          router.replace(targetPath);
+        } else if (router.canGoBack()) {
           router.back();
         } else {
           router.replace(targetPath);
@@ -204,7 +306,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   const title = mode === 'create' ? 'Tambah Kelas' : 'Edit Kelas';
   const subtitle =
     mode === 'create'
-      ? 'Buat kelas praktikum baru beserta lab roster dalam cakupan mata kuliahmu.'
+      ? 'Buat kelas praktikum, lab roster, dan jadwal rutin mingguan dalam satu langkah.'
       : 'Perbarui informasi kelas praktikum.';
 
   return (
@@ -292,6 +394,146 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                   ? 'Belum ada lab tertaut ke mata kuliah ini. Kamu bisa menautkan lab di tab Lab lalu menetapkannya nanti.'
                   : 'Dengan memilih lab roster di sini, kelas langsung siap untuk Kelola Asprak dan Kelola Peserta.'}
             </Text>
+
+            {mode === 'create' && (
+              <View style={styles.scheduleSection}>
+                <Pressable
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: createWeeklySchedule, disabled: submitting }}
+                  disabled={submitting}
+                  onPress={() => {
+                    setCreateWeeklySchedule((current) => !current);
+                    setError('');
+                  }}
+                  style={styles.toggleRow}
+                >
+                  <View style={styles.toggleCopy}>
+                    <Text style={styles.sectionTitle}>Jadwal Rutin Mingguan</Text>
+                    <Text style={styles.note}>
+                      Otomatis buat jadwal tiap minggu di lab dan jam yang sama (tetap bisa diubah
+                      per pertemuan jika ada kondisi khusus).
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.togglePill,
+                      createWeeklySchedule && styles.togglePillActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.togglePillText,
+                        createWeeklySchedule && styles.togglePillTextActive,
+                      ]}
+                    >
+                      {createWeeklySchedule ? 'Aktif' : 'Opsional'}
+                    </Text>
+                  </View>
+                </Pressable>
+
+                {createWeeklySchedule && (
+                  <View style={styles.scheduleFields}>
+                    <View style={styles.fieldGroup}>
+                      <Text style={styles.fieldLabel}>Hari Rutin</Text>
+                      <View style={styles.chipRow}>
+                        {weekdays.map((weekday) => {
+                          const selected = selectedWeekday === weekday.value;
+                          return (
+                            <Pressable
+                              key={weekday.value}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Pilih hari ${weekday.full}`}
+                              accessibilityState={{ selected, disabled: submitting }}
+                              disabled={submitting}
+                              onPress={() => {
+                                handleDateChange(
+                                  nextDateForWeekday(firstDate, weekday.value, minSelectableDate),
+                                );
+                              }}
+                              style={[styles.chip, selected && styles.chipActive]}
+                            >
+                              <Text style={[styles.chipText, selected && styles.chipTextActive]}>
+                                {weekday.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+
+                    <DatePickerField
+                      label="Tanggal Pertemuan Pertama"
+                      value={firstDate}
+                      minDate={minSelectableDate}
+                      onChange={handleDateChange}
+                      disabled={submitting}
+                    />
+
+                    <View style={styles.timeRow}>
+                      <View style={styles.timeField}>
+                        <TimePickerField
+                          label="Jam Mulai"
+                          value={startTime}
+                          options={availableStartTimes}
+                          onChange={(value) => {
+                            setStartTime(value);
+                            setEndTime((current) => (current > value ? current : ''));
+                            setError('');
+                          }}
+                          disabled={submitting || !firstDate || availableStartTimes.length === 0}
+                        />
+                      </View>
+                      <View style={styles.timeField}>
+                        <TimePickerField
+                          label="Jam Selesai"
+                          value={endTime}
+                          options={availableEndTimes}
+                          onChange={(value) => {
+                            setEndTime(value);
+                            setError('');
+                          }}
+                          disabled={submitting || !startTime}
+                        />
+                      </View>
+                    </View>
+
+                    <View style={styles.fieldGroup}>
+                      <Text style={styles.fieldLabel}>Jumlah Pertemuan Mingguan</Text>
+                      <View style={styles.chipRow}>
+                        {weekCountOptions.map((count) => {
+                          const selected = weekCount === count;
+                          return (
+                            <Pressable
+                              key={count}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected, disabled: submitting }}
+                              disabled={submitting}
+                              onPress={() => setWeekCount(count)}
+                              style={[styles.chip, selected && styles.chipActive]}
+                            >
+                              <Text style={[styles.chipText, selected && styles.chipTextActive]}>
+                                {count}x
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+
+                    {selectedLabName && firstDate && duration ? (
+                      <View style={styles.previewBox}>
+                        <Text style={styles.previewText}>
+                          Akan membuat {weekCount} jadwal rutin setiap{' '}
+                          {weekdayFullName || 'minggu'}, {startTime}–{endTime} ({duration}) di{' '}
+                          {selectedLabName} (Pertemuan 1–{weekCount}).
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                )}
+              </View>
+            )}
+
             {error ? (
               <Text accessibilityRole="alert" style={styles.error}>
                 {error}
@@ -302,7 +544,9 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                 submitting
                   ? 'Menyimpan…'
                   : mode === 'create'
-                    ? 'Tambah Kelas'
+                    ? createWeeklySchedule
+                      ? `Tambah Kelas & ${weekCount} Jadwal`
+                      : 'Tambah Kelas'
                     : 'Simpan Perubahan'
               }
               onPress={() => {
@@ -338,6 +582,105 @@ const styles = StyleSheet.create({
   note: {
     color: colors.textMuted,
     fontSize: typography.secondary,
+    lineHeight: lineHeights.body,
+  },
+  scheduleSection: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: spacing.lg,
+    gap: spacing.md,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  toggleCopy: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  sectionTitle: {
+    color: colors.text,
+    fontSize: typography.bodyLarge,
+    fontWeight: fontWeights.bold,
+  },
+  togglePill: {
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  togglePillActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  togglePillText: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
+    fontWeight: fontWeights.bold,
+  },
+  togglePillTextActive: {
+    color: colors.white,
+  },
+  scheduleFields: {
+    gap: spacing.md,
+  },
+  fieldGroup: {
+    gap: spacing.sm,
+  },
+  fieldLabel: {
+    color: colors.text,
+    fontSize: typography.secondary,
+    fontWeight: fontWeights.bold,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  chip: {
+    minWidth: 48,
+    minHeight: 38,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+  },
+  chipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  chipText: {
+    color: colors.text,
+    fontSize: typography.secondary,
+    fontWeight: fontWeights.semibold,
+  },
+  chipTextActive: {
+    color: colors.white,
+    fontWeight: fontWeights.bold,
+  },
+  timeRow: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  timeField: {
+    flex: 1,
+  },
+  previewBox: {
+    backgroundColor: colors.primarySoft,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  previewText: {
+    color: colors.primary,
+    fontSize: typography.secondary,
+    fontWeight: fontWeights.semibold,
     lineHeight: lineHeights.body,
   },
   error: {

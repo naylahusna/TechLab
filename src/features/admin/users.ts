@@ -9,7 +9,7 @@ import { getFirebaseAuth } from '../../services/firebase/auth';
 import { courseLabKey } from '../assistant/lab-location-policy';
 import { getPracticumRepository } from '../practicum/client';
 import type { PracticumClass } from '../practicum/types';
-import type { AsprakCsvEntry } from './asprak-csv';
+import { resolveClassByName, type AsprakCsvEntry, type CourseAsprakCsvEntry } from './asprak-csv';
 
 const managedRoles = ['calon_asprak', 'asisten', 'asprak_ditolak', 'asprak_dicabut'];
 type NextRole = 'asisten' | 'asprak_ditolak' | 'asprak_dicabut';
@@ -577,6 +577,7 @@ export async function changeUserRole({ user, nextRole, rejectionReason, classId 
 export type AsprakInvite = {
   email: string;
   number: string;
+  name?: string;
   classIds: string[];
   claimedByUid: string | null;
   createdBy: string;
@@ -602,6 +603,7 @@ export function watchClassAsprakInvites(
         items.push({
           email: data.email,
           number: data.number,
+          ...(typeof data.name === 'string' && data.name.trim() ? { name: data.name.trim() } : {}),
           classIds: asStringList(data.classIds),
           claimedByUid: null,
           createdBy: typeof data.createdBy === 'string' ? data.createdBy : '',
@@ -739,6 +741,7 @@ export async function assignOrInviteAsprak(entry: AsprakCsvEntry, classId: strin
       }
       const nextClassIds = Array.from(new Set([...asStringList(existing.classIds), classId]));
       transaction.update(inviteRef, {
+        ...(entry.name?.trim() ? { name: entry.name.trim().slice(0, 100) } : {}),
         classIds: nextClassIds,
         updatedAt: serverTimestamp(),
       });
@@ -749,6 +752,7 @@ export async function assignOrInviteAsprak(entry: AsprakCsvEntry, classId: strin
     transaction.set(inviteRef, {
       email: normalizedEmail,
       number: entry.number,
+      ...(entry.name?.trim() ? { name: entry.name.trim().slice(0, 100) } : {}),
       classIds: [classId],
       createdBy: actor.uid,
       claimedByUid: null,
@@ -763,7 +767,36 @@ export async function assignOrInviteAsprak(entry: AsprakCsvEntry, classId: strin
     return `Akun Asprak (${entry.number}) sudah aktif dan berhasil ditugaskan ke kelas ini.`;
   }
 
-  return `Undangan Asprak (${entry.number} · ${normalizedEmail}) tersimpan. Otomatis aktif & masuk kelas saat mendaftar.`;
+  return `Undangan Asprak (${entry.name ? `${entry.name} · ` : ''}${entry.number} · ${normalizedEmail}) tersimpan. Otomatis aktif & masuk kelas saat mendaftar.`;
+}
+
+export async function previewCourseAsprakEntry(
+  entry: CourseAsprakCsvEntry,
+  courseClasses: readonly PracticumClass[],
+): Promise<string> {
+  const activeClasses = courseClasses.filter((cls) => !cls.archivedAt);
+  const target = resolveClassByName(activeClasses, entry.className);
+  if (!target.labId) {
+    throw new Error(`Kelas "${target.className}" belum memiliki lab roster.`);
+  }
+  const detail = await previewAsprakEntryForClass(
+    { number: entry.number, email: entry.email, name: entry.name },
+    target,
+  );
+  return `${target.className} · ${detail}`;
+}
+
+export async function assignOrInviteCourseAsprak(
+  entry: CourseAsprakCsvEntry,
+  courseClasses: readonly PracticumClass[],
+): Promise<string> {
+  const activeClasses = courseClasses.filter((cls) => !cls.archivedAt);
+  const target = resolveClassByName(activeClasses, entry.className);
+  const result = await assignOrInviteAsprak(
+    { number: entry.number, email: entry.email, name: entry.name },
+    target.id,
+  );
+  return `${target.className}: ${result}`;
 }
 
 export async function cancelAsprakInviteForClass(email: string, classId: string): Promise<void> {

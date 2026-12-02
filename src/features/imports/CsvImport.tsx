@@ -164,7 +164,12 @@ export function CsvImport<T>({
             title="Unduh template CSV"
             secondary
             disabled={busy}
-            onPress={() => void run(() => exportCsv(filename, headers, sampleRow))}
+            onPress={() =>
+              void run(async () => {
+                const message = await exportCsv(filename, headers, sampleRow);
+                if (message) setSummary({ text: message, hasErrors: false });
+              })
+            }
           />
         </View>
         <View style={styles.topButtonWrap}>

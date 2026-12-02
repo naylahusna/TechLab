@@ -32,9 +32,11 @@ export function AdminManageScreen() {
 
 function AdminManageContent({ profileName }: { profileName: string }) {
   const router = useRouter();
-  const params = useLocalSearchParams<{ tab?: string | string[] }>();
+  const params = useLocalSearchParams<{ tab?: string | string[]; importAsprak?: string | string[] }>();
   const classesResource = useAssistantClasses();
   const usersResource = useAdminUsers();
+  const autoOpenImport =
+    (Array.isArray(params.importAsprak) ? params.importAsprak[0] : params.importAsprak) === '1';
 
   const [segmentOverride, setSegmentOverride] = useState<{
     paramKey: string;
@@ -147,7 +149,13 @@ function AdminManageContent({ profileName }: { profileName: string }) {
 
       <View style={styles.contentArea}>
         {isUsersSegment ? (
-          <AdminUsersPanel resource={usersResource} embedded />
+          <AdminUsersPanel
+            resource={usersResource}
+            classes={classesResource.classes}
+            onClassesChanged={classesResource.reload}
+            initialShowImport={autoOpenImport}
+            embedded
+          />
         ) : (
           <ClassListPanel resource={classesResource} embedded />
         )}

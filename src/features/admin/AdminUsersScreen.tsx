@@ -10,15 +10,21 @@ import { Text } from '../../components/Text';
 import { useTabBarScroll } from '../../core/tab-bar-scroll';
 import { roleLabels } from '../../core/roles';
 import { colors, radius, spacing } from '../../theme/tokens';
+import { watchAslabCourses } from '../assistant/lab-locations';
 import { FormField } from '../auth/AuthForm';
 import { useAuth } from '../auth/AuthProvider';
 import { authErrorMessage, rejectionReasonLabels, type UserProfile } from '../auth/model';
+import { CsvImport } from '../imports/CsvImport';
 import { initialsFor } from '../practicum/profile-view';
+import type { PracticumClass } from '../practicum/types';
 import { ScreenHeader, type ScreenSummaryItem } from '../practitioner/components/ScreenHeader';
+import { courseAsprakCsvHeaders, parseCourseAsprakRow } from './asprak-csv';
 import {
+  assignOrInviteCourseAsprak,
   changeUserRole,
   getTrackedAsprakClassIds,
   listAssignmentOptions,
+  previewCourseAsprakEntry,
   watchUsers,
   type AssignmentClassOption,
   type RoleChange,
@@ -204,16 +210,47 @@ function AdminUsersStandalone({ profileName }: { profileName: string }) {
 
 export function AdminUsersPanel({
   resource,
+  classes = [],
+  onClassesChanged,
+  initialShowImport = false,
   embedded = false,
 }: {
   resource: AdminUsersResource;
+  classes?: readonly PracticumClass[];
+  onClassesChanged?: () => void;
+  initialShowImport?: boolean;
   embedded?: boolean;
 }) {
+  const { profile } = useAuth();
   const { users, fromCache, loadError, counts, reload } = resource;
   const onScroll = useTabBarScroll();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('semua');
+  const [showCourseImport, setShowCourseImport] = useState(initialShowImport);
+  const [courses, setCourses] = useState<string[]>([]);
+  const [selectedCourseName, setSelectedCourseName] = useState('');
+  const [importBusy, setImportBusy] = useState(false);
   const [pending, setPending] = useState<RoleChange | null>(null);
+
+  useEffect(() => {
+    if (initialShowImport) setShowCourseImport(true);
+  }, [initialShowImport]);
+
+  useEffect(() => {
+    const uid = profile?.uid;
+    if (!uid) return;
+    return watchAslabCourses(
+      uid,
+      (nextCourses) => setCourses(nextCourses),
+      () => setCourses([]),
+    );
+  }, [profile?.uid]);
+
+  const activeCourse = courses.includes(selectedCourseName) ? selectedCourseName : (courses[0] ?? '');
+  const courseClasses = useMemo(
+    () => classes.filter((item) => !item.archivedAt && item.courseName === activeCourse),
+    [classes, activeCourse],
+  );
   const [assignment, setAssignment] = useState<{
     change: RoleChange;
     classes: AssignmentClassOption[];
@@ -345,6 +382,94 @@ export function AdminUsersPanel({
         onScroll={onScroll}
         scrollEventThrottle={16}
       >
+        <View style={styles.card}>
+          <View style={styles.importHeader}>
+            <View style={styles.importTitleWrap}>
+              <Text style={styles.name}>Import Asprak per Mata Kuliah (CSV)</Text>
+              <Text style={styles.detail}>
+                Unggah 1 file CSV (nama, NIM, email, kelas) agar Asprak langsung masuk ke kelas lab
+                masing-masing.
+              </Text>
+            </View>
+          </View>
+          <ActionButton
+            title={showCourseImport ? 'Tutup Import CSV Asprak' : '+ Import Asprak (CSV)'}
+            secondary={showCourseImport}
+            disabled={importBusy}
+            onPress={() => setShowCourseImport((open) => !open)}
+          />
+          {showCourseImport && (
+            <View style={styles.importBody}>
+              {courses.length === 0 ? (
+                <Text style={styles.detail}>
+                  Cakupan mata kuliah Aslab belum diatur. Hubungi pengelola untuk menambahkan mata
+                  kuliah.
+                </Text>
+              ) : (
+                <>
+                  <Text style={styles.sectionLabel}>PILIH MATA KULIAH</Text>
+                  <View style={styles.filters}>
+                    {courses.map((course) => {
+                      const active = course === activeCourse;
+                      return (
+                        <Pressable
+                          key={course}
+                          disabled={importBusy}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          onPress={() => setSelectedCourseName(course)}
+                          style={[styles.filter, active && styles.selected]}
+                        >
+                          <Text style={[styles.filterLabel, active && styles.selectedLabel]}>
+                            {course}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  {courseClasses.length === 0 ? (
+                    <Text style={styles.detail}>
+                      Belum ada kelas aktif untuk {activeCourse}. Buat kelas terlebih dahulu di tab
+                      Kelas.
+                    </Text>
+                  ) : (
+                    <>
+                      <Text style={styles.detail}>
+                        Kelas tersedia ({courseClasses.length}):{' '}
+                        {courseClasses.map((item) => item.className).join(', ')}
+                      </Text>
+                      <CsvImport
+                        key={activeCourse}
+                        title={`Unggah Asprak · ${activeCourse}`}
+                        filename="template-asprak-matkul-techlab.csv"
+                        headers={courseAsprakCsvHeaders}
+                        sampleRow={[
+                          'Budi Santoso',
+                          '24060124120001',
+                          'budi.asprak@student.undip.ac.id',
+                          courseClasses[0]?.className ?? 'Informatika A-1',
+                        ]}
+                        validate={parseCourseAsprakRow}
+                        identity={(entry) =>
+                          `${entry.email || entry.number}:${entry.className.toLocaleLowerCase('id')}`
+                        }
+                        onBusyChange={setImportBusy}
+                        check={(entry) => previewCourseAsprakEntry(entry, courseClasses)}
+                        save={async (entry) => {
+                          if (busy) throw new Error('Tunggu perubahan pengguna selesai.');
+                          const message = await assignOrInviteCourseAsprak(entry, courseClasses);
+                          onClassesChanged?.();
+                          return message;
+                        }}
+                      />
+                    </>
+                  )}
+                </>
+              )}
+            </View>
+          )}
+        </View>
+
         <View style={styles.searchCard}>
           <FormField label="Cari nama atau NIM / ID" value={query} onChangeText={setQuery} />
           <View style={styles.filters}>
@@ -759,6 +884,22 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     padding: spacing.lg,
     ...cardShadow,
+  },
+  importHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  importTitleWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  importBody: {
+    gap: spacing.md,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
   },
   sectionLabel: {
     color: colors.muted,
