@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { Router } from 'express';
 
 const categories = new Set(['sakit', 'keluarga', 'kegiatan-kampus', 'lainnya']);
 const sentiments = new Set(['negatif', 'netral', 'positif']);
@@ -195,4 +196,132 @@ export function createPermissionAiServer({
   server.requestTimeout = 45000;
   server.headersTimeout = 10000;
   return server;
+}
+
+/**
+ * Express router variant for mounting `POST /permission/classify` on the unified Vercel backend,
+ * verifying Firebase Auth ID Token and Firestore ownership/consent/processing state via Admin SDK.
+ */
+export function createPermissionAiRouter({
+  db,
+  auth,
+  baseUrl,
+  apiKey,
+  model,
+  fetcher = fetch,
+  timeoutMs = 20000,
+  maxRequestsPerMinute = 5,
+}) {
+  const router = Router();
+  const configured = Boolean(
+    typeof baseUrl === 'string' && baseUrl.trim() && apiKey?.trim() && model?.trim(),
+  );
+  const classify = configured
+    ? createProviderClassifier({
+        baseUrl: baseUrl.trim(),
+        apiKey: apiKey.trim(),
+        model: model.trim(),
+        fetcher,
+        timeoutMs,
+      })
+    : null;
+  const active = new Set();
+  const requests = new Map();
+
+  router.post('/classify', async (req, res) => {
+    let lock;
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!classify) {
+        throw new HttpError(503, 'Layanan klasifikasi AI belum dikonfigurasi di server.');
+      }
+      const token = req.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
+      if (!token) throw new HttpError(401, 'Login diperlukan untuk klasifikasi izin.');
+      const body = req.body;
+      const id = body?.permissionId;
+      if (
+        !body ||
+        typeof body !== 'object' ||
+        Array.isArray(body) ||
+        Object.keys(body).length !== 1 ||
+        typeof id !== 'string' ||
+        !id ||
+        id.length > 257 ||
+        id.includes('/') ||
+        ['.', '..'].includes(id)
+      ) {
+        throw new HttpError(400, 'Identifier pengajuan tidak valid.');
+      }
+
+      let decoded;
+      try {
+        decoded = await auth.verifyIdToken(token, true);
+      } catch {
+        throw new HttpError(401, 'Identitas akun tidak valid.');
+      }
+      const uid = decoded?.uid;
+      if (typeof uid !== 'string' || !uid) {
+        throw new HttpError(401, 'Identitas akun tidak valid.');
+      }
+
+      const [profileSnap, permissionSnap] = await Promise.all([
+        db.doc(`users/${uid}`).get(),
+        db.doc(`permissions/${id}`).get(),
+      ]);
+      if (!profileSnap.exists || !permissionSnap.exists) {
+        throw new HttpError(404, 'Akun atau pengajuan tidak dapat diakses.');
+      }
+      const profile = profileSnap.data();
+      const permission = permissionSnap.data();
+      if (
+        profile?.role !== 'praktikan' ||
+        permission?.userId !== uid ||
+        permission?.aiConsent !== true ||
+        permission?.aiStatus !== 'processing'
+      ) {
+        throw new HttpError(
+          403,
+          'Klasifikasi hanya untuk pengajuan milikmu yang telah disetujui untuk analisis AI.',
+        );
+      }
+      const startedAt =
+        permission.aiClassifiedAt?.toMillis?.() ??
+        (permission.aiClassifiedAt instanceof Date
+          ? permission.aiClassifiedAt.getTime()
+          : Date.parse(String(permission.aiClassifiedAt ?? '')));
+      if (!Number.isFinite(startedAt) || Date.now() - startedAt > 90000 || startedAt > Date.now() + 10000) {
+        throw new HttpError(409, 'Permintaan analisis telah kedaluwarsa. Coba lagi dari aplikasi.');
+      }
+
+      const now = Date.now();
+      for (const [key, times] of requests) {
+        if (times.every((time) => now - time >= 60000)) requests.delete(key);
+      }
+      const recent = (requests.get(uid) ?? []).filter((time) => now - time < 60000);
+      if (recent.length >= maxRequestsPerMinute || requests.size > 2000) {
+        throw new HttpError(429, 'Terlalu banyak analisis. Tunggu sebentar sebelum mencoba lagi.');
+      }
+      lock = `${uid}:${id}`;
+      if (active.has(lock)) {
+        lock = undefined;
+        throw new HttpError(409, 'Analisis masih berjalan.');
+      }
+      active.add(lock);
+      requests.set(uid, [...recent, now]);
+
+      const result = await classify(permission.reason);
+      res.status(200).json(result);
+    } catch (error) {
+      res.status(error instanceof HttpError ? error.status : 503).json({
+        error:
+          error instanceof HttpError
+            ? error.message
+            : 'Layanan klasifikasi belum tersedia. Coba lagi nanti.',
+      });
+    } finally {
+      if (lock) active.delete(lock);
+    }
+  });
+
+  return router;
 }

@@ -1,3 +1,4 @@
+import { resolvePermissionAiEndpoint } from '../../services/api/cloud';
 import { developmentServiceUrl } from '../../services/firebase/app';
 import { getFirebaseAuth } from '../../services/firebase/auth';
 import type { UserProfile } from '../auth/model';
@@ -14,7 +15,9 @@ export async function classifySavedPermission(id: string, actor: UserProfile) {
   const started = await repository.beginClassification(id, actor);
   if (!started) return false;
   const classify = createPermissionClassifier({
-    endpoint: developmentServiceUrl(process.env.EXPO_PUBLIC_PERMISSION_AI_URL),
+    endpoint: developmentServiceUrl(
+      resolvePermissionAiEndpoint(process.env.EXPO_PUBLIC_PERMISSION_AI_URL),
+    ),
   });
   const result = await classify(id, true, token);
   await repository.saveClassification(id, actor, result);

@@ -6,6 +6,7 @@
 // functions/events.mjs + functions/delivery.mjs: both writers derive the same document id, so a
 // later Cloud Functions deployment (Blaze) never produces a second notice for the same transition.
 import { createHash } from 'node:crypto';
+import { sendBestEffortPushForNotice } from './notifications-api.mjs';
 
 export const paymentNotificationKey = (billId, orderId, status) => `pay:${billId}:${orderId}:${status}`;
 export const paymentInboxId = (eventKey, uid) =>
@@ -101,14 +102,34 @@ export function buildPaymentNotification({
  * Set `PAYMENT_INBOX_NOTIFICATIONS=off` once Cloud Functions (`notifyPaymentAttemptChanged`) are deployed,
  * so push delivery jobs are created by the Functions pipeline instead.
  */
-export function createPaymentInboxWriter({ db, FieldValue, enabled = true, logger = console }) {
+export function createPaymentInboxWriter({
+  db,
+  FieldValue,
+  enabled = true,
+  pushSender = null,
+  logger = console,
+}) {
   return async function writePaymentNotice(notice) {
     if (!enabled || !notice) return 'skipped';
     try {
       const profile = await db.doc(`users/${notice.uid}`).get();
       if (profile.data()?.role !== 'praktikan') return 'skipped';
+      let tokenDocs = [];
+      if (pushSender) {
+        try {
+          const snap = await db.collection('userPushTokens').where('uid', '==', notice.uid).get();
+          tokenDocs = snap.docs.filter((doc) => doc.data()?.uid === notice.uid);
+        } catch {
+          tokenDocs = [];
+        }
+      }
+      const initialDelivery = pushSender
+        ? tokenDocs.length > 0
+          ? 'queued'
+          : 'no-device'
+        : 'inbox-only';
       const ref = db.doc(`users/${notice.uid}/notifications/${paymentInboxId(notice.dedupKey, notice.uid)}`);
-      return await db.runTransaction(async (tx) => {
+      const status = await db.runTransaction(async (tx) => {
         if ((await tx.get(ref)).exists) return 'exists';
         tx.set(ref, {
           title: notice.title,
@@ -118,11 +139,22 @@ export function createPaymentInboxWriter({ db, FieldValue, enabled = true, logge
           billId: notice.billId,
           targetId: notice.targetId,
           createdAt: FieldValue.serverTimestamp(),
-          // Written without a push job; the inbox explains that only the in-app notice is available.
-          delivery: 'inbox-only',
+          delivery: initialDelivery,
         });
         return 'written';
       });
+      if (status === 'written' && pushSender && tokenDocs.length > 0) {
+        await sendBestEffortPushForNotice({
+          db,
+          inboxRef: ref,
+          uid: notice.uid,
+          tokenDocs,
+          notice,
+          pushSender,
+          logger,
+        });
+      }
+      return status;
     } catch (error) {
       logger.warn?.(
         `[payment-inbox] gagal menulis notifikasi ${notice.dedupKey}: ${error?.message ?? 'unknown-error'}`,

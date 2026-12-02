@@ -1,3 +1,4 @@
+import { resolvePermissionAiEndpoint } from '../../services/api/cloud';
 import {
   permissionKinds,
   permissionSentiments,
@@ -169,7 +170,10 @@ export function createPermissionClassifier({
   };
 }
 
-export const permissionAiConfigured = !!process.env.EXPO_PUBLIC_PERMISSION_AI_URL;
+const resolvedPermissionAiEndpoint = resolvePermissionAiEndpoint(
+  process.env.EXPO_PUBLIC_PERMISSION_AI_URL,
+);
+export const permissionAiConfigured = Boolean(resolvedPermissionAiEndpoint);
 export const classifyPermission = createPermissionClassifier({
-  endpoint: process.env.EXPO_PUBLIC_PERMISSION_AI_URL,
+  endpoint: resolvedPermissionAiEndpoint,
 });

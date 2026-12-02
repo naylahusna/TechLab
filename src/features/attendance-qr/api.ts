@@ -1,7 +1,10 @@
+import { resolveCloudApiBaseUrl } from '../../services/api/cloud';
 import { getFirebaseAuth } from '../../services/firebase/auth';
 import { developmentServiceUrl } from '../../services/firebase/app';
 
-const apiBase = developmentServiceUrl(process.env.EXPO_PUBLIC_ATTENDANCE_API_URL);
+const apiBase = developmentServiceUrl(
+  resolveCloudApiBaseUrl(process.env.EXPO_PUBLIC_ATTENDANCE_API_URL),
+);
 
 export async function submitAttendanceToServer(input: {
   sessionId: string;
