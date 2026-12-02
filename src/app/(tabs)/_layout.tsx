@@ -1,4 +1,3 @@
-import { useCallback, useRef, useState } from 'react';
 import { Redirect, Tabs, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -9,29 +8,12 @@ import { colors, radius, spacing, typography } from '../../theme/tokens';
 import { tabBarScrollContext } from '../../core/tab-bar-scroll';
 
 export const unstable_settings = { anchor: 'jadwal' };
+const handleScroll = () => {};
 
 export default function TabsLayout() {
   const { currentUser } = useRole();
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
-  const [tabBarVisible, setTabBarVisible] = useState(true);
-  const tabBarVisibleRef = useRef(true);
-  const lastScrollOffset = useRef(0);
-
-  const handleScroll = useCallback((event: { nativeEvent: { contentOffset: { y: number } } }) => {
-    const offset = Math.max(0, event.nativeEvent.contentOffset.y);
-    const delta = offset - lastScrollOffset.current;
-    if (offset <= 4 || delta < -4) {
-      if (!tabBarVisibleRef.current) {
-        tabBarVisibleRef.current = true;
-        setTabBarVisible(true);
-      }
-    } else if (delta > 4 && tabBarVisibleRef.current) {
-      tabBarVisibleRef.current = false;
-      setTabBarVisible(false);
-    }
-    lastScrollOffset.current = offset;
-  }, []);
   if (!currentUser) return <Redirect href="/" />;
   const isAdmin = currentUser.role === 'admin';
   const isAssistant = currentUser.role === 'asisten';
@@ -56,6 +38,7 @@ export default function TabsLayout() {
         key={`${currentUser.role}-${currentUser.id}`}
         screenOptions={{
         headerShown: false,
+        tabBarHideOnKeyboard: false,
         tabBarActiveTintColor: colors.navy,
         tabBarInactiveTintColor: colors.muted,
         tabBarAllowFontScaling: false,
@@ -72,6 +55,11 @@ export default function TabsLayout() {
           marginTop: 3,
         },
           tabBarStyle: {
+            position: 'absolute',
+            bottom: 0,
+            display: 'flex',
+            zIndex: 10,
+            elevation: 10,
             height: 74 + insets.bottom,
             paddingBottom: Math.max(insets.bottom, spacing.sm),
             paddingTop: spacing.sm,
@@ -80,7 +68,6 @@ export default function TabsLayout() {
             borderTopColor: colors.line,
             borderTopLeftRadius: radius.xl,
             borderTopRightRadius: radius.xl,
-            transform: [{ translateY: tabBarVisible ? 0 : 90 + insets.bottom }],
           },
           sceneStyle: { backgroundColor: colors.background },
         }}
