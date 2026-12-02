@@ -1,5 +1,10 @@
-import { AssistantRoute, ClassListScreen } from '../../features/practicum';
+import { Redirect } from 'expo-router';
+
+import { useAuth } from '../../features/auth/AuthProvider';
 
 export default function ManageClassesTab() {
-  return <AssistantRoute access="aslab"><ClassListScreen embeddedInTab /></AssistantRoute>;
+  const { profile } = useAuth();
+  if (!profile) return <Redirect href="/" />;
+  if (profile.role !== 'admin') return <Redirect href="/jadwal" />;
+  return <Redirect href={{ pathname: '/kelola-pengguna', params: { tab: 'kelas' } }} />;
 }

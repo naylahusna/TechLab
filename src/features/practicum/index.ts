@@ -16,7 +16,13 @@ export {
   useSessions,
 } from './hooks';
 export { AssistantRoute } from './components/AssistantRoute';
-export { ClassListScreen } from './screens/ClassListScreen';
+export {
+  buildClassHeaderSummary,
+  ClassListPanel,
+  ClassListScreen,
+  summarizeClasses,
+  type AssistantClassesResource,
+} from './screens/ClassListScreen';
 export { ClassFormScreen } from './screens/ClassFormScreen';
 export { ClassDetailScreen } from './screens/ClassDetailScreen';
 export { ScheduleListScreen } from './screens/ScheduleListScreen';

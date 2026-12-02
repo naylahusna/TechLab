@@ -18,38 +18,26 @@ export function ClassCard({ item, onPress }: ClassCardProps) {
       onPress={onPress}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
-      <View style={styles.accentBar} />
-      <View style={styles.body}>
-        <View style={styles.topRow}>
-          <View style={styles.titleBlock}>
-            <View style={styles.coursePill}>
-              <Text style={styles.coursePillText} numberOfLines={1}>
-                {item.courseName}
-              </Text>
-            </View>
-            <Text style={styles.className}>{item.className}</Text>
-          </View>
-          <Badge
-            label={item.archivedAt ? 'Diarsipkan' : 'Aktif'}
-            tone={item.archivedAt ? 'neutral' : 'success'}
-          />
-        </View>
+      <View style={styles.headerRow}>
+        <Text style={styles.courseLabel} numberOfLines={1}>
+          {item.courseName}
+        </Text>
+        <Badge
+          label={item.archivedAt ? 'Diarsipkan' : 'Aktif'}
+          tone={item.archivedAt ? 'neutral' : 'success'}
+        />
+      </View>
 
-        <View style={styles.bottomRow}>
-          <View style={styles.metaPills}>
-            <View style={styles.metaPill}>
-              <Text style={styles.metaValue}>{item.studentIds.length}</Text>
-              <Text style={styles.metaLabel}>Praktikan</Text>
-            </View>
-            <View style={styles.metaPill}>
-              <Text style={styles.metaValue}>{item.assistantIds.length}</Text>
-              <Text style={styles.metaLabel}>Asprak</Text>
-            </View>
-          </View>
-          <View style={styles.openChip}>
-            <Text style={styles.openChipText}>Kelola ›</Text>
-          </View>
-        </View>
+      <Text style={styles.className} numberOfLines={2}>
+        {item.className}
+      </Text>
+
+      <Text style={styles.meta}>
+        {item.studentIds.length} praktikan · {item.assistantIds.length} asprak
+      </Text>
+
+      <View style={styles.footerRow}>
+        <Text style={styles.actionPrompt}>Kelola kelas →</Text>
       </View>
     </Pressable>
   );
@@ -57,92 +45,55 @@ export function ClassCard({ item, onPress }: ClassCardProps) {
 
 const styles = StyleSheet.create({
   card: {
-    flexDirection: 'row',
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.border,
-    overflow: 'hidden',
-  },
-  pressed: { opacity: 0.85, transform: [{ scale: 0.995 }] },
-  accentBar: {
-    width: 5,
-    backgroundColor: colors.primary,
-  },
-  body: {
-    flex: 1,
     padding: spacing.lg,
-    gap: spacing.md,
+    gap: spacing.sm,
+    shadowColor: colors.text,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
   },
-  topRow: {
+  pressed: {
+    opacity: 0.85,
+    transform: [{ scale: 0.995 }],
+  },
+  headerRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  titleBlock: {
+  courseLabel: {
     flex: 1,
-    gap: spacing.xs,
-  },
-  coursePill: {
-    alignSelf: 'flex-start',
-    backgroundColor: colors.primarySoft,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 3,
-    maxWidth: '100%',
-  },
-  coursePillText: {
     color: colors.primary,
-    fontSize: 11,
+    fontSize: typography.caption,
     fontWeight: fontWeights.bold,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
   },
   className: {
     color: colors.text,
-    fontSize: 17,
+    fontSize: typography.bodyLarge,
     fontWeight: fontWeights.bold,
+    lineHeight: 22,
   },
-  bottomRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingTop: spacing.xs,
+  meta: {
+    color: colors.textMuted,
+    fontSize: typography.secondary,
+  },
+  footerRow: {
+    marginTop: spacing.xs,
+    paddingTop: spacing.sm,
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
-  metaPills: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    flexWrap: 'wrap',
-  },
-  metaPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.background,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 5,
-  },
-  metaValue: {
-    color: colors.text,
-    fontSize: typography.caption,
-    fontWeight: fontWeights.bold,
-  },
-  metaLabel: {
-    color: colors.textMuted,
-    fontSize: typography.caption,
-    fontWeight: fontWeights.semibold,
-  },
-  openChip: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-  },
-  openChipText: {
+  actionPrompt: {
     color: colors.primary,
-    fontSize: typography.caption,
+    fontSize: typography.secondary,
     fontWeight: fontWeights.bold,
   },
 });
