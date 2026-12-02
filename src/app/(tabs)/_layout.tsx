@@ -14,6 +14,7 @@ export default function TabsLayout() {
   const pathname = usePathname();
   if (!currentUser) return <Redirect href="/" />;
   const isAdmin = currentUser.role === 'admin';
+  const isAssistant = currentUser.role === 'asisten';
   const isPractitioner = currentUser.role === 'praktikan';
   if (isAdmin && ['/jadwal', '/catatan', '/izin', '/tagihan'].includes(pathname)) {
     return <Redirect href="/kelola-pengguna" />;
@@ -36,16 +37,24 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.navy,
         tabBarInactiveTintColor: colors.muted,
+        tabBarAllowFontScaling: false,
+        tabBarItemStyle: {
+          flex: 1,
+          minWidth: 0,
+          paddingHorizontal: 1,
+        },
         tabBarLabelStyle: {
           fontFamily: typography.family,
           fontSize: 10,
+          lineHeight: 13,
           fontWeight: '700',
-          marginTop: 4,
+          marginTop: 3,
         },
         tabBarStyle: {
           height: 74 + insets.bottom,
           paddingBottom: Math.max(insets.bottom, spacing.sm),
           paddingTop: spacing.sm,
+          paddingHorizontal: spacing.xs,
           backgroundColor: colors.white,
           borderTopColor: colors.line,
           borderTopLeftRadius: radius.xl,
@@ -102,7 +111,7 @@ export default function TabsLayout() {
         name="izin"
         options={{
           title: 'Izin',
-          href: isAdmin ? null : undefined,
+          href: isAssistant ? undefined : null,
           tabBarButtonTestID: 'tab-izin',
           tabBarIcon: ({ color, focused }) => (
             <TabIcon kind="izin" color={color} selected={focused} />

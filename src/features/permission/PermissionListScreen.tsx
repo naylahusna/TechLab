@@ -14,6 +14,8 @@ import { colors } from '../../theme/tokens';
 
 type PickerTarget = 'class' | 'session' | null;
 
+export type PermissionListResource = ReturnType<typeof usePermissions>;
+
 export function PermissionListScreen() {
   const { profile } = useAuth();
   const redirect = routeRedirectForRole(profile?.role, 'participant-or-assistant');
@@ -23,9 +25,19 @@ export function PermissionListScreen() {
 }
 
 function PermissionListContent() {
+  const resource = usePermissions();
+  return <PermissionListPanel resource={resource} />;
+}
+
+export function PermissionListPanel({
+  resource,
+  embedded = false,
+}: {
+  resource: PermissionListResource;
+  embedded?: boolean;
+}) {
   const router = useRouter();
   const { profile } = useAuth();
-  const resource = usePermissions();
   const assistant = profile?.role === 'asisten';
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -51,15 +63,8 @@ function PermissionListContent() {
         ? [['', 'Semua sesi'], ...sessions]
         : [];
   const activePickerValue = pickerTarget === 'class' ? classId : sessionId;
-  return (
-    <AppPage
-      title={assistant ? 'Ruang pemeriksaan izin.' : 'Ada halangan? Kabari di sini.'}
-      subtitle={
-        assistant
-          ? 'Tinjau alasan praktikan dan tentukan keputusanmu. AI hanya membantu, kamu yang memutuskan.'
-          : 'Ajukan izin dan pantau keputusan asisten, tanpa harus menebak-nebak.'
-      }
-    >
+  const body = (
+    <>
       <View style={ui.wrap}>
         {(['pending', 'approved', 'rejected'] as const).map((status, index) => (
           <View
@@ -291,11 +296,42 @@ function PermissionListContent() {
           </View>
         </View>
       </Modal>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <ScrollView
+        contentContainerStyle={styles.embeddedContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {body}
+      </ScrollView>
+    );
+  }
+
+  return (
+    <AppPage
+      title={assistant ? 'Ruang pemeriksaan izin.' : 'Ada halangan? Kabari di sini.'}
+      subtitle={
+        assistant
+          ? 'Tinjau alasan praktikan dan tentukan keputusanmu. AI hanya membantu, kamu yang memutuskan.'
+          : 'Ajukan izin dan pantau keputusan asisten, tanpa harus menebak-nebak.'
+      }
+    >
+      {body}
     </AppPage>
   );
 }
 
 const styles = StyleSheet.create({
+  embeddedContent: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 32,
+    gap: 12,
+  },
   dropdownRow: {
     flexDirection: 'row',
     gap: 8,

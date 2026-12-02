@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import {
+  countPendingPermissions,
+  resolveRiwayatSegment,
+} from '../src/features/practitioner/lib/history-tab';
 
 const rootDir = resolve(__dirname, '../../..');
 const readRepoFile = (relativePath: string) => readFileSync(resolve(rootDir, relativePath), 'utf8');
@@ -19,6 +23,27 @@ test('SRS-23: tab layout wires Tagihan (Praktikan), Dasbor (Aslab), and shared n
   assert.match(tabsLayout, /name="tagihan"/);
   assert.match(tabsLayout, /tab-dashboard-aslab/);
   assert.match(tabsLayout, /tab-tagihan/);
+  assert.match(tabsLayout, /tabBarItemStyle/);
+  assert.match(tabsLayout, /href:\s*isAssistant \? undefined : null/);
+
+  const izinTab = readRepoFile('src/app/(tabs)/izin.tsx');
+  assert.match(izinTab, /pathname:\s*'\/catatan'/);
+  assert.match(izinTab, /tab:\s*'izin'/);
+
+  assert.equal(resolveRiwayatSegment(undefined), 'presensi');
+  assert.equal(resolveRiwayatSegment('presensi'), 'presensi');
+  assert.equal(resolveRiwayatSegment('izin'), 'izin');
+  assert.equal(resolveRiwayatSegment(['izin', 'other']), 'izin');
+  assert.equal(resolveRiwayatSegment('unknown'), 'presensi');
+  assert.equal(
+    countPendingPermissions([
+      { status: 'pending' },
+      { status: 'approved' },
+      { status: 'rejected' },
+      { status: 'pending' },
+    ]),
+    2,
+  );
 
   const screenHeader = readRepoFile('src/features/practitioner/components/ScreenHeader.tsx');
   assert.match(screenHeader, /header-notifications/);

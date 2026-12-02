@@ -1,11 +1,19 @@
-import { Redirect, useRouter } from 'expo-router';
+import { useState } from 'react';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { routeRedirectForRole } from '../../core/navigation';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { AssistantRekapScreen } from '../../features/assistant';
 import { NavigationLandingScreen } from '../../features/navigation/NavigationLandingScreen';
+import { usePermissions } from '../../features/permission/hooks';
+import { PermissionListPanel } from '../../features/permission/PermissionListScreen';
 import { RiwayatScreen } from '../../features/practitioner';
+import {
+  countPendingPermissions,
+  resolveRiwayatSegment,
+  type RiwayatSegment,
+} from '../../features/practitioner/lib/history-tab';
 import { useAssistantRecapOverview, usePractitionerHistory } from '../../features/practicum';
 import { ErrorState, LoadingState } from '../../features/practicum/components/StateViews';
 import { initialsFor } from '../../features/practicum/profile-view';
@@ -60,35 +68,53 @@ function AssistantRecords() {
 
 function PractitionerRecords() {
   const auth = useAuth();
+  const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string | string[] }>();
   const history = usePractitionerHistory();
+  const permissions = usePermissions();
   const profile = auth.profile;
 
-  if (history.status === 'loading') {
-    return (
-      <View style={styles.screen}>
-        <LoadingState message="Memuat riwayat kehadiran…" />
-      </View>
-    );
+  const [segmentOverride, setSegmentOverride] = useState<{
+    paramKey: string;
+    segment: RiwayatSegment;
+  } | null>(null);
+  const paramKey = Array.isArray(params.tab) ? (params.tab[0] ?? '') : (params.tab ?? '');
+  const activeSegment: RiwayatSegment =
+    segmentOverride?.paramKey === paramKey
+      ? segmentOverride.segment
+      : resolveRiwayatSegment(params.tab);
+
+  function handleChangeSegment(next: RiwayatSegment) {
+    setSegmentOverride({ paramKey, segment: next });
+    router.setParams({ tab: next });
   }
 
-  if (history.status === 'error') {
-    return (
-      <View style={styles.screen}>
-        <ErrorState
-          message={history.error ?? 'Tidak dapat memuat riwayat kehadiran.'}
-          onRetry={history.reload}
-        />
-      </View>
-    );
-  }
+  const presensiFallback =
+    history.status === 'loading' ? (
+      <LoadingState message="Memuat riwayat kehadiran…" />
+    ) : history.status === 'error' ? (
+      <ErrorState
+        message={history.error ?? 'Tidak dapat memuat riwayat kehadiran.'}
+        onRetry={history.reload}
+      />
+    ) : null;
 
   return (
     <View style={styles.screen}>
-      <SyncStatusBanner error={null} fromCache={history.fromCache} onRetry={history.reload} />
       <RiwayatScreen
         items={history.items}
         praktikanName={profile?.name}
         praktikanInitials={profile ? initialsFor(profile.name) : undefined}
+        activeSegment={activeSegment}
+        onChangeSegment={handleChangeSegment}
+        pendingPermissionCount={countPendingPermissions(permissions.data)}
+        syncBanner={
+          history.status === 'ready' ? (
+            <SyncStatusBanner error={null} fromCache={history.fromCache} onRetry={history.reload} />
+          ) : null
+        }
+        presensiFallback={presensiFallback}
+        permissionContent={<PermissionListPanel resource={permissions} embedded />}
       />
     </View>
   );
