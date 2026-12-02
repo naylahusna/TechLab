@@ -1,12 +1,12 @@
 # TechLab
 
-Aplikasi presensi praktikum berbasis **React Native dan Expo** untuk membantu praktikan dan asisten dalam kegiatan pencatatan kehadiran.
+Aplikasi praktikum berbasis **React Native, Expo, dan Firebase** untuk Aslab, Asprak, dan Praktikan. Cakupannya meliputi pengelolaan lab dan kelas, jadwal, presensi, izin, notifikasi, serta tagihan denda melalui Midtrans Sandbox.
 
 Repository ini digunakan bersama dari awal pengembangan sampai proyek selesai.
 
 ## QR Attendance API
 
-QR attendance uses the local Express backend, Firebase Authentication ID-token verification, and the existing Cloud Firestore project. Setup, credential handling, LAN access from a phone, and endpoint details are in [server/README.md](server/README.md). Start it with `npm run attendance:dev` from the repository root, or use `npm run dev` inside `server`.
+Presensi QR menggunakan Express API, verifikasi Firebase Authentication ID token, dan Cloud Firestore. Petunjuk kredensial server, akses dari HP, serta endpoint ada di [server/README.md](server/README.md). Jalankan dengan `npm run attendance:dev` dari root proyek.
 
 ## Ruang Lingkup Sprint 1
 
@@ -40,10 +40,11 @@ Sprint pertama berfokus pada mockup frontend interaktif dengan dua peran:
 
 | Teknologi | Versi |
 |---|---|
-| React Native | 0.88.0 |
-| Expo | ~58.0.17 |
+| React Native | 0.88.1 |
+| Expo | ~58.0.26 |
 | React | 19.3.0 |
 | TypeScript | ~6.0.3 |
+| Firebase JS SDK | ^13.3.0 |
 
 ## Persiapan Proyek
 
@@ -57,16 +58,7 @@ Gunakan npm dan `package-lock.json` yang tersedia agar dependency seluruh anggot
 
 ## Pengembangan dengan EAS
 
-Konfigurasi akun Expo, proyek EAS, dan build belum dilakukan pada fondasi awal ini.
-
-Programmer yang menangani fondasi bertanggung jawab untuk:
-
-1. Menyiapkan konfigurasi EAS pada akun yang disepakati tim.
-2. Menyiapkan development build jika digunakan untuk pengembangan.
-3. Menyiapkan build APK untuk demonstrasi.
-4. Memperbarui bagian ini dengan langkah menjalankan yang sudah diuji.
-
-Seluruh anggota menggunakan proyek EAS yang sama. Pergantian PM tidak memerlukan pembuatan proyek EAS baru.
+Profil `development`, `preview`, dan `production` tersedia di `eas.json`; semuanya menghasilkan APK Android. `development` adalah *development build* yang membutuhkan Metro saat dijalankan, sedangkan `preview` ditujukan untuk APK uji yang dapat dibuka tanpa Metro. Build yang terpasang di HP tidak otomatis mengikuti perubahan `main`: buat build baru dari commit yang ingin diuji. Pastikan akun Expo memiliki akses ke proyek EAS yang terhubung, serta periksa konfigurasi URL layanan yang diperlukan sebelum build. Push notification perlu diuji pada perangkat Android dengan konfigurasi native yang sesuai; tampilan web saja tidak memvalidasi penerimaan push.
 
 ## Software Requirements Specification — Sprint 1
 
@@ -233,3 +225,35 @@ Rincian spesifikasi Sprint 3 terdapat di `docs/sprint-3/`.
 - Referensi materi:
   - Push Notification: https://medium.com/@silverskytechnology/rich-push-notifications-in-react-native-a-complete-guide-797dd9747366
   - Maps: https://medium.com/@silverskytechnology/implementing-google-maps-and-routes-tracking-in-react-native-a-starter-guide-9768282594b8
+
+## Kebutuhan Sprint 4 — Penyelesaian Produk
+
+[User story Sprint 4](https://docs.google.com/document/d/1UvQJdfPu349tt7MvxUYPGd5gaJ74lXZEINEA4eq1cFc/edit?usp=sharing) menyebut tujuh kebutuhan berikut. Nomor 1–7 pada tabel ini mengikuti urutan dokumen pengajar; nomor tersebut berbeda dari kode SRS internal pada [kontrak Sprint 4](docs/sprint-4/CONTRACTS.md). Daftar ini menjelaskan target produk dan titik implementasinya, bukan pernyataan bahwa seluruh alur sudah lulus uji perangkat dan layanan cloud.
+
+| No. | Kebutuhan | Alur yang harus tersedia | Titik implementasi |
+|---|---|---|---|
+| 1 | Manajemen laboratorium oleh Aslab | Aslab mengelola lab fisik, lokasi/koordinat/radius, cakupan mata kuliah, batas keterlambatan, kelas, praktikan, dan penugasan Asprak. Impor lab, praktikan, dan Asprak dipisah menjadi tiga alur CSV dengan template unduhan serta pratinjau baris yang dapat diperbaiki, diterima, atau dilewati. Perpindahan peserta/Asprak tidak memindahkan jadwal. | `src/app/(tabs)/lokasi.tsx`, `src/app/(tabs)/kelola-kelas.tsx`, `src/app/(tabs)/kelola-pengguna.tsx`, `src/features/practicum/` |
+| 2 | Dashboard keberlangsungan lab | Aslab melihat jumlah lab/praktikan, status dan lokasi kegiatan, jadwal berjalan/berikutnya, riwayat kegiatan, serta ringkasan tagihan/pembayaran. Filter waktu harus mendukung hari, minggu, dan bulan dari data Firebase. | `src/app/(tabs)/dashboard-aslab.tsx`, `src/features/dashboard/` |
+| 3 | Pengelolaan sesi oleh Asprak | Asprak melihat penugasannya, membuka/menutup sesi, memantau dan mengoreksi presensi. Perubahan sesi terlihat pada akun praktikan. Pengelolaan distribusi peserta dan konfigurasi seluruh lab tetap pada Aslab. | `src/app/(tabs)/jadwal.tsx`, `src/app/sesi/`, `src/features/practicum/` |
+| 4 | Keterlambatan dan denda | Batas tepat waktu adalah waktu mulai terjadwal ditambah *grace period* yang dapat dikonfigurasi; presensi tepat di batas masih tepat waktu. Keterlambatan dikenai nominal tetap, maksimal satu tagihan per kejadian, terkait praktikan, sesi, dan presensi. Pembayaran tidak mengubah status kehadiran. Izin yang disetujui tetap tercatat tidak hadir dengan izin dan bebas dari denda keterlambatan. | `server/attendance-api.mjs`, `src/features/payment/`, `docs/sprint-4/CONTRACTS.md` |
+| 5 | Payment gateway Sandbox | Praktikan melihat tagihan, membuka checkout Midtrans Sandbox, dan memantau status transaksi. Backend membuat transaksi dan memverifikasi callback/webhook; keputusan lunas tidak berasal dari respons aplikasi saja. Secret key tetap di server. | `src/app/(tabs)/tagihan.tsx`, `src/app/tagihan/`, `server/payment-api.mjs`, `server/midtrans.mjs` |
+| 6 | Notifikasi dan riwayat pembayaran | Praktikan mendapat informasi saat tagihan dibuat, pembayaran berhasil, atau pembayaran gagal/perlu tindakan. Riwayat menampilkan sesi, tanggal, nominal, waktu transaksi, dan status dari Firestore sehingga tetap tersedia setelah aplikasi dibuka ulang. | `src/features/payment/`, `src/app/notifikasi.tsx`, `server/payment-notifications.mjs`, `functions/` |
+| 7 | AI dan pengajuan izin | Praktikan mengajukan izin untuk sesi tertentu dengan alasan. Perantara server memanggil API AI untuk analisis, hasilnya disimpan bersama pengajuan di Firestore dan ditampilkan kepada Asprak sebagai bahan tinjauan. Asprak sendiri yang menerima/menolak. Jika AI gagal, pengajuan dan pemeriksaan izin tetap berjalan; izin yang disetujui mengikuti aturan presensi dan denda pada butir 4. | `src/features/permission/`, `server/permission-ai.mjs`, `scripts/start-permission-ai.mjs` |
+
+### Menjalankan alur Sprint 4 secara lokal
+
+1. Jalankan `npm ci`, `npm ci --prefix server`, dan `npm run notifications:setup` dari root proyek.
+2. Salin `.env.example` menjadi `.env` untuk konfigurasi aplikasi. Untuk layanan AI, salin `.env.ai.example` menjadi `.env.ai.local`; untuk API presensi dan pembayaran, salin `server/.env.example` menjadi `server/.env`. Isi kredensial server hanya di berkas server yang diabaikan Git. Jangan menaruh service account, API key AI, atau Midtrans Server Key di variabel `EXPO_PUBLIC_*`.
+3. Pilih Firebase cloud atau emulator lokal lewat `EXPO_PUBLIC_USE_FIREBASE_EMULATORS`. Untuk emulator, jalankan `npm run seed:emulator:exec`, tunggu selesai, lalu `npm run firebase:emulators` pada terminal yang tetap menyala. Seed ini hanya untuk emulator; jangan jalankan seed demo pada proyek cloud.
+4. Jika menguji presensi QR/GPS, jalankan `npm run attendance:dev`. Untuk analisis AI, jalankan `npm run ai:server` setelah `PERMISSION_AI_BASE_URL`, `PERMISSION_AI_API_KEY`, dan `PERMISSION_AI_MODEL` terisi. Untuk checkout Sandbox, jalankan `npm run payment:dev` setelah kredensial Firebase Admin, `LATE_ATTENDANCE_FEE_IDR`, dan kredensial Midtrans Sandbox terisi. Masing-masing berjalan di terminal tersendiri.
+5. Jalankan `npx expo start --web --clear` untuk pemeriksaan antarmuka browser. Untuk uji Android dengan *development build*, jalankan `npx expo start --dev-client --lan --clear` dan buka aplikasi build yang terpasang. HP dan laptop harus dapat saling mengakses; URL `127.0.0.1` pada HP menunjuk ke HP itu sendiri. Gunakan IP LAN laptop atau URL HTTPS yang dapat diakses HP pada variabel publik untuk AI, presensi, dan pembayaran, lalu mulai ulang Metro setelah perubahan `.env`.
+
+Contoh variabel dan penjelasan API presensi ada di [.env.example](.env.example), [.env.ai.example](.env.ai.example), [server/.env.example](server/.env.example), dan [server/README.md](server/README.md). Kontrak peran, ID, otorisasi, dan hubungan data Sprint 4 ada di [docs/sprint-4/CONTRACTS.md](docs/sprint-4/CONTRACTS.md).
+
+### Yang perlu dibuktikan saat pengujian
+
+- **Aslab:** buat/ubah lab dan kelas, impor CSV terpisah, pindahkan peserta/Asprak, atur radius dan toleransi, lalu cek dashboard beserta filter waktu.
+- **Asprak dan Praktikan:** buka sesi, presensi QR + lokasi, lihat rekap dan status yang tersinkron, lalu tutup sesi. Uji tepat pada batas toleransi, lewat batas, dan satu tagihan untuk satu keterlambatan.
+- **Pembayaran:** pada Midtrans Sandbox, uji checkout, pending, berhasil, gagal, callback/webhook, dan riwayat setelah masuk ulang. Uang asli tidak dipakai.
+- **Izin dan AI:** ajukan izin dengan layanan AI aktif dan saat layanan tidak merespons; pastikan keputusan tetap di tangan Asprak dan izin disetujui tidak berubah menjadi hadir atau terkena denda.
+- **Notifikasi:** periksa isi kotak masuk Firestore dan penerimaan push di Android. Pengujian browser atau tes unit tidak membuktikan push sampai ke perangkat. Uji integrasi cloud/backend dan perangkat secara terpisah sebelum menyatakan alur selesai.
