@@ -59,6 +59,7 @@ export default function AttendanceRoute() {
   const myPermission = permissionResource.data.find(
     (permission) => permission.sessionId === detail.session!.id && permission.userId === auth.profile!.uid,
   );
+  const attendanceClassId = detail.classItem.id;
   if (!detail.attendanceOverrides.some((item) => item.userId === auth.profile!.uid) && myPermission && session.myAttendance.status !== 'hadir') {
     if (myPermission.status === 'approved') session.myAttendance.status = 'izin';
     if (myPermission.status === 'pending') session.myAttendance.status = 'izin-menunggu';
@@ -66,7 +67,9 @@ export default function AttendanceRoute() {
 
   async function confirmAttendance(location: { latitude: number; longitude: number; accuracy: number | null }, labLocationId: string, code: string) {
     try {
-      await getPracticumRepository().recordAttendance(session.id, auth.profile!.uid, location, labLocationId, code);
+      await getPracticumRepository().recordAttendance(
+        session.id, auth.profile!.uid, location, labLocationId, code, attendanceClassId,
+      );
       return { ok: true as const };
     } catch (cause) {
       return { ok: false as const, reason: practicumErrorMessage(cause) };

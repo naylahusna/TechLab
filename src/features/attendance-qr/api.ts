@@ -5,6 +5,7 @@ const apiBase = developmentServiceUrl(process.env.EXPO_PUBLIC_ATTENDANCE_API_URL
 
 export async function submitAttendanceToServer(input: {
   sessionId: string;
+  classId?: string;
   attendanceCode: string;
   location: { latitude: number; longitude: number; accuracy: number | null };
 }): Promise<void> {

@@ -27,12 +27,12 @@ All `/api/attendance/*` routes require `Authorization: Bearer <Firebase ID token
 | POST | `/api/attendance/close` | Assistant closes an open session and disables its QR in the same transaction. |
 | GET | `/healthz` | Local server health check. |
 
-The token itself is random and high entropy. Only its SHA-256 hash is stored in `attendanceQrSessions/{sessionId}`. The main Expo flow uses the active `attendanceQrCodes/{code}` record and sends the scanned code plus device coordinates to `/submit-code`. The server checks current roster membership, session/QR status and time window, then calculates distance against `sessions/{sessionId}.locationSnapshot` before creating the single `attendances/{sessionId}_{uid}` record with a server timestamp. Direct client writes to `attendances` are denied by Firestore Rules.
+The token itself is random and high entropy. Only its SHA-256 hash is stored in `attendanceQrSessions/{sessionId}`. The main Expo flow uses the active `attendanceQrCodes/{code}` record and sends the scanned code plus device coordinates to `/submit-code`. The server checks current roster membership, session/QR status and QR expiry, then calculates distance against `sessions/{sessionId}.locationSnapshot` before creating the single `attendances/{sessionId}_{uid}` record with a server timestamp. Late attendance remains available while the assistant keeps the session open; closing the session disables its QR. Direct client writes to `attendances` are denied by Firestore Rules.
 
 ## Troubleshooting
 
 - `Attendance API tidak dapat dihubungi`: start this API and verify the Expo base URL is reachable from the device.
 - `Origin tidak diizinkan`: add the exact browser origin, including scheme and port, to `FRONTEND_URL` or `CORS_ALLOWED_ORIGINS`.
-- `Sesi harus sedang dibuka`: open the session in TechLab first and ensure the current time is before `endAt`.
+- `Sesi harus sedang dibuka`: open the session in TechLab first; late attendance is accepted until the assistant closes the session.
 - Firebase credential errors: check the service account path and confirm it belongs to `techlab-naylahusna-2026` with Firestore access.
 - On-device requests to `127.0.0.1` go to the phone itself. Use the computer's LAN IP instead.

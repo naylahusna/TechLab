@@ -17,6 +17,7 @@ export function AssistantQrCard({ sessionId, classId, practicalName, lab, schedu
   const [remaining, setRemaining] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const qrRef = useRef<QrSvgHandle | null>(null);
+  const hasFiniteCountdown = remaining <= 365 * 24 * 60 * 60 * 1000;
 
   useEffect(() => {
     let mounted = true;
@@ -49,13 +50,13 @@ export function AssistantQrCard({ sessionId, classId, practicalName, lab, schedu
   }
 
   useEffect(() => {
-    if (state !== 'active') return;
+    if (state !== 'active' || !hasFiniteCountdown) return;
     const timer = setInterval(() => setRemaining((value) => {
       if (value <= 1000) { setState('expired'); setCode(''); clearInterval(timer); return 0; }
       return value - 1000;
     }), 1000);
     return () => clearInterval(timer);
-  }, [state]);
+  }, [hasFiniteCountdown, state]);
 
   async function disable() {
     setBusy(true);
@@ -78,11 +79,12 @@ export function AssistantQrCard({ sessionId, classId, practicalName, lab, schedu
   }
 
   const countdown = `${Math.floor(remaining / 60000).toString().padStart(2, '0')}:${Math.floor((remaining % 60000) / 1000).toString().padStart(2, '0')}`;
+  const expiryLabel = hasFiniteCountdown ? `· ${countdown}` : '· sampai sesi ditutup';
   return <View style={styles.card}>
     <Text style={styles.title}>Generate Attendance QR</Text>
     <Text style={styles.meta}>{practicalName} · {lab}{schedule ? ` · ${schedule}` : ''}</Text>
     {code ? <View style={styles.qr}><QRCode value={code} size={220} getRef={(ref) => { qrRef.current = ref; }} /><Text style={styles.code}>{code}</Text></View> : null}
-    <Text style={[styles.state, state === 'active' ? styles.green : state === 'expired' ? styles.red : styles.gray]}>STATUS: {state === 'idle' ? 'BELUM DIBUAT' : state.toUpperCase()} {state === 'active' ? `· ${countdown}` : ''}</Text>
+    <Text style={[styles.state, state === 'active' ? styles.green : state === 'expired' ? styles.red : styles.gray]}>STATUS: {state === 'idle' ? 'BELUM DIBUAT' : state.toUpperCase()} {state === 'active' ? expiryLabel : ''}</Text>
     {error ? <Text style={styles.error}>{error}</Text> : null}
     <View style={styles.actions}>
       <Pressable disabled={busy} onPress={generate} style={styles.primary}><Text style={styles.buttonText}>{code ? 'Regenerate QR Code' : 'Generate QR Code'}</Text></Pressable>
@@ -93,7 +95,7 @@ export function AssistantQrCard({ sessionId, classId, practicalName, lab, schedu
     <Modal visible={fullscreen} animationType="fade" onRequestClose={() => setFullscreen(false)}>
       <View style={styles.fullscreen}><Text style={styles.title}>{practicalName}</Text><Text style={styles.meta}>{lab} · {sessionId}</Text>
         {code ? <QRCode value={code} size={300} /> : null}
-        <Text style={styles.code}>{code}</Text><Text style={styles.state}>ACTIVE · {countdown}</Text>
+        <Text style={styles.code}>{code}</Text><Text style={styles.state}>ACTIVE {expiryLabel}</Text>
         <Pressable onPress={() => setFullscreen(false)} style={styles.primary}><Text style={styles.buttonText}>Tutup</Text></Pressable>
       </View>
     </Modal>

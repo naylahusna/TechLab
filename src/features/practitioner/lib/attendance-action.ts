@@ -63,7 +63,7 @@ export function getAttendanceAction(
     };
   }
 
-  if (startsAt && endsAt && (now < Date.parse(startsAt) || now > Date.parse(endsAt))) {
+  if (startsAt && endsAt && now < Date.parse(startsAt)) {
     return {
       kind: 'outside-time',
       label: 'Di luar waktu presensi',
