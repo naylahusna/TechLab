@@ -47,9 +47,17 @@ test('CSV supports semicolon-delimited Excel files and distinct Asprak header', 
   assert.equal(preview[0].value?.latitude, -7.0482);
   assert.equal(preview[0].value?.longitude, 110.4407);
 
-  const asprakRows = parseImportCsv('nim_asprak\r\nAS-001\r\nAS-002', asprakCsvHeaders);
-  const asprakPreview = previewCsvRows(asprakRows, parseAsprakRow, (nim) => nim);
-  assert.equal(asprakPreview[0].value, 'AS-001');
-  assert.equal(asprakPreview[1].value, 'AS-002');
+  const asprakRows = parseImportCsv(
+    'nim_asprak,email\r\nAS-001,asprak1@techlab.test\r\nAS-002,\r\nAS-003,bukan-email',
+    asprakCsvHeaders,
+  );
+  const asprakPreview = previewCsvRows(
+    asprakRows,
+    parseAsprakRow,
+    (entry) => entry.email || entry.number,
+  );
+  assert.deepEqual(asprakPreview[0].value, { number: 'AS-001', email: 'asprak1@techlab.test' });
+  assert.deepEqual(asprakPreview[1].value, { number: 'AS-002', email: '' });
+  assert.match(asprakPreview[2].error ?? '', /email/i);
   assert.throws(() => parseImportCsv('nim_praktikan\n240101001', asprakCsvHeaders), /Header/);
 });

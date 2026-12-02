@@ -550,7 +550,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
                       ]}
                     >
                       <Text style={linked ? styles.unlinkBtnText : styles.linkBtnText}>
-                        {linked ? `Lepas dari ${selectedCourse}` : `Tautkan ke ${selectedCourse}`}
+                        {linked ? `Batalkan tautan dari ${selectedCourse}` : `Tautkan ke ${selectedCourse}`}
                       </Text>
                     </Pressable>
                   )}

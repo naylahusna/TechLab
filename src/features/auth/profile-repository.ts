@@ -1,10 +1,29 @@
 import { deleteField, doc, runTransaction, serverTimestamp, type Firestore } from 'firebase/firestore';
-import { validateProfile, type ProfileFields, type RegistrationRole } from './model';
+import { normalizeLoginEmail, validateProfile, type ProfileFields, type RegistrationRole } from './model';
+
+function asStringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+function safeNormalizedEmail(email?: string | null): string | null {
+  if (!email?.trim()) return null;
+  try {
+    return normalizeLoginEmail(email);
+  } catch {
+    return null;
+  }
+}
 
 export function createProfileRepository(db: Firestore) {
   return {
-    async create(uid: string, fields: ProfileFields, role: RegistrationRole = 'praktikan') {
+    async create(
+      uid: string,
+      fields: ProfileFields,
+      role: RegistrationRole = 'praktikan',
+      email?: string | null,
+    ) {
       const clean = validateProfile(fields);
+      const normalizedEmail = role === 'calon_asprak' ? safeNormalizedEmail(email) : null;
       const ref = doc(db, 'users', uid);
       // Retrying never overwrites an existing profile or resets an assistant role.
       await runTransaction(db, async (transaction) => {
@@ -21,6 +40,77 @@ export function createProfileRepository(db: Firestore) {
           });
           return;
         }
+
+        if (normalizedEmail) {
+          const inviteRef = doc(db, 'asprakInvites', normalizedEmail);
+          const inviteSnap = await transaction.get(inviteRef);
+          const invite = inviteSnap.exists() ? inviteSnap.data() : null;
+          const inviteClassIds = invite ? asStringList(invite.classIds) : [];
+          if (
+            invite &&
+            invite.claimedByUid == null &&
+            invite.number === clean.number &&
+            inviteClassIds.length > 0
+          ) {
+            const classSnaps = await Promise.all(
+              inviteClassIds.map((classId) => transaction.get(doc(db, 'classes', classId))),
+            );
+            const eligibleSnaps = classSnaps.filter((snap) => {
+              if (!snap.exists()) return false;
+              const data = snap.data();
+              if (data.archivedAt != null) return false;
+              const students = asStringList(data.studentIds);
+              const assistants = asStringList(data.assistantIds);
+              if (students.includes(uid)) return false;
+              if (!assistants.includes(uid) && assistants.length >= 20) return false;
+              return true;
+            });
+
+            if (eligibleSnaps.length > 0) {
+              const stamp = serverTimestamp();
+              const assignedClassIds = eligibleSnaps.map((snap) => snap.id);
+              transaction.set(ref, {
+                uid,
+                ...clean,
+                role: 'asisten',
+                createdAt: stamp,
+                updatedAt: stamp,
+              });
+              transaction.set(doc(db, 'userDirectory', uid), {
+                uid,
+                ...clean,
+                role: 'asisten',
+                updatedAt: stamp,
+              });
+              transaction.set(doc(db, 'asprakAssignments', uid), {
+                uid,
+                classIds: assignedClassIds,
+                updatedAt: stamp,
+              });
+              for (const snap of eligibleSnaps) {
+                const data = snap.data();
+                if (!data) continue;
+                const assistants = asStringList(data.assistantIds);
+                const students = asStringList(data.studentIds);
+                if (!assistants.includes(uid)) {
+                  const nextAssistants = [...assistants, uid];
+                  transaction.update(snap.ref, {
+                    assistantIds: nextAssistants,
+                    memberIds: Array.from(new Set([...nextAssistants, ...students])),
+                    updatedAt: stamp,
+                  });
+                }
+              }
+              transaction.update(inviteRef, {
+                claimedByUid: uid,
+                claimedAt: stamp,
+                updatedAt: stamp,
+              });
+              return;
+            }
+          }
+        }
+
         transaction.set(ref, {
           uid,
           ...clean,
@@ -34,6 +124,86 @@ export function createProfileRepository(db: Firestore) {
           role,
           updatedAt: serverTimestamp(),
         });
+      });
+    },
+    async claimAsprakInvite(uid: string, email?: string | null): Promise<boolean> {
+      const normalizedEmail = safeNormalizedEmail(email);
+      if (!normalizedEmail) return false;
+      const profileRef = doc(db, 'users', uid);
+      const directoryRef = doc(db, 'userDirectory', uid);
+      const inviteRef = doc(db, 'asprakInvites', normalizedEmail);
+      return runTransaction(db, async (transaction) => {
+        const [profileSnap, inviteSnap] = await Promise.all([
+          transaction.get(profileRef),
+          transaction.get(inviteRef),
+        ]);
+        const existing = profileSnap.exists() ? profileSnap.data() : null;
+        const invite = inviteSnap.exists() ? inviteSnap.data() : null;
+        const inviteClassIds = invite ? asStringList(invite.classIds) : [];
+        if (
+          !existing ||
+          existing.role !== 'calon_asprak' ||
+          !invite ||
+          invite.claimedByUid != null ||
+          invite.number !== existing.number ||
+          inviteClassIds.length === 0
+        ) {
+          return false;
+        }
+        const classSnaps = await Promise.all(
+          inviteClassIds.map((classId) => transaction.get(doc(db, 'classes', classId))),
+        );
+        const eligibleSnaps = classSnaps.filter((snap) => {
+          if (!snap.exists()) return false;
+          const data = snap.data();
+          if (data.archivedAt != null) return false;
+          const students = asStringList(data.studentIds);
+          const assistants = asStringList(data.assistantIds);
+          if (students.includes(uid)) return false;
+          if (!assistants.includes(uid) && assistants.length >= 20) return false;
+          return true;
+        });
+        if (eligibleSnaps.length === 0) return false;
+        const stamp = serverTimestamp();
+        const assignedClassIds = eligibleSnaps.map((snap) => snap.id);
+        transaction.update(profileRef, {
+          role: 'asisten',
+          rejectionReason: deleteField(),
+          reappliedAt: deleteField(),
+          updatedAt: stamp,
+        });
+        transaction.set(directoryRef, {
+          uid,
+          name: existing.name,
+          number: existing.number,
+          role: 'asisten',
+          updatedAt: stamp,
+        });
+        transaction.set(doc(db, 'asprakAssignments', uid), {
+          uid,
+          classIds: assignedClassIds,
+          updatedAt: stamp,
+        });
+        for (const snap of eligibleSnaps) {
+          const data = snap.data();
+          if (!data) continue;
+          const assistants = asStringList(data.assistantIds);
+          const students = asStringList(data.studentIds);
+          if (!assistants.includes(uid)) {
+            const nextAssistants = [...assistants, uid];
+            transaction.update(snap.ref, {
+              assistantIds: nextAssistants,
+              memberIds: Array.from(new Set([...nextAssistants, ...students])),
+              updatedAt: stamp,
+            });
+          }
+        }
+        transaction.update(inviteRef, {
+          claimedByUid: uid,
+          claimedAt: stamp,
+          updatedAt: stamp,
+        });
+        return true;
       });
     },
     async reapplyAsAssistant(uid: string) {

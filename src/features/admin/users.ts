@@ -3,11 +3,13 @@ import {
   runTransaction, serverTimestamp, where,
 } from 'firebase/firestore';
 
-import { parseProfile, type RejectionReason, type UserProfile } from '../auth/model';
+import { normalizeLoginEmail, parseProfile, type RejectionReason, type UserProfile } from '../auth/model';
 import { getFirebaseFirestore } from '../../services/firebase/firestore';
 import { getFirebaseAuth } from '../../services/firebase/auth';
 import { courseLabKey } from '../assistant/lab-location-policy';
 import { getPracticumRepository } from '../practicum/client';
+import type { PracticumClass } from '../practicum/types';
+import type { AsprakCsvEntry } from './asprak-csv';
 
 const managedRoles = ['calon_asprak', 'asisten', 'asprak_ditolak', 'asprak_dicabut'];
 type NextRole = 'asisten' | 'asprak_ditolak' | 'asprak_dicabut';
@@ -135,7 +137,9 @@ async function resolvePractitionerUidForApplicant(user: UserProfile): Promise<st
     where('number', '==', user.number),
   ));
   if (matches.empty) {
-    throw new Error('Pastikan ada akun Praktikan dengan NIM yang sama sebelum menyetujui pengajuan.');
+    throw new Error(
+      'Mahasiswa ini belum memiliki akun Praktikan dengan NIM yang sama. Pastikan sudah mendaftar sebagai Praktikan terlebih dahulu.',
+    );
   }
   if (matches.size === 1) return matches.docs[0].id;
   const byName = matches.docs.filter((entry) => normalizeName(String(entry.data().name ?? '')) === normalizeName(user.name));
@@ -552,7 +556,9 @@ export async function changeUserRole({ user, nextRole, rejectionReason, classId 
       where('number', '==', user.number),
     ));
     if (candidates.size > 0) {
-      throw new Error('Akun Praktikan dengan NIM yang cocok sudah ada. Pilih alasan penolakan lain jika diperlukan.');
+      throw new Error(
+        'Mahasiswa dengan NIM ini sudah memiliki akun Praktikan. Pilih "Tolak: alasan lain" jika tetap ingin menolak pengajuan.',
+      );
     }
   }
 
@@ -566,4 +572,217 @@ export async function changeUserRole({ user, nextRole, rejectionReason, classId 
     transaction.update(directory, changes);
   });
   return nextRole;
+}
+
+export type AsprakInvite = {
+  email: string;
+  number: string;
+  classIds: string[];
+  claimedByUid: string | null;
+  createdBy: string;
+};
+
+export function watchClassAsprakInvites(
+  classId: string,
+  onData: (invites: AsprakInvite[]) => void,
+  onError: (error: Error) => void,
+) {
+  const q = query(
+    collection(getFirebaseFirestore(), 'asprakInvites'),
+    where('classIds', 'array-contains', classId),
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: AsprakInvite[] = [];
+      for (const entry of snapshot.docs) {
+        const data = entry.data();
+        if (data.claimedByUid != null) continue;
+        if (typeof data.email !== 'string' || typeof data.number !== 'string') continue;
+        items.push({
+          email: data.email,
+          number: data.number,
+          classIds: asStringList(data.classIds),
+          claimedByUid: null,
+          createdBy: typeof data.createdBy === 'string' ? data.createdBy : '',
+        });
+      }
+      items.sort((a, b) => a.number.localeCompare(b.number, 'id'));
+      onData(items);
+    },
+    onError,
+  );
+}
+
+async function findDirectoryByNumberAndRole(number: string, role: 'asisten' | 'calon_asprak') {
+  const directory = collection(getFirebaseFirestore(), 'userDirectory');
+  const matches = await getDocsFromServer(
+    query(directory, where('number', '==', number), where('role', '==', role)),
+  );
+  return matches.docs.map((entry) => parseProfile(entry.id, entry.data()));
+}
+
+export async function previewAsprakEntryForClass(
+  entry: AsprakCsvEntry,
+  classItem: Pick<PracticumClass, 'id' | 'studentIds' | 'assistantIds'>,
+): Promise<string> {
+  const activeMatches = await findDirectoryByNumberAndRole(entry.number, 'asisten');
+  if (activeMatches.length > 1) throw new Error('NIM cocok dengan beberapa akun Asprak.');
+  const practitionerUids = await findPractitionerUidsByNumber(entry.number);
+  const enrolledConflict = practitionerUids.some((uid) => classItem.studentIds.includes(uid));
+
+  if (activeMatches.length === 1) {
+    const user = activeMatches[0];
+    if (classItem.studentIds.includes(user.uid) || enrolledConflict) {
+      throw new Error(`${user.name} sudah terdaftar sebagai Praktikan di kelas ini.`);
+    }
+    if (classItem.assistantIds.includes(user.uid)) {
+      return `${user.name} · ${user.number} (sudah bertugas di kelas ini)`;
+    }
+    return `${user.name} · ${user.number} (Asprak aktif)`;
+  }
+
+  if (enrolledConflict) {
+    throw new Error('NIM ini sudah terdaftar sebagai Praktikan di kelas ini.');
+  }
+
+  const applicantMatches = await findDirectoryByNumberAndRole(entry.number, 'calon_asprak');
+  if (applicantMatches.length === 1) {
+    const candidate = applicantMatches[0];
+    if (practitionerUids.length === 1) {
+      return `${candidate.name} · ${candidate.number} (akan langsung disetujui & ditugaskan)`;
+    }
+    if (entry.email) {
+      const normalizedEmail = normalizeLoginEmail(entry.email);
+      return `${candidate.name} · ${candidate.number} · ${normalizedEmail} (undangan aktif saat perbarui status)`;
+    }
+    throw new Error(
+      'Akun masih menunggu persetujuan dan belum memiliki akun Praktikan. Isi kolom email agar bisa diaktifkan otomatis.',
+    );
+  }
+
+  if (!entry.email) {
+    throw new Error(
+      'NIM belum terdaftar sebagai Asprak aktif. Isi kolom email agar otomatis aktif & masuk kelas saat mendaftar.',
+    );
+  }
+  const normalizedEmail = normalizeLoginEmail(entry.email);
+  const inviteSnap = await getDocFromServer(doc(getFirebaseFirestore(), 'asprakInvites', normalizedEmail));
+  if (inviteSnap.exists()) {
+    const existing = inviteSnap.data();
+    if (existing.number !== entry.number) {
+      throw new Error(`Email ${normalizedEmail} sudah dipakai undangan Asprak untuk NIM lain.`);
+    }
+    if (existing.claimedByUid == null && asStringList(existing.classIds).includes(classItem.id)) {
+      return `${entry.number} · ${normalizedEmail} (sudah ada di daftar undangan kelas ini)`;
+    }
+  }
+  return `${entry.number} · ${normalizedEmail} (undangan Asprak — otomatis aktif saat daftar)`;
+}
+
+export async function assignOrInviteAsprak(entry: AsprakCsvEntry, classId: string): Promise<string> {
+  const actor = getFirebaseAuth().currentUser;
+  if (!actor) throw new Error('Silakan masuk kembali.');
+
+  const activeMatches = await findDirectoryByNumberAndRole(entry.number, 'asisten');
+  if (activeMatches.length > 1) throw new Error('NIM cocok dengan beberapa akun Asprak.');
+  if (activeMatches.length === 1) {
+    const user = activeMatches[0];
+    await assignActiveAsprak(user.uid, classId);
+    return `${user.name} (${user.number}) berhasil ditugaskan ke kelas ini.`;
+  }
+
+  const practitionerUids = await findPractitionerUidsByNumber(entry.number);
+  const applicantMatches = await findDirectoryByNumberAndRole(entry.number, 'calon_asprak');
+  if (applicantMatches.length === 1 && practitionerUids.length === 1) {
+    const candidate = applicantMatches[0];
+    await approveAsprak(candidate, classId);
+    return `${candidate.name} (${candidate.number}) disetujui dan langsung ditugaskan ke kelas ini.`;
+  }
+
+  if (!entry.email) {
+    throw new Error(
+      'NIM belum terdaftar sebagai Asprak aktif. Isi email Asprak agar otomatis aktif dan masuk kelas saat mendaftar.',
+    );
+  }
+  const normalizedEmail = normalizeLoginEmail(entry.email);
+  const db = getFirebaseFirestore();
+  const classRef = doc(db, 'classes', classId);
+  const inviteRef = doc(db, 'asprakInvites', normalizedEmail);
+  let claimedUid: string | null = null;
+
+  await runTransaction(db, async (transaction) => {
+    const [classSnap, inviteSnap] = await Promise.all([
+      transaction.get(classRef),
+      transaction.get(inviteRef),
+    ]);
+    const classData = classSnap.exists() ? classSnap.data() : null;
+    if (!classData || classData.archivedAt != null) {
+      throw new Error('Kelas berada di luar cakupan Aslab atau sudah diarsipkan.');
+    }
+    if (typeof classData.labId !== 'string' || !classData.labId) {
+      throw new Error('Tetapkan lab roster kelas terlebih dahulu.');
+    }
+    const students = asStringList(classData.studentIds);
+    if (practitionerUids.some((uid) => students.includes(uid))) {
+      throw new Error('NIM ini sudah terdaftar sebagai Praktikan di kelas ini.');
+    }
+
+    if (inviteSnap.exists()) {
+      const existing = inviteSnap.data();
+      if (existing.number !== entry.number) {
+        throw new Error(`Email ${normalizedEmail} sudah dipakai undangan Asprak untuk NIM lain.`);
+      }
+      if (typeof existing.claimedByUid === 'string' && existing.claimedByUid.length > 0) {
+        claimedUid = existing.claimedByUid;
+        return;
+      }
+      const nextClassIds = Array.from(new Set([...asStringList(existing.classIds), classId]));
+      transaction.update(inviteRef, {
+        classIds: nextClassIds,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    const stamp = serverTimestamp();
+    transaction.set(inviteRef, {
+      email: normalizedEmail,
+      number: entry.number,
+      classIds: [classId],
+      createdBy: actor.uid,
+      claimedByUid: null,
+      claimedAt: null,
+      createdAt: stamp,
+      updatedAt: stamp,
+    });
+  });
+
+  if (claimedUid) {
+    await assignActiveAsprak(claimedUid, classId);
+    return `Akun Asprak (${entry.number}) sudah aktif dan berhasil ditugaskan ke kelas ini.`;
+  }
+
+  return `Undangan Asprak (${entry.number} · ${normalizedEmail}) tersimpan. Otomatis aktif & masuk kelas saat mendaftar.`;
+}
+
+export async function cancelAsprakInviteForClass(email: string, classId: string): Promise<void> {
+  const normalizedEmail = normalizeLoginEmail(email);
+  const db = getFirebaseFirestore();
+  const inviteRef = doc(db, 'asprakInvites', normalizedEmail);
+  await runTransaction(db, async (transaction) => {
+    const snap = await transaction.get(inviteRef);
+    if (!snap.exists()) return;
+    const data = snap.data();
+    if (data.claimedByUid != null) return;
+    const remaining = asStringList(data.classIds).filter((id) => id !== classId);
+    if (remaining.length === 0) {
+      transaction.delete(inviteRef);
+    } else {
+      transaction.update(inviteRef, {
+        classIds: remaining,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  });
 }

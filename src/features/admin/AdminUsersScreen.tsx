@@ -121,7 +121,7 @@ function availableActions({ role, rejectionReason }: UserProfile) {
     return [
       { label: 'Setujui pengajuan', nextRole: 'asisten', variant: 'primary' as ActionVariant },
       {
-        label: 'Tolak: belum punya akun Praktikan',
+        label: 'Tolak: belum terdaftar sebagai Praktikan',
         nextRole: 'asprak_ditolak',
         rejectionReason: 'no_practitioner_account',
         variant: 'outlineDanger' as ActionVariant,
@@ -137,7 +137,7 @@ function availableActions({ role, rejectionReason }: UserProfile) {
   if (role === 'asprak_ditolak' && !rejectionReason) {
     return [
       {
-        label: 'Catat belum punya akun Praktikan',
+        label: 'Catat: belum terdaftar sebagai Praktikan',
         nextRole: 'asprak_ditolak',
         rejectionReason: 'no_practitioner_account',
         variant: 'outlineMuted' as ActionVariant,

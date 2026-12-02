@@ -26,7 +26,13 @@ import {
   type ProfileFields,
   type RegistrationRole,
 } from './model';
-import { continueOwnAccountAsPractitioner, createOwnProfile, reapplyOwnAccountAsAssistant, updateOwnProfile } from './profile-service';
+import {
+  claimOwnAsprakInvite,
+  continueOwnAccountAsPractitioner,
+  createOwnProfile,
+  reapplyOwnAccountAsAssistant,
+  updateOwnProfile,
+} from './profile-service';
 import { createSessionStore } from './session-store';
 import { clearDevicePush } from '../notifications/device';
 
@@ -97,7 +103,7 @@ function useAuthSession() {
             normalized,
             password,
           );
-          await createOwnProfile(user.uid, clean, role);
+          await createOwnProfile(user.uid, clean, role, normalized);
         } finally {
           setProvisioning(false);
         }
@@ -105,7 +111,14 @@ function useAuthSession() {
       async completeProfile(fields: ProfileFields, role: RegistrationRole) {
         const user = getFirebaseAuth().currentUser;
         if (!user) throw new Error('Silakan login kembali.');
-        await createOwnProfile(user.uid, fields, role);
+        await createOwnProfile(user.uid, fields, role, user.email);
+      },
+      async claimAsprakInvite() {
+        const user = getFirebaseAuth().currentUser;
+        if (!user) return false;
+        const claimed = await claimOwnAsprakInvite(user.uid, user.email);
+        if (claimed) store.retry();
+        return claimed;
       },
       async saveProfile(fields: ProfileFields) {
         const user = getFirebaseAuth().currentUser;
