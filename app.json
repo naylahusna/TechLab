@@ -2,6 +2,7 @@
   "expo": {
     "name": "TechLab",
     "slug": "TechLab",
+    "owner": "aryur",
     "scheme": "techlab",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -52,8 +53,9 @@
         }
       },
       "eas": {
-        "projectId": "02afd4cf-8633-4596-a44d-f773d48cb1cb"
-      }
+        "projectId": "fc5395bd-9a86-4143-8ca9-edc079feaf93"
+      },
+      "firebase": {}
     }
   }
 }
