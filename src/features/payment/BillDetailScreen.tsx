@@ -253,10 +253,16 @@ export function BillDetailScreen({ billId }: { billId: string }) {
                   />
                 )}
               </View>
-              {isLabAdmin && <Text style={styles.eyebrow}>TOTAL PEMBAYARAN</Text>}
-              <Text style={styles.amount}>
-                {formatIdr(isLabAdmin ? bill.paidAmountIdr ?? bill.amountIdr : bill.amountIdr)}
-              </Text>
+              {isLabAdmin ? (
+                <View style={styles.revenueTotalBlock}>
+                  <Text style={styles.revenueTotalLabel}>TOTAL PEMBAYARAN</Text>
+                  <Text style={styles.revenueTotal}>
+                    {formatIdr(bill.paidAmountIdr ?? bill.amountIdr)}
+                  </Text>
+                </View>
+              ) : (
+                <Text style={styles.amount}>{formatIdr(bill.amountIdr)}</Text>
+              )}
               {!isLabAdmin && (
                 <>
                   <Text style={styles.heading}>
@@ -269,25 +275,36 @@ export function BillDetailScreen({ billId }: { billId: string }) {
               )}
               <View style={styles.metaBlock}>
                 {isLabAdmin ? (
-                  <>
-                    <Text style={styles.meta}>
-                      Kode pembayaran · {bill.paidOrderId ?? bill.billId}
-                    </Text>
-                    <Text style={styles.meta}>
-                      Tanggal dibuat · {formatPaymentDateTime(bill.createdAt)}
-                    </Text>
-                    <Text style={styles.meta}>
-                      Tanggal lunas · {formatPaymentDateTime(bill.paidAt)}
-                    </Text>
-                    <Text accessibilityLiveRegion="polite" style={styles.meta}>
-                      Nama pembayar ·{' '}
-                      {payerLookup?.uid === bill.studentUid
-                        ? payerLookup.status === 'ready'
-                          ? payerLookup.name
-                          : payerLookup.message
-                        : 'Memuat…'}
-                    </Text>
-                  </>
+                  <View style={styles.revenueRows}>
+                    <View style={styles.revenueRow}>
+                      <Text style={styles.revenueLabel}>Kode pembayaran</Text>
+                      <Text style={styles.revenueValue} selectable>
+                        {bill.paidOrderId ?? bill.billId}
+                      </Text>
+                    </View>
+                    <View style={styles.revenueRow}>
+                      <Text style={styles.revenueLabel}>Tanggal dibuat</Text>
+                      <Text style={styles.revenueValue}>
+                        {formatPaymentDateTime(bill.createdAt)}
+                      </Text>
+                    </View>
+                    <View style={styles.revenueRow}>
+                      <Text style={styles.revenueLabel}>Tanggal lunas</Text>
+                      <Text style={styles.revenueValue}>
+                        {formatPaymentDateTime(bill.paidAt)}
+                      </Text>
+                    </View>
+                    <View style={[styles.revenueRow, styles.revenueLastRow]}>
+                      <Text style={styles.revenueLabel}>Nama pembayar</Text>
+                      <Text accessibilityLiveRegion="polite" style={styles.revenueValue}>
+                        {payerLookup?.uid === bill.studentUid
+                          ? payerLookup.status === 'ready'
+                            ? payerLookup.name
+                            : payerLookup.message
+                          : 'Memuat…'}
+                      </Text>
+                    </View>
+                  </View>
                 ) : (
                   <>
                     <Text style={styles.meta}>ID Tagihan · {bill.billId}</Text>
@@ -521,6 +538,52 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.line,
     gap: spacing.xs,
+  },
+  revenueTotalBlock: {
+    backgroundColor: colors.paleBlue,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    gap: spacing.xs,
+  },
+  revenueTotalLabel: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+  },
+  revenueTotal: {
+    color: colors.navy,
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: -0.7,
+  },
+  revenueRows: {
+    gap: 0,
+  },
+  revenueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  revenueLastRow: {
+    borderBottomWidth: 0,
+  },
+  revenueLabel: {
+    color: colors.muted,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  revenueValue: {
+    flex: 1,
+    color: colors.navy,
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '700',
+    textAlign: 'right',
   },
   meta: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   auditNote: {
