@@ -44,10 +44,11 @@ export function AssistantJadwalScreen({
       <FlatList
         data={sortedSessions}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={isEmpty ? styles.emptyContent : styles.listContent}
+        contentContainerStyle={styles.listContent}
         ListHeaderComponent={
           <ScreenHeader
             title="Selamat datang!"
+            subtitle={isEmpty ? 'Temukan jadwal dan sesi pendampinganmu di sini.' : undefined}
             showMascot
             roleLabel="Asprak"
             greeting={assistantName}
@@ -80,12 +81,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   listContent: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xxxl,
-  },
-  emptyContent: {
     flexGrow: 1,
-    justifyContent: 'center',
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.xxxl,
   },

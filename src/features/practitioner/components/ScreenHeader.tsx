@@ -59,17 +59,6 @@ export function ScreenHeader({
         <View style={styles.accentOrb} />
         <View style={styles.accentRing} />
         <View style={styles.accentLime} />
-        {showMascot ? (
-          <Image
-            source={require('../../../../assets/techlab-mascot.png')}
-            resizeMode="contain"
-            style={[
-              styles.mascot,
-              hasAction && styles.mascotWithAction,
-              { width: mascotWidth, height: mascotWidth * (3000 / 2318) },
-            ]}
-          />
-        ) : null}
       </View>
 
       <View style={styles.topRow}>
@@ -116,54 +105,65 @@ export function ScreenHeader({
         </View>
       </View>
 
-      {greeting ? <Text style={styles.greeting}>Halo, {greeting}</Text> : null}
+      <View style={showMascot ? { minHeight: mascotWidth * (3000 / 2318) + spacing.md } : undefined}>
+        {showMascot ? (
+          <Image
+            accessible={false}
+            pointerEvents="none"
+            source={require('../../../../assets/techlab-mascot.png')}
+            resizeMode="contain"
+            style={[styles.mascot, { width: mascotWidth, height: mascotWidth * (3000 / 2318) }]}
+          />
+        ) : null}
+        {greeting ? <Text style={[styles.greeting, showMascot && styles.copyWithMascot]}>Halo, {greeting}</Text> : null}
 
-      <Text accessibilityRole="header" style={[styles.title, showMascot && styles.titleWithMascot]}>
-        {title}
-      </Text>
+        <Text accessibilityRole="header" style={[styles.title, showMascot && styles.titleWithMascot]}>
+          {title}
+        </Text>
 
-      {subtitle ? (
-        <Text style={[styles.subtitle, showMascot && styles.subtitleWithMascot]}>{subtitle}</Text>
-      ) : null}
+        {subtitle ? (
+          <Text style={[styles.subtitle, showMascot && styles.subtitleWithMascot]}>{subtitle}</Text>
+        ) : null}
 
-      {summary?.length ? (
-        <View style={styles.summaryRow}>
-          {summary.map((item) => {
-            const success = item.tone === 'success';
-            const danger = item.tone === 'danger';
+        {summary?.length ? (
+          <View style={[styles.summaryRow, showMascot && styles.copyWithMascot]}>
+            {summary.map((item) => {
+              const success = item.tone === 'success';
+              const danger = item.tone === 'danger';
 
-            return (
-              <View
-                key={`${item.value}-${item.label}`}
-                style={[
-                  styles.summaryPill,
-                  success ? styles.summarySuccess : null,
-                  danger ? styles.summaryDanger : null,
-                ]}
-              >
-                <Text
+              return (
+                <View
+                  key={`${item.value}-${item.label}`}
                   style={[
-                    styles.summaryValue,
-                    success ? styles.summarySuccessText : null,
-                    danger ? styles.summaryDangerText : null,
+                    styles.summaryPill,
+                    success ? styles.summarySuccess : null,
+                    danger ? styles.summaryDanger : null,
                   ]}
                 >
-                  {item.value}
-                </Text>
-                <Text
-                  style={[
-                    styles.summaryLabel,
-                    success ? styles.summarySuccessText : null,
-                    danger ? styles.summaryDangerText : null,
-                  ]}
-                >
-                  {item.label}
-                </Text>
-              </View>
-            );
-          })}
-        </View>
-      ) : null}
+                  <Text
+                    style={[
+                      styles.summaryValue,
+                      success ? styles.summarySuccessText : null,
+                      danger ? styles.summaryDangerText : null,
+                    ]}
+                  >
+                    {item.value}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.summaryLabel,
+                      success ? styles.summarySuccessText : null,
+                      danger ? styles.summaryDangerText : null,
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+      </View>
 
       {actionLabel && onAction ? (
         <Pressable
@@ -231,11 +231,8 @@ const styles = StyleSheet.create({
   },
   mascot: {
     position: 'absolute',
-    right: -18,
-    bottom: -20,
-  },
-  mascotWithAction: {
-    bottom: 72,
+    right: -spacing.xxl - 18,
+    bottom: 0,
   },
   topRow: {
     flexDirection: 'row',
@@ -310,8 +307,9 @@ const styles = StyleSheet.create({
     fontWeight: fontWeights.bold,
   },
   titleWithMascot: {
-    maxWidth: '76%',
+    maxWidth: '64%',
   },
+  copyWithMascot: { maxWidth: '64%' },
   subtitle: {
     marginTop: spacing.sm,
     maxWidth: 340,
