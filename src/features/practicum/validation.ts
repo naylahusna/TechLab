@@ -196,7 +196,11 @@ function slotDateTime(day: Date, slot: string): Date {
 /**
  * Mengembalikan pilihan jam mulai masa depan dalam rentang 07.00–21.59.
  */
-export function getAvailableStartTimes(dateValue: string, now: Date = new Date()): string[] {
+export function getAvailableStartTimes(
+  dateValue: string,
+  now: Date = new Date(),
+  originalStartAt?: Date,
+): string[] {
   const startSlots = SCHEDULE_START_TIME_OPTIONS;
   if (!dateValue.trim()) return [...startSlots];
   const day = parseDateOnly(dateValue);
@@ -205,7 +209,11 @@ export function getAvailableStartTimes(dateValue: string, now: Date = new Date()
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   if (day.getTime() < todayStart.getTime()) return [];
   if (day.getTime() > todayStart.getTime()) return startSlots;
-  return startSlots.filter((slot) => slotDateTime(day, slot).getTime() > now.getTime());
+  return startSlots.filter((slot) => {
+    const slotMs = slotDateTime(day, slot).getTime();
+    // Editing may retain its stored start time; no other past time becomes selectable.
+    return slotMs > now.getTime() || slotMs === originalStartAt?.getTime();
+  });
 }
 
 /**
@@ -239,7 +247,12 @@ export function getMinScheduleDate(now: Date = new Date()): Date {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
-export function validateScheduleNotInPast(startAt: Date, now: Date = new Date()): void {
+export function validateScheduleNotInPast(
+  startAt: Date,
+  now: Date = new Date(),
+  originalStartAt?: Date,
+): void {
+  if (originalStartAt && startAt.getTime() === originalStartAt.getTime()) return;
   if (startAt.getTime() < now.getTime()) {
     throw new Error('Tanggal dan jam mulai jadwal tidak boleh di masa lalu.');
   }
