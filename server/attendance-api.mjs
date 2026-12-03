@@ -53,6 +53,24 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
     if (!allowed.includes(req.identity.role)) throw new HttpError(403, 'permission-denied', 'Akun tidak memiliki hak untuk tindakan ini.');
   }
 
+  async function dispatchBillNotificationBestEffort(createdBill) {
+    if (!createdBill || !notifyBillCreated) return;
+    let timer;
+    try {
+      await Promise.race([
+        notifyBillCreated(createdBill, createdBill.billId),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, 3000);
+          timer.unref?.();
+        }),
+      ]);
+    } catch {
+      // Bill and attendance are already persisted; notification failure must not block or fail attendance.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function attendanceAndOptionalBill({ tx, attendanceRef, billRef, billSnap, session, schedule, sessionId, uid, classId, location, distance, snapshot, source, attendanceCode }) {
     const recordedAt = Timestamp.now();
     const scheduledStartAt = session.policySnapshot?.scheduledStartAt ?? session.startAt;
@@ -256,9 +274,7 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
           sessionId,
         };
       });
-      if (createdBill && notifyBillCreated) {
-        await notifyBillCreated(createdBill, createdBill.billId);
-      }
+      await dispatchBillNotificationBestEffort(createdBill);
       res.json(result);
     } catch (error) { next(error); }
   });
@@ -326,9 +342,7 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
           nim: req.identity.number ?? '',
         };
       });
-      if (createdBill && notifyBillCreated) {
-        await notifyBillCreated(createdBill, createdBill.billId);
-      }
+      await dispatchBillNotificationBestEffort(createdBill);
       res.json({ ...result, sessionId: qr.sessionId });
     } catch (error) { next(error); }
   });

@@ -15,6 +15,8 @@ export type AttendanceSubmitResult = {
   lateFeeAmountIdr: number | null;
 };
 
+const ATTENDANCE_SUBMIT_TIMEOUT_MS = 30_000;
+
 export async function submitAttendanceToServer(input: {
   sessionId: string;
   classId?: string;
@@ -36,20 +38,37 @@ export async function submitAttendanceToServer(input: {
     billId?: unknown;
     lateFeeAmountIdr?: unknown;
   } = {};
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+      reject(new Error('Server presensi tidak merespons tepat waktu. Periksa koneksi internet lalu coba lagi.'));
+    }, ATTENDANCE_SUBMIT_TIMEOUT_MS);
+  });
   try {
     const idToken = await user.getIdToken();
-    response = await fetch(`${apiBase}/api/attendance/submit-code`, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      },
-      body: JSON.stringify(input),
-    });
+    response = await Promise.race([
+      fetch(`${apiBase}/api/attendance/submit-code`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify(input),
+      }),
+      timeoutPromise,
+    ]);
     payload = (await response.json().catch(() => ({}))) as typeof payload;
-  } catch {
+  } catch (error) {
+    if (timedOut && error instanceof Error) throw error;
     throw new Error('Tidak dapat terhubung ke server presensi. Periksa koneksi internet lalu coba lagi.');
+  } finally {
+    clearTimeout(timer);
   }
   if (!response.ok) {
     throw new Error(typeof payload.message === 'string' ? payload.message : 'Presensi tidak dapat dicatat.');

@@ -88,6 +88,14 @@ export function createPaymentApp({
     }),
   );
   app.use(express.json({ limit: '32kb' }));
+  app.get('/', (_req, res) =>
+    res.json({
+      ok: true,
+      service: 'techlab-payment-sandbox',
+      message: 'TechLab API is running.',
+      healthz: '/healthz',
+    }),
+  );
   app.get('/healthz', (_req, res) =>
     res.json({
       ok: true,

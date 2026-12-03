@@ -75,12 +75,40 @@ export function useDeviceLocation() {
       const hasUsableCachedPosition = cachedPosition
         && Number.isFinite(cachedPosition.coords.latitude)
         && Number.isFinite(cachedPosition.coords.longitude);
-      const position = hasUsableCachedPosition
-        ? cachedPosition
-        : await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.High,
-            mayShowUserSettingsDialog: true,
-          });
+      let position = hasUsableCachedPosition ? cachedPosition : null;
+      if (!position) {
+        const withTimeout = <T,>(promise: Promise<T>, ms: number, label: string): Promise<T> => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          return Promise.race([
+            promise,
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => reject(new Error(label)), ms);
+            }),
+          ]).finally(() => clearTimeout(timer));
+        };
+        try {
+          position = await withTimeout(
+            Location.getCurrentPositionAsync({
+              accuracy: Location.Accuracy.High,
+              mayShowUserSettingsDialog: true,
+            }),
+            12_000,
+            'location-timeout',
+          );
+        } catch (highError) {
+          if (highError instanceof Error && highError.message === 'location-timeout') {
+            position = await withTimeout(
+              Location.getCurrentPositionAsync({
+                accuracy: Location.Accuracy.Balanced,
+              }),
+              8_000,
+              'location-timeout',
+            );
+          } else {
+            throw highError;
+          }
+        }
+      }
       if (!active.current || currentSequence !== sequence.current) return;
       const { latitude, longitude, accuracy } = position.coords;
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
