@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
+import { doc, getDoc } from 'firebase/firestore';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { ActionButton } from '../../components/ActionButton';
 import { StatusChip } from '../../components/StatusChip';
 import { Text } from '../../components/Text';
+import { getFirebaseFirestore } from '../../services/firebase/firestore';
 import { colors, radius, spacing } from '../../theme/tokens';
 import { useAuth } from '../auth/AuthProvider';
 import { PracticumHeader } from '../practicum/components/PracticumHeader';
@@ -29,6 +31,10 @@ import {
   type CheckoutSession,
 } from './types';
 
+type PayerLookup =
+  | { uid: string; status: 'ready'; name: string }
+  | { uid: string; status: 'error'; message: string };
+
 export function BillDetailScreen({ billId }: { billId: string }) {
   const router = useRouter();
   const { profile, isLabAdmin } = useAuth();
@@ -38,6 +44,7 @@ export function BillDetailScreen({ billId }: { billId: string }) {
   const [session, setSession] = useState<CheckoutSession | null>(null);
   const [busyAction, setBusyAction] = useState<'checkout' | 'reconcile' | null>(null);
   const [feedback, setFeedback] = useState<{ tone: 'info' | 'success' | 'error'; text: string } | null>(null);
+  const [payerLookup, setPayerLookup] = useState<PayerLookup | null>(null);
 
   const actionGuard = useRef(false);
   const mounted = useRef(true);
@@ -47,6 +54,42 @@ export function BillDetailScreen({ billId }: { billId: string }) {
       mounted.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!isLabAdmin || !bill?.studentUid) return;
+
+    let active = true;
+    const uid = bill.studentUid;
+    void getDoc(doc(getFirebaseFirestore(), 'userDirectory', uid))
+      .then((snapshot) => {
+        if (!active) return;
+        const name = snapshot.data()?.name;
+        if (!snapshot.exists() || typeof name !== 'string' || !name.trim()) {
+          setPayerLookup({ uid, status: 'error', message: 'Nama pembayar tidak ditemukan.' });
+          return;
+        }
+        setPayerLookup({ uid, status: 'ready', name: name.trim() });
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? String(error.code)
+            : '';
+        setPayerLookup({
+          uid,
+          status: 'error',
+          message:
+            code === 'permission-denied'
+              ? 'Tidak memiliki akses untuk melihat nama pembayar.'
+              : 'Gagal memuat nama pembayar.',
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [bill?.studentUid, isLabAdmin]);
 
   const canViewBill = Boolean(
     bill && (isLabAdmin || (profile && bill.studentUid === profile.uid)),
@@ -153,9 +196,13 @@ export function BillDetailScreen({ billId }: { billId: string }) {
   return (
     <View style={styles.screen}>
       <PracticumHeader
-        title="Detail tagihan."
-        eyebrow="Midtrans Sandbox · Tagihan & riwayat"
-        subtitle="Status tagihan dan riwayat percobaan pembayaran diverifikasi server."
+        title={isLabAdmin ? 'Detail pemasukan.' : 'Detail tagihan.'}
+        eyebrow={isLabAdmin ? 'Pemasukan terverifikasi' : 'Midtrans Sandbox · Tagihan & riwayat'}
+        subtitle={
+          isLabAdmin
+            ? 'Ringkasan pembayaran yang sudah lunas.'
+            : 'Status tagihan dan riwayat percobaan pembayaran diverifikasi server.'
+        }
         onBack={() => {
           if (busyAction) return;
           if (router.canGoBack()) router.back();
@@ -175,7 +222,7 @@ export function BillDetailScreen({ billId }: { billId: string }) {
             onAction={() => router.replace(fallbackRoute)}
           />
         )}
-        {resource.cached && (
+        {!isLabAdmin && resource.cached && (
           <View style={styles.noticeCard}>
             <Text style={styles.copy}>
               Menampilkan data tersimpan di perangkat. Hubungkan internet sebelum memulai checkout
@@ -183,7 +230,7 @@ export function BillDetailScreen({ billId }: { billId: string }) {
             </Text>
           </View>
         )}
-        {!paymentApiConfigured && (
+        {!isLabAdmin && !paymentApiConfigured && (
           <View style={styles.noticeCard}>
             <Text style={styles.copy}>
               Server pembayaran belum dikonfigurasi (`EXPO_PUBLIC_PAYMENT_API_URL`). Hubungi
@@ -196,51 +243,86 @@ export function BillDetailScreen({ billId }: { billId: string }) {
           <>
             <View style={styles.card}>
               <View style={styles.rowBetween}>
-                <Text style={styles.eyebrow}>INFORMASI TAGIHAN</Text>
-                <StatusChip
-                  label={billStatusLabels[bill.status]}
-                  tone={billStatusTone(bill.status)}
-                />
-              </View>
-              <Text style={styles.amount}>{formatIdr(bill.amountIdr)}</Text>
-              <Text style={styles.heading}>
-                {bill.archiveLabel || 'Denda Keterlambatan Praktikum'}
-              </Text>
-              <Text accessibilityLiveRegion="polite" style={styles.copy}>
-                {billStatusExplanation(bill.status, resource.cached)}
-              </Text>
-              <View style={styles.metaBlock}>
-                <Text style={styles.meta}>ID Tagihan · {bill.billId}</Text>
-                <Text style={styles.meta}>
-                  Tanggal Tagihan · {formatPaymentDateTime(bill.createdAt)}
+                <Text style={styles.eyebrow}>
+                  {isLabAdmin ? 'INFORMASI PEMASUKAN' : 'INFORMASI TAGIHAN'}
                 </Text>
-                {bill.sessionId && <Text style={styles.meta}>ID Sesi · {bill.sessionId}</Text>}
-                {bill.paidAt && (
-                  <Text style={styles.meta}>
-                    Waktu Lunas Terverifikasi · {formatPaymentDateTime(bill.paidAt)}
-                  </Text>
+                {!isLabAdmin && (
+                  <StatusChip
+                    label={billStatusLabels[bill.status]}
+                    tone={billStatusTone(bill.status)}
+                  />
                 )}
-                {bill.paidAmountIdr && (
-                  <Text style={styles.meta}>
-                    Nominal Terverifikasi · {formatIdr(bill.paidAmountIdr)}
-                  </Text>
-                )}
-                {bill.paidOrderId && (
-                  <Text style={styles.meta}>Order Pelunasan · {bill.paidOrderId}</Text>
-                )}
-                {bill.paymentType && <Text style={styles.meta}>Metode · {bill.paymentType}</Text>}
               </View>
-              {archiveNote && (
+              {isLabAdmin && <Text style={styles.eyebrow}>TOTAL PEMBAYARAN</Text>}
+              <Text style={styles.amount}>
+                {formatIdr(isLabAdmin ? bill.paidAmountIdr ?? bill.amountIdr : bill.amountIdr)}
+              </Text>
+              {!isLabAdmin && (
+                <>
+                  <Text style={styles.heading}>
+                    {bill.archiveLabel || 'Denda Keterlambatan Praktikum'}
+                  </Text>
+                  <Text accessibilityLiveRegion="polite" style={styles.copy}>
+                    {billStatusExplanation(bill.status, resource.cached)}
+                  </Text>
+                </>
+              )}
+              <View style={styles.metaBlock}>
+                {isLabAdmin ? (
+                  <>
+                    <Text style={styles.meta}>
+                      Kode pembayaran · {bill.paidOrderId ?? bill.billId}
+                    </Text>
+                    <Text style={styles.meta}>
+                      Tanggal dibuat · {formatPaymentDateTime(bill.createdAt)}
+                    </Text>
+                    <Text style={styles.meta}>
+                      Tanggal lunas · {formatPaymentDateTime(bill.paidAt)}
+                    </Text>
+                    <Text accessibilityLiveRegion="polite" style={styles.meta}>
+                      Nama pembayar ·{' '}
+                      {payerLookup?.uid === bill.studentUid
+                        ? payerLookup.status === 'ready'
+                          ? payerLookup.name
+                          : payerLookup.message
+                        : 'Memuat…'}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.meta}>ID Tagihan · {bill.billId}</Text>
+                    <Text style={styles.meta}>
+                      Tanggal Tagihan · {formatPaymentDateTime(bill.createdAt)}
+                    </Text>
+                    {bill.sessionId && <Text style={styles.meta}>ID Sesi · {bill.sessionId}</Text>}
+                    {bill.paidAt && (
+                      <Text style={styles.meta}>
+                        Waktu Lunas Terverifikasi · {formatPaymentDateTime(bill.paidAt)}
+                      </Text>
+                    )}
+                    {bill.paidAmountIdr && (
+                      <Text style={styles.meta}>
+                        Nominal Terverifikasi · {formatIdr(bill.paidAmountIdr)}
+                      </Text>
+                    )}
+                    {bill.paidOrderId && (
+                      <Text style={styles.meta}>Order Pelunasan · {bill.paidOrderId}</Text>
+                    )}
+                    {bill.paymentType && <Text style={styles.meta}>Metode · {bill.paymentType}</Text>}
+                  </>
+                )}
+              </View>
+              {!isLabAdmin && archiveNote && (
                 <View style={styles.auditNote}>
                   <Text style={styles.auditText}>{archiveNote}</Text>
                 </View>
               )}
-              {correctionReviewNote && (
+              {!isLabAdmin && correctionReviewNote && (
                 <View style={styles.auditNote}>
                   <Text style={styles.auditText}>{correctionReviewNote}</Text>
                 </View>
               )}
-              {(bill.duplicatePaymentDetected ||
+              {!isLabAdmin && (bill.duplicatePaymentDetected ||
                 bill.reconciliationNote === 'duplicate-settlement' ||
                 bill.reconciliationNote === 'settled-after-void-and-duplicate') && (
                 <View style={styles.auditNote}>
@@ -256,7 +338,7 @@ export function BillDetailScreen({ billId }: { billId: string }) {
               )}
             </View>
 
-            {feedback && (
+            {!isLabAdmin && feedback && (
               <View
                 style={[
                   styles.feedbackCard,
@@ -280,91 +362,97 @@ export function BillDetailScreen({ billId }: { billId: string }) {
               </View>
             )}
 
-            <View style={styles.actions}>
-              {isPractitionerOwner && checkoutAction.kind !== 'none' && (
-                <ActionButton
-                  testID="payment-checkout-button"
-                  title={
-                    busyAction === 'checkout'
-                      ? 'Menyiapkan Midtrans Sandbox…'
-                      : checkoutAction.label
-                  }
-                  disabled={!canPay || busyAction !== null}
-                  onPress={() => {
-                    void handleStartCheckout();
-                  }}
-                />
-              )}
-              {bill.status !== 'paid' && bill.status !== 'void' && bill.status !== 'cancelled' && (
-                <ActionButton
-                  testID="payment-reconcile-button"
-                  secondary
-                  title={
-                    busyAction === 'reconcile'
-                      ? 'Memeriksa status ke server…'
-                      : 'Periksa status pembayaran'
-                  }
-                  disabled={busyAction !== null || resource.cached || !paymentApiConfigured}
-                  onPress={() => {
-                    void handleReconcile();
-                  }}
-                />
-              )}
-            </View>
-
-            <View style={styles.card}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.eyebrow}>RIWAYAT PERCOBAAN PEMBAYARAN</Text>
-                <Text style={styles.meta}>{resource.attempts.length} percobaan</Text>
+            {!isLabAdmin && (
+              <View style={styles.actions}>
+                {isPractitionerOwner && checkoutAction.kind !== 'none' && (
+                  <ActionButton
+                    testID="payment-checkout-button"
+                    title={
+                      busyAction === 'checkout'
+                        ? 'Menyiapkan Midtrans Sandbox…'
+                        : checkoutAction.label
+                    }
+                    disabled={!canPay || busyAction !== null}
+                    onPress={() => {
+                      void handleStartCheckout();
+                    }}
+                  />
+                )}
+                {bill.status !== 'paid' &&
+                  bill.status !== 'void' &&
+                  bill.status !== 'cancelled' && (
+                    <ActionButton
+                      testID="payment-reconcile-button"
+                      secondary
+                      title={
+                        busyAction === 'reconcile'
+                          ? 'Memeriksa status ke server…'
+                          : 'Periksa status pembayaran'
+                      }
+                      disabled={busyAction !== null || resource.cached || !paymentApiConfigured}
+                      onPress={() => {
+                        void handleReconcile();
+                      }}
+                    />
+                  )}
               </View>
-              {resource.attempts.length === 0 ? (
-                <Text style={styles.mutedCopy}>
-                  Belum ada percobaan checkout untuk tagihan ini.
-                </Text>
-              ) : (
-                resource.attempts.map((attempt) => {
-                  const isSettledOrder = bill.paidOrderId === attempt.orderId;
-                  return (
-                    <View key={attempt.attemptId} style={styles.attemptRow}>
-                      <View style={styles.rowBetween}>
-                        <Text style={styles.attemptOrder} numberOfLines={1}>
-                          {attempt.orderId}
+            )}
+
+            {!isLabAdmin && (
+              <View style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.eyebrow}>RIWAYAT PERCOBAAN PEMBAYARAN</Text>
+                  <Text style={styles.meta}>{resource.attempts.length} percobaan</Text>
+                </View>
+                {resource.attempts.length === 0 ? (
+                  <Text style={styles.mutedCopy}>
+                    Belum ada percobaan checkout untuk tagihan ini.
+                  </Text>
+                ) : (
+                  resource.attempts.map((attempt) => {
+                    const isSettledOrder = bill.paidOrderId === attempt.orderId;
+                    return (
+                      <View key={attempt.attemptId} style={styles.attemptRow}>
+                        <View style={styles.rowBetween}>
+                          <Text style={styles.attemptOrder} numberOfLines={1}>
+                            {attempt.orderId}
+                          </Text>
+                          <StatusChip
+                            label={attemptStatusLabels[attempt.status]}
+                            tone={attemptStatusTone(attempt.status)}
+                          />
+                        </View>
+                        <Text style={styles.meta}>
+                          {formatIdr(attempt.amountIdr)}
+                          {attempt.paymentType ? ` · ${attempt.paymentType}` : ''}
+                          {attempt.gatewayStatus ? ` · gateway: ${attempt.gatewayStatus}` : ''}
                         </Text>
-                        <StatusChip
-                          label={attemptStatusLabels[attempt.status]}
-                          tone={attemptStatusTone(attempt.status)}
-                        />
+                        <Text style={styles.meta}>
+                          Dibuat {formatPaymentDateTime(attempt.createdAt)}
+                          {attempt.paidAt
+                            ? ` · Lunas ${formatPaymentDateTime(attempt.paidAt)}`
+                            : attempt.status === 'pending' && attempt.expiresAt
+                              ? ` · Batas ${formatPaymentDateTime(attempt.expiresAt)}`
+                              : ''}
+                        </Text>
+                        {isSettledOrder && (
+                          <Text style={styles.settledTag}>Pelunasan resmi terverifikasi</Text>
+                        )}
+                        {attempt.duplicatePayment && (
+                          <Text style={styles.duplicateTag}>
+                            Pembayaran ganda terverifikasi · perlu rekonsiliasi/refund
+                          </Text>
+                        )}
                       </View>
-                      <Text style={styles.meta}>
-                        {formatIdr(attempt.amountIdr)}
-                        {attempt.paymentType ? ` · ${attempt.paymentType}` : ''}
-                        {attempt.gatewayStatus ? ` · gateway: ${attempt.gatewayStatus}` : ''}
-                      </Text>
-                      <Text style={styles.meta}>
-                        Dibuat {formatPaymentDateTime(attempt.createdAt)}
-                        {attempt.paidAt
-                          ? ` · Lunas ${formatPaymentDateTime(attempt.paidAt)}`
-                          : attempt.status === 'pending' && attempt.expiresAt
-                            ? ` · Batas ${formatPaymentDateTime(attempt.expiresAt)}`
-                            : ''}
-                      </Text>
-                      {isSettledOrder && (
-                        <Text style={styles.settledTag}>Pelunasan resmi terverifikasi</Text>
-                      )}
-                      {attempt.duplicatePayment && (
-                        <Text style={styles.duplicateTag}>
-                          Pembayaran ganda terverifikasi · perlu rekonsiliasi/refund
-                        </Text>
-                      )}
-                    </View>
-                  );
-                })
-              )}
-              <Text style={styles.footnote}>
-                Pembayaran denda hanya melunasi tagihan dan tidak mengubah catatan presensi
-                keterlambatan.
-              </Text>
-            </View>
+                    );
+                  })
+                )}
+                <Text style={styles.footnote}>
+                  Pembayaran denda hanya melunasi tagihan dan tidak mengubah catatan presensi
+                  keterlambatan.
+                </Text>
+              </View>
+            )}
           </>
         )}
       </ScrollView>
