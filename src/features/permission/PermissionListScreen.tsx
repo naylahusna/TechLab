@@ -4,7 +4,6 @@ import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react
 import { AppPage } from '../../components/AppPage';
 import { ActionButton } from '../../components/ActionButton';
 import { Text } from '../../components/Text';
-import { useTabBarScroll } from '../../core/tab-bar-scroll';
 import { routeRedirectForRole } from '../../core/navigation';
 import { useAuth } from '../auth/AuthProvider';
 import { EmptyState, ErrorState, LoadingState } from '../practicum/components/StateViews';
@@ -37,7 +36,6 @@ export function PermissionListPanel({
   resource: PermissionListResource;
   embedded?: boolean;
 }) {
-  const onScroll = useTabBarScroll();
   const router = useRouter();
   const { profile } = useAuth();
   const assistant = profile?.role === 'asisten';
@@ -182,12 +180,13 @@ export function PermissionListPanel({
       )}
       {resource.status === 'ready' &&
         items.map((item) => (
+          <View key={item.id} style={embedded ? styles.folderShell : undefined}>
+            {embedded && <View pointerEvents="none" accessible={false} style={styles.folderTab} />}
           <Pressable
-            key={item.id}
             accessibilityRole="button"
             accessibilityLabel={`Detail izin ${item.studentName} ${item.sessionTitle}`}
             onPress={() => router.push(`/izin/${item.id}`)}
-            style={({ pressed }) => [ui.card, pressed && { opacity: 0.8 }]}
+            style={({ pressed }) => [ui.card, embedded && styles.folderCard, pressed && { opacity: 0.8 }]}
           >
             <View style={ui.row}>
               <Text style={[ui.eyebrow, { flex: 1 }]}>{item.className}</Text>
@@ -234,6 +233,7 @@ export function PermissionListPanel({
               <Text style={ui.link}>Lihat detail ↗</Text>
             </View>
           </Pressable>
+          </View>
         ))}
       <Modal
         visible={pickerTarget !== null}
@@ -303,15 +303,7 @@ export function PermissionListPanel({
 
   if (embedded) {
     return (
-      <ScrollView
-        contentContainerStyle={styles.embeddedContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        onScroll={onScroll}
-        scrollEventThrottle={16}
-      >
-        {body}
-      </ScrollView>
+      <View style={styles.embeddedContent}>{body}</View>
     );
   }
 
@@ -330,6 +322,22 @@ export function PermissionListPanel({
 }
 
 const styles = StyleSheet.create({
+  folderShell: {
+    position: 'relative',
+    marginTop: 8,
+    paddingTop: 7,
+  },
+  folderTab: {
+    position: 'absolute',
+    top: 0,
+    left: 18,
+    width: 88,
+    height: 17,
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    backgroundColor: '#D9F58A',
+  },
+  folderCard: { borderRadius: 22 },
   embeddedContent: {
     paddingHorizontal: 16,
     paddingTop: 12,

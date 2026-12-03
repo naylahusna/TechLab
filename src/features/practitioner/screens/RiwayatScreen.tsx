@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Text } from '../../../components/Text';
 import { useTabBarScroll } from '../../../core/tab-bar-scroll';
@@ -59,8 +59,8 @@ export function RiwayatScreen({
           },
         ];
 
-  return (
-    <View style={styles.screen}>
+  const header = (
+    <>
       <ScreenHeader
         title={isPermissionSegment ? 'Pengajuan Izin' : 'Riwayat Kehadiran'}
         subtitle={
@@ -143,31 +143,49 @@ export function RiwayatScreen({
         </View>
       ) : null}
 
+      {!isPermissionSegment && syncBanner ? (
+        <View style={styles.syncBanner}>{syncBanner}</View>
+      ) : null}
+    </>
+  );
+
+  return (
+    <View style={styles.screen}>
       {isPermissionSegment ? (
-        <View style={styles.contentArea}>{permissionContent}</View>
+        <ScrollView
+          contentContainerStyle={styles.permissionContent}
+          keyboardShouldPersistTaps="handled"
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+          showsVerticalScrollIndicator={false}
+        >
+          {header}
+          {permissionContent}
+        </ScrollView>
       ) : (
-        <View style={styles.contentArea}>
-          {syncBanner}
-          {presensiFallback ?? (
-            <FlatList
-              data={sortedItems}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={isEmpty ? styles.emptyContent : styles.listContent}
-              ListEmptyComponent={
-                <EmptyState
-                  icon="catatan"
-                  title="Belum ada riwayat"
-                  message="Catatan kehadiran akan muncul setelah kamu mengikuti sesi praktikum."
-                />
-              }
-              onScroll={onScroll}
-              scrollEventThrottle={16}
-              ItemSeparatorComponent={() => <View style={styles.separator} />}
-              renderItem={({ item }) => <HistoryCard item={item} />}
-              showsVerticalScrollIndicator={false}
-            />
-          )}
-        </View>
+        <FlatList
+          data={presensiFallback ? [] : sortedItems}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={isEmpty || presensiFallback ? styles.emptyContent : styles.listContent}
+          ListHeaderComponent={header}
+          ListHeaderComponentStyle={styles.listHeader}
+          ListEmptyComponent={
+            presensiFallback ? (
+              <View style={styles.fallback}>{presensiFallback}</View>
+            ) : (
+              <EmptyState
+                icon="catatan"
+                title="Belum ada riwayat"
+                message="Catatan kehadiran akan muncul setelah kamu mengikuti sesi praktikum."
+              />
+            )
+          }
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          renderItem={({ item }) => <HistoryCard item={item} />}
+          showsVerticalScrollIndicator={false}
+        />
       )}
     </View>
   );
@@ -236,19 +254,28 @@ const styles = StyleSheet.create({
   segmentBadgeTextActive: {
     color: colors.text,
   },
-  contentArea: {
-    flex: 1,
+  listHeader: {
+    marginHorizontal: -spacing.lg,
+    marginBottom: spacing.md,
+  },
+  syncBanner: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+  },
+  permissionContent: {
+    paddingBottom: spacing.xxxl,
+  },
+  fallback: {
+    minHeight: 160,
   },
   listContent: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
     paddingBottom: spacing.xxxl,
   },
   emptyContent: {
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xxl,
     paddingBottom: spacing.xxxl,
   },
   separator: {

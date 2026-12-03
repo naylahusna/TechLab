@@ -48,7 +48,7 @@ export function ConfirmationModal({
             </Text>
             <Text style={styles.description}>{description}</Text>
             <ActionButton title={confirmLabel} danger={confirmDanger} busy={busy} onPress={onConfirm} testID={confirmTestID} />
-            <ActionButton title="Batal" secondary disabled={busy} onPress={onCancel} testID={cancelTestID} />
+            <ActionButton title="Batal" secondary secondaryBlue disabled={busy} onPress={onCancel} testID={cancelTestID} />
           </ScrollView>
         </View>
       </View>

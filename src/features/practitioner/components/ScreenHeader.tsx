@@ -40,7 +40,10 @@ export function ScreenHeader({
 }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const mascotWidth = Math.min(220, Math.max(150, width * 0.42));
+  const hasAction = Boolean(actionLabel && onAction);
+  const mascotWidth = hasAction
+    ? Math.min(140, Math.max(112, width * 0.3))
+    : Math.min(180, Math.max(124, width * 0.34));
 
   return (
     <View style={[styles.hero, { paddingTop: insets.top + spacing.lg }]}>
@@ -59,7 +62,11 @@ export function ScreenHeader({
           <Image
             source={require('../../../../assets/techlab-mascot.png')}
             resizeMode="contain"
-            style={[styles.mascot, { width: mascotWidth, height: mascotWidth * (3000 / 2318) }]}
+            style={[
+              styles.mascot,
+              hasAction && styles.mascotWithAction,
+              { width: mascotWidth, height: mascotWidth * (3000 / 2318) },
+            ]}
           />
         ) : null}
       </View>
@@ -95,20 +102,22 @@ export function ScreenHeader({
             </Pressable>
           ) : null}
           {initials ? (
-            <View
-              style={styles.avatar}
-              accessible={false}
-              importantForAccessibility="no-hide-descendants"
+            <Pressable
+              testID="header-profile"
+              accessibilityRole="button"
+              accessibilityLabel="Buka profil"
+              onPress={() => router.navigate('/profil')}
+              style={({ pressed }) => [styles.avatar, pressed && styles.actionPressed]}
             >
               <Text style={styles.avatarText}>{initials}</Text>
-            </View>
+            </Pressable>
           ) : null}
         </View>
       </View>
 
       {greeting ? <Text style={styles.greeting}>Halo, {greeting}</Text> : null}
 
-      <Text accessibilityRole="header" style={styles.title}>
+      <Text accessibilityRole="header" style={[styles.title, showMascot && styles.titleWithMascot]}>
         {title}
       </Text>
 
@@ -173,8 +182,8 @@ export function ScreenHeader({
 const styles = StyleSheet.create({
   hero: {
     backgroundColor: colors.primary,
-    paddingHorizontal: spacing.xl,
-    paddingBottom: spacing.xxl,
+    paddingHorizontal: spacing.xxl,
+    paddingBottom: spacing.xxl + 4,
     borderBottomLeftRadius: radius.xl,
     borderBottomRightRadius: radius.xl,
     overflow: 'hidden',
@@ -216,8 +225,11 @@ const styles = StyleSheet.create({
   },
   mascot: {
     position: 'absolute',
-    top: 45,
-    right: -35,
+    right: -18,
+    bottom: -20,
+  },
+  mascotWithAction: {
+    bottom: 72,
   },
   topRow: {
     flexDirection: 'row',
@@ -229,6 +241,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    flexShrink: 1,
   },
   brand: {
     color: colors.white,
@@ -241,12 +254,12 @@ const styles = StyleSheet.create({
   rolePill: {
     backgroundColor: colors.successSoft,
     borderRadius: radius.pill,
-    paddingHorizontal: spacing.md - 2,
-    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 1,
   },
   roleText: {
     color: colors.text,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: fontWeights.bold,
     letterSpacing: 0.3,
   },
@@ -254,6 +267,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    flexShrink: 0,
   },
   bellButton: {
     width: 36,
@@ -277,30 +291,33 @@ const styles = StyleSheet.create({
     fontWeight: fontWeights.bold,
   },
   greeting: {
-    marginTop: spacing.lg,
+    marginTop: spacing.xl,
     color: colors.onBlue,
     fontSize: typography.secondary,
     fontWeight: fontWeights.semibold,
   },
   title: {
-    marginTop: spacing.xs,
+    marginTop: spacing.xs + 2,
     color: colors.white,
     fontSize: typography.screenTitle,
     lineHeight: lineHeights.screenTitle,
     fontWeight: fontWeights.bold,
   },
+  titleWithMascot: {
+    maxWidth: '76%',
+  },
   subtitle: {
-    marginTop: spacing.xs + 2,
+    marginTop: spacing.sm,
     maxWidth: 340,
     color: colors.onBlue,
     fontSize: typography.body,
     lineHeight: lineHeights.body,
   },
   subtitleWithMascot: {
-    maxWidth: '60%',
+    maxWidth: '64%',
   },
   summaryRow: {
-    marginTop: spacing.lg,
+    marginTop: spacing.xl,
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
