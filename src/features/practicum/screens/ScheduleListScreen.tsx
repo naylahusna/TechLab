@@ -235,6 +235,7 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
         title="Hapus kegiatan ini?"
         description={`Jadwal ${pendingArchive?.title ?? ''}, riwayat presensi, izin, dan pemberitahuan terkait akan dihapus dari tampilan. Tagihan belum lunas dibatalkan; bukti pembayaran yang sudah lunas tetap disimpan.`}
         confirmLabel="Hapus Kegiatan"
+        confirmDanger
         busy={Boolean(busyId)}
         onConfirm={() => {
           void archive();
