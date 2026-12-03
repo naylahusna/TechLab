@@ -108,11 +108,13 @@ service cloud.firestore {
           || (part != null && part.data.leftAt == null));
     }
 
-    function isHistoricalParticipant(classId) {
+    function isKnownParticipant(classId) {
       let part = isPractitioner()
         ? get(/databases/$(database)/documents/participants/$(classId + '_' + request.auth.uid))
         : null;
-      return part != null && part.data.leftAt is timestamp;
+      return part != null
+        && part.data.classId == classId
+        && part.data.userId == request.auth.uid;
     }
 
     function isValidClass(data) {
@@ -517,7 +519,7 @@ service cloud.firestore {
       allow get, list: if (userRole() == 'asisten' && request.auth.uid in resource.data.assistantIds)
         || (isPractitioner() && request.auth.uid in resource.data.studentIds)
         || hasCourseScope(resource.data.courseName);
-      allow get: if isHistoricalParticipant(classId) || invitedForClass(classId)
+      allow get: if isKnownParticipant(classId) || invitedForClass(classId)
         || (isAdmin() && (resource == null || resource.data.archivedAt != null));
       allow create: if hasCourseScope(request.resource.data.courseName) && isValidClass(request.resource.data)
         && (!('labId' in request.resource.data) || rosterLabAllowed(request.resource.data))

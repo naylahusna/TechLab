@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Redirect, useRouter } from 'expo-router';
 import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTabBarScroll } from '../../core/tab-bar-scroll';
 import { ScreenHeader } from '../practitioner/components/ScreenHeader';
 import { initialsFor } from '../practicum/profile-view';
@@ -40,7 +39,6 @@ export function PermissionListPanel({
   embedded?: boolean;
 }) {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const onScroll = useTabBarScroll();
   const { profile } = useAuth();
   const assistant = profile?.role === 'asisten';
@@ -319,7 +317,7 @@ export function PermissionListPanel({
   return (
     <View style={styles.screen}>
       <ScrollView
-        contentContainerStyle={{ paddingBottom: 74 + insets.bottom + 20 }}
+        contentContainerStyle={{ paddingBottom: 20 }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         onScroll={onScroll}

@@ -37,7 +37,8 @@ import { colors, fontWeights, lineHeights, radius, spacing, typography } from '.
 import type { PracticumClass, PracticumSchedule } from '../types';
 import {
   getMinScheduleDate,
-  SCHEDULE_TIME_OPTIONS,
+  SCHEDULE_END_TIME_OPTIONS,
+  SCHEDULE_START_TIME_OPTIONS,
   validateClassInput,
   validateScheduleNotInPast,
 } from '../validation';
@@ -271,12 +272,12 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   ]);
 
   const minSelectableDate = getMinScheduleDate(now);
-  const defaultStartOptions = useMemo(() => SCHEDULE_TIME_OPTIONS.slice(0, -1), []);
+  const defaultStartOptions = useMemo(() => SCHEDULE_START_TIME_OPTIONS, []);
   const defaultEndOptions = useMemo(
     () =>
       defaultStartTime
-        ? SCHEDULE_TIME_OPTIONS.filter((slot) => slot > defaultStartTime)
-        : [...SCHEDULE_TIME_OPTIONS],
+        ? SCHEDULE_END_TIME_OPTIONS.filter((slot) => slot > defaultStartTime)
+        : [...SCHEDULE_END_TIME_OPTIONS],
     [defaultStartTime],
   );
   const defaultDuration = getScheduleDuration(defaultStartTime, defaultEndTime);

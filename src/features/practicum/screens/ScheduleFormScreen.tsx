@@ -33,6 +33,7 @@ import {
   getAvailableStartTimes,
   getMinScheduleDate,
   validateScheduleInput,
+  validateScheduleNotInPast,
   validateScheduleEndNotInPast,
 } from '../validation';
 
@@ -275,6 +276,7 @@ export function ScheduleFormScreen({
         location,
         labId: activeLab.id,
       });
+      validateScheduleNotInPast(clean.startAt, new Date());
       validateScheduleEndNotInPast(clean.endAt, new Date());
       if (mode === 'create') {
         await getPracticumRepository().createSchedule(clean);
@@ -425,6 +427,7 @@ export function ScheduleFormScreen({
                 />
               </View>
             </View>
+            <Text style={styles.dayNote}>Jadwal hanya dapat dibuat pukul 07.00–22.00.</Text>
             {duration ? (
               <Text style={styles.duration}>Durasi kegiatan: {duration}</Text>
             ) : validTimeInputs ? (

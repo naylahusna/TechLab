@@ -55,8 +55,7 @@ export default function TabsLayout() {
           marginTop: 3,
         },
           tabBarStyle: {
-            position: 'absolute',
-            bottom: 0,
+          position: 'relative',
             display: 'flex',
             zIndex: 10,
             elevation: 10,

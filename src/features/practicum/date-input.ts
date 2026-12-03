@@ -18,6 +18,12 @@ export function formatLocalDateInput(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+export function formatDateDisplay(dateText: string): string {
+  const date = parseDateTime(dateText, '00:00');
+  if (!date) return dateText;
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+}
+
 export function weekdayForDate(dateText: string): number | null {
   const date = parseDateTime(dateText, '00:00');
   return date?.getDay() ?? null;

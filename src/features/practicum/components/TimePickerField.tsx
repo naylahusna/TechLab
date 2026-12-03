@@ -72,7 +72,11 @@ export function TimePickerField({ label, value, options, onChange, disabled = fa
               <View style={styles.pickers}>
                 <View style={styles.column}>
                   <Text style={styles.columnLabel}>Jam</Text>
-                  <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+                  <ScrollView
+                    style={styles.list}
+                    nestedScrollEnabled
+                    showsVerticalScrollIndicator
+                  >
                     {hours.map((hour) => (
                       <Pressable key={hour} accessibilityRole="button" accessibilityLabel={`Jam ${hour}`}
                         accessibilityState={{ selected: draftHour === hour }} onPress={() => chooseHour(hour)}
@@ -84,7 +88,11 @@ export function TimePickerField({ label, value, options, onChange, disabled = fa
                 </View>
                 <View style={styles.column}>
                   <Text style={styles.columnLabel}>Menit</Text>
-                  <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+                  <ScrollView
+                    style={styles.list}
+                    nestedScrollEnabled
+                    showsVerticalScrollIndicator
+                  >
                     {minutes.map((minute) => (
                       <Pressable key={minute} accessibilityRole="button" accessibilityLabel={`Menit ${minute}`}
                         accessibilityState={{ selected: draftMinute === minute }}
@@ -136,7 +144,7 @@ const styles = StyleSheet.create({
   pickers: { flexDirection: 'row', gap: spacing.md },
   column: { flex: 1, alignItems: 'center', gap: spacing.sm },
   columnLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: fontWeights.bold },
-  list: { maxHeight: 260, width: '100%' },
+  list: { height: 260, width: '100%' },
   option: {
     minHeight: 42, marginBottom: spacing.xs, borderRadius: radius.md,
     alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background,
