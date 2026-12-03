@@ -50,6 +50,7 @@ export function createPaymentApp({
   now,
   orderIdFactory,
   notifyPaymentStatus,
+  paymentNotificationTimeoutMs,
   lateFeeAmountIdr = DEFAULT_LATE_FEE_IDR,
   publicAppUrl = 'techlab://attendance',
   qrGenerator,
@@ -58,6 +59,7 @@ export function createPaymentApp({
   notificationsDispatchEnabled,
   pushSender = sendExpoPush,
   notifyBillCreated = null,
+  billNotificationTimeoutMs,
 }) {
   const app = express();
   const resolvedNotificationsEnabled =
@@ -121,6 +123,7 @@ export function createPaymentApp({
       now,
       orderIdFactory,
       notifyPaymentStatus,
+      ...(paymentNotificationTimeoutMs !== undefined ? { paymentNotificationTimeoutMs } : {}),
     }),
   );
   app.use(
@@ -134,6 +137,7 @@ export function createPaymentApp({
       publicAppUrl,
       ...(qrGenerator ? { qrGenerator } : {}),
       notifyBillCreated: resolvedBillCreatedNotifier,
+      ...(billNotificationTimeoutMs !== undefined ? { billNotificationTimeoutMs } : {}),
     }),
   );
   app.use(

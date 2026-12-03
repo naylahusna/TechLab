@@ -24,7 +24,7 @@ function requireDocumentId(value, label) {
   return value.trim();
 }
 
-export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFeeAmountIdr = null, publicAppUrl = 'techlab://attendance', qrGenerator = QRCode.toDataURL, notifyBillCreated = null }) {
+export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFeeAmountIdr = null, publicAppUrl = 'techlab://attendance', qrGenerator = QRCode.toDataURL, notifyBillCreated = null, billNotificationTimeoutMs = 3000 }) {
   const router = Router();
   const qrExpiry = Timestamp.fromMillis(253402300799999);
 
@@ -55,17 +55,27 @@ export function createAttendanceRouter({ db, auth, FieldValue, Timestamp, lateFe
 
   async function dispatchBillNotificationBestEffort(createdBill) {
     if (!createdBill || !notifyBillCreated) return;
+    const timeoutMs =
+      Number.isFinite(billNotificationTimeoutMs) && billNotificationTimeoutMs > 0
+        ? billNotificationTimeoutMs
+        : 3000;
     let timer;
+    const task = Promise.resolve()
+      .then(() => notifyBillCreated(createdBill, createdBill.billId))
+      .catch((error) => {
+        // Bill and attendance are already persisted; late rejections must never crash the process.
+        console.warn?.(
+          `[attendance-bill-notify] gagal mengirim notifikasi tagihan ${createdBill.billId}: ${error?.message ?? 'unknown-error'}`,
+        );
+      });
     try {
       await Promise.race([
-        notifyBillCreated(createdBill, createdBill.billId),
+        task,
         new Promise((resolve) => {
-          timer = setTimeout(resolve, 3000);
+          timer = setTimeout(resolve, timeoutMs);
           timer.unref?.();
         }),
       ]);
-    } catch {
-      // Bill and attendance are already persisted; notification failure must not block or fail attendance.
     } finally {
       clearTimeout(timer);
     }

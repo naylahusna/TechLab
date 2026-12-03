@@ -48,22 +48,27 @@ export async function submitAttendanceToServer(input: {
       reject(new Error('Server presensi tidak merespons tepat waktu. Periksa koneksi internet lalu coba lagi.'));
     }, ATTENDANCE_SUBMIT_TIMEOUT_MS);
   });
-  try {
+  const requestPromise = (async () => {
     const idToken = await user.getIdToken();
-    response = await Promise.race([
-      fetch(`${apiBase}/api/attendance/submit-code`, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify(input),
-      }),
-      timeoutPromise,
-    ]);
-    payload = (await response.json().catch(() => ({}))) as typeof payload;
+    const res = await fetch(`${apiBase}/api/attendance/submit-code`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(input),
+    });
+    const body = (await res.json().catch(() => ({}))) as typeof payload;
+    return { res, body };
+  })();
+  // Prevent unhandled rejection when abort() rejects fetch() after timeoutPromise already settled.
+  requestPromise.catch(() => {});
+  try {
+    const settled = await Promise.race([requestPromise, timeoutPromise]);
+    response = settled.res;
+    payload = settled.body;
   } catch (error) {
     if (timedOut && error instanceof Error) throw error;
     throw new Error('Tidak dapat terhubung ke server presensi. Periksa koneksi internet lalu coba lagi.');

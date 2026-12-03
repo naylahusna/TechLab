@@ -10,7 +10,7 @@ import { createAttendanceRouter, attendanceErrorHandler } from './attendance-api
 import { createAsprakAssignmentRouter } from './asprak-assignments.mjs';
 import { createBillCreatedNotifier, sendExpoPush } from './notifications-api.mjs';
 
-export function createAttendanceApp({ db, auth, fieldValue = FieldValue, timestamp = Timestamp, lateFeeAmountIdr = null, publicAppUrl, allowedOrigins, qrGenerator, notifyBillCreated = null }) {
+export function createAttendanceApp({ db, auth, fieldValue = FieldValue, timestamp = Timestamp, lateFeeAmountIdr = null, publicAppUrl, allowedOrigins, qrGenerator, notifyBillCreated = null, billNotificationTimeoutMs }) {
   const app = express();
   const origins = new Set((allowedOrigins ?? []).map((item) => item.trim()).filter(Boolean));
   app.disable('x-powered-by');
@@ -20,7 +20,7 @@ export function createAttendanceApp({ db, auth, fieldValue = FieldValue, timesta
   }, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type'], maxAge: 600 }));
   app.use(express.json({ limit: '16kb' }));
   app.get('/healthz', (_req, res) => res.json({ ok: true }));
-  app.use('/api/attendance', createAttendanceRouter({ db, auth, FieldValue: fieldValue, Timestamp: timestamp, lateFeeAmountIdr, publicAppUrl, qrGenerator, notifyBillCreated }));
+  app.use('/api/attendance', createAttendanceRouter({ db, auth, FieldValue: fieldValue, Timestamp: timestamp, lateFeeAmountIdr, publicAppUrl, qrGenerator, notifyBillCreated, ...(billNotificationTimeoutMs !== undefined ? { billNotificationTimeoutMs } : {}) }));
   app.use('/api/asprak-assignments', createAsprakAssignmentRouter({ db, auth, FieldValue: fieldValue }));
   app.use(attendanceErrorHandler);
   return app;
