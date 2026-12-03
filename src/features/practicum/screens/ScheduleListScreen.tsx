@@ -36,6 +36,7 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
   const sessions = useSessions(classId);
   const [pendingArchive, setPendingArchive] = useState<PracticumSchedule | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState('');
   const [actionError, setActionError] = useState('');
 
   function goBack() {
@@ -64,15 +65,19 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
 
   async function archive() {
     if (!pendingArchive || busyId) return;
-    setBusyId(pendingArchive.id);
+    const schedule = pendingArchive;
+    setBusyId(schedule.id);
+    setActionSuccess('');
     setActionError('');
     try {
-      await getPracticumRepository().deleteSchedule(pendingArchive.id);
+      await getPracticumRepository().deleteSchedule(schedule.id);
       setPendingArchive(null);
+      setActionSuccess(`Jadwal "${schedule.title}" berhasil dihapus.`);
       await schedules.reload();
       await sessions.reload();
     } catch (cause) {
       setActionError(practicumErrorMessage(cause));
+      setActionSuccess('');
       setPendingArchive(null);
     } finally {
       setBusyId(null);
@@ -105,6 +110,17 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
           sessions.retrySync();
         }}
       />
+
+      {actionSuccess ? (
+        <Text accessibilityLiveRegion="polite" style={styles.success}>
+          {actionSuccess}
+        </Text>
+      ) : null}
+      {actionError ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {actionError}
+        </Text>
+      ) : null}
 
       {loading ? <LoadingState message="Memuat jadwal…" /> : null}
 
@@ -169,7 +185,11 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
                         label="Hapus"
                         variant="danger"
                         disabled={busyId === item.id}
-                        onPress={() => setPendingArchive(item)}
+                        onPress={() => {
+                          setActionSuccess('');
+                          setActionError('');
+                          setPendingArchive(item);
+                        }}
                       />
                     </>
                   ) : (
@@ -209,18 +229,13 @@ export function ScheduleListScreen({ classId }: { classId: string }) {
         />
       ) : null}
 
-      {actionError ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {actionError}
-        </Text>
-      ) : null}
-
       <ConfirmationModal
         visible={!!pendingArchive}
         eyebrow="KONFIRMASI HAPUS"
         title="Hapus kegiatan ini?"
         description={`Jadwal ${pendingArchive?.title ?? ''}, riwayat presensi, izin, dan pemberitahuan terkait akan dihapus dari tampilan. Tagihan belum lunas dibatalkan; bukti pembayaran yang sudah lunas tetap disimpan.`}
         confirmLabel="Hapus Kegiatan"
+        busy={Boolean(busyId)}
         onConfirm={() => {
           void archive();
         }}
@@ -277,5 +292,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.lg,
     fontSize: typography.body,
+  },
+  success: {
+    color: colors.success,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    fontSize: typography.body,
+    fontWeight: fontWeights.semibold,
   },
 });
