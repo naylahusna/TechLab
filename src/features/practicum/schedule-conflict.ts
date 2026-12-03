@@ -112,12 +112,12 @@ export function findRoutineScheduleConflict(
   schedules: readonly PracticumSchedule[],
   input: RoutineScheduleConflictInput,
 ): PracticumSchedule | null {
-  const nowMs = (input.now ?? new Date()).getTime();
+  const cutoffMs = (input.now ?? new Date()).getTime() - 7 * 24 * 60 * 60 * 1000;
   return (
     schedules.find((schedule) => {
       if (schedule.archivedAt) return false;
       if (input.excludeClassId && schedule.classId === input.excludeClassId) return false;
-      if (schedule.endAt.toMillis() <= nowMs) return false;
+      if (schedule.endAt.toMillis() <= cutoffMs) return false;
       if (!sameLab(schedule, input.labId, input.location)) return false;
       const startDate = schedule.startAt.toDate();
       const endDate = schedule.endAt.toDate();

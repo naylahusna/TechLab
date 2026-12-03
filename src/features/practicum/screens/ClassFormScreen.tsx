@@ -22,13 +22,19 @@ import { ErrorState, LoadingState } from '../components/StateViews';
 import { TimePickerField } from '../components/TimePickerField';
 import {
   formatDefaultScheduleLabel,
+  formatTimeInput,
   getScheduleDuration,
   nextDefaultScheduleDate,
   parseDateTime,
   weekdayForDate,
 } from '../date-input';
 import { practicumErrorMessage } from '../errors';
+import {
+  findClassRoutineConflict,
+  findRoutineScheduleConflict,
+} from '../schedule-conflict';
 import { colors, fontWeights, lineHeights, radius, spacing, typography } from '../theme';
+import type { PracticumClass, PracticumSchedule } from '../types';
 import {
   getMinScheduleDate,
   SCHEDULE_TIME_OPTIONS,
@@ -78,6 +84,11 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   const [reloadKey, setReloadKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [scopedClasses, setScopedClasses] = useState<PracticumClass[]>([]);
+  const [labScheduleState, setLabScheduleState] = useState<{
+    labId: string;
+    items: PracticumSchedule[];
+  } | null>(null);
 
   const actorUid = auth.profile?.uid;
   useEffect(() => {
@@ -180,6 +191,85 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   );
   const selectedLabName = selectedLab?.name ?? effectiveLabId ?? '';
 
+  useEffect(() => {
+    if (!scopedCourses || scopedCourses.length === 0) return;
+    let active = true;
+    void getPracticumRepository()
+      .listClassesForAslab(scopedCourses)
+      .then((items) => {
+        if (active) setScopedClasses(items);
+      })
+      .catch(() => {
+        if (active) setScopedClasses([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [scopedCourses]);
+
+  useEffect(() => {
+    if (!effectiveLabId) return;
+    let active = true;
+    void getPracticumRepository()
+      .listSchedulesForLab(effectiveLabId, selectedLab?.name)
+      .then((items) => {
+        if (active) setLabScheduleState({ labId: effectiveLabId, items });
+      })
+      .catch(() => {
+        if (active) setLabScheduleState({ labId: effectiveLabId, items: [] });
+      });
+    return () => {
+      active = false;
+    };
+  }, [effectiveLabId, selectedLab?.name]);
+
+  const labSchedules = useMemo(
+    () => (effectiveLabId && labScheduleState?.labId === effectiveLabId ? labScheduleState.items : []),
+    [effectiveLabId, labScheduleState],
+  );
+
+  const liveRoutineConflict = useMemo(() => {
+    if (!effectiveLabId || defaultWeekday === null || !defaultStartTime || !defaultEndTime) {
+      return '';
+    }
+    if (defaultStartTime >= defaultEndTime) return '';
+    const classConflict = findClassRoutineConflict(scopedClasses, {
+      labId: effectiveLabId,
+      defaultWeekday,
+      defaultStartTime,
+      defaultEndTime,
+      excludeClassId: classId,
+    });
+    if (classConflict) {
+      return `Bentrok dengan ${classConflict.className} (${classConflict.courseName}) di ${selectedLabName || 'ruang lab ini'} (${classConflict.defaultStartTime}–${classConflict.defaultEndTime}).`;
+    }
+    const scheduleConflict = findRoutineScheduleConflict(labSchedules, {
+      labId: effectiveLabId,
+      location: selectedLab?.name,
+      defaultWeekday,
+      defaultStartTime,
+      defaultEndTime,
+      excludeClassId: classId,
+    });
+    if (scheduleConflict) {
+      const owner = scopedClasses.find((item) => item.id === scheduleConflict.classId);
+      const ownerLabel = owner ? ` · ${owner.className} (${owner.courseName})` : '';
+      const timeRange = `${formatTimeInput(scheduleConflict.startAt)}–${formatTimeInput(scheduleConflict.endAt)}`;
+      return `Bentrok dengan "${scheduleConflict.title}"${ownerLabel} di ${scheduleConflict.location} (${timeRange}).`;
+    }
+    return '';
+  }, [
+    effectiveLabId,
+    selectedLab?.name,
+    selectedLabName,
+    defaultWeekday,
+    defaultStartTime,
+    defaultEndTime,
+    scopedClasses,
+    labSchedules,
+    classId,
+  ]);
+
   const minSelectableDate = getMinScheduleDate(now);
   const defaultStartOptions = useMemo(() => SCHEDULE_TIME_OPTIONS.slice(0, -1), []);
   const defaultEndOptions = useMemo(
@@ -256,6 +346,9 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
     try {
       if (!rosterLabId && courseName.trim() && labsReady && courseLabs.length > 0 && !effectiveLabId) {
         throw new Error('Pilih ruang lab terlebih dahulu.');
+      }
+      if (liveRoutineConflict) {
+        throw new Error(liveRoutineConflict);
       }
 
       const scheduleInput = hasAnyDefaultSchedule
@@ -513,7 +606,13 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                 </View>
               </View>
 
-              {defaultScheduleSummary && defaultDuration ? (
+              {liveRoutineConflict ? (
+                <View style={styles.conflictBox}>
+                  <Text accessibilityRole="alert" style={styles.conflictText}>
+                    {liveRoutineConflict}
+                  </Text>
+                </View>
+              ) : defaultScheduleSummary && defaultDuration ? (
                 <View style={styles.previewBox}>
                   <Text style={styles.previewText}>
                     {defaultScheduleSummary} ({defaultDuration})
@@ -617,7 +716,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
               onPress={() => {
                 void submit();
               }}
-              disabled={submitting}
+              disabled={submitting || Boolean(liveRoutineConflict)}
             />
             <ActionButton title="Batal" secondary onPress={goBack} disabled={submitting} />
           </View>
@@ -759,6 +858,19 @@ const styles = StyleSheet.create({
   },
   previewText: {
     color: colors.primary,
+    fontSize: typography.secondary,
+    fontWeight: fontWeights.semibold,
+    lineHeight: lineHeights.body,
+  },
+  conflictBox: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  conflictText: {
+    color: colors.danger,
     fontSize: typography.secondary,
     fontWeight: fontWeights.semibold,
     lineHeight: lineHeights.body,
