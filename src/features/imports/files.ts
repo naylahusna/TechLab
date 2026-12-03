@@ -28,7 +28,7 @@ export async function exportCsv(
   filename: string,
   headers: readonly string[],
   sampleRow?: readonly string[],
-) {
+): Promise<string | undefined> {
   const lines = [headers.map(formatCsvCell).join(',')];
   if (sampleRow && sampleRow.length === headers.length) {
     lines.push(sampleRow.map(formatCsvCell).join(','));
@@ -41,10 +41,38 @@ export async function exportCsv(
     link.download = filename;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return;
+    return `Template ${filename} berhasil diunduh.`;
   }
-  if (!FileSystem.cacheDirectory || !(await Sharing.isAvailableAsync())) throw new Error('Penyimpanan template tidak tersedia.');
+  if (Platform.OS === 'android') {
+    let initialUri: string | null = null;
+    try {
+      initialUri = FileSystem.StorageAccessFramework.getUriForDirectoryInRoot('Download');
+    } catch {
+      initialUri = null;
+    }
+    const permissions =
+      await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync(initialUri);
+    if (!permissions.granted) return undefined;
+    const baseName = filename.replace(/\.csv$/i, '');
+    const fileUri = await FileSystem.StorageAccessFramework.createFileAsync(
+      permissions.directoryUri,
+      baseName,
+      'text/csv',
+    );
+    await FileSystem.writeAsStringAsync(fileUri, content, {
+      encoding: FileSystem.EncodingType.UTF8,
+    });
+    return `Template ${filename} berhasil diunduh.`;
+  }
+  if (!FileSystem.cacheDirectory || !(await Sharing.isAvailableAsync())) {
+    throw new Error('Penyimpanan template tidak tersedia.');
+  }
   const path = FileSystem.cacheDirectory + filename;
   await FileSystem.writeAsStringAsync(path, content, { encoding: FileSystem.EncodingType.UTF8 });
-  await Sharing.shareAsync(path, { mimeType: 'text/csv', UTI: 'public.comma-separated-values-text', dialogTitle: 'Simpan template CSV' });
+  await Sharing.shareAsync(path, {
+    mimeType: 'text/csv',
+    UTI: 'public.comma-separated-values-text',
+    dialogTitle: 'Simpan template CSV',
+  });
+  return undefined;
 }

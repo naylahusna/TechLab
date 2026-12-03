@@ -106,7 +106,9 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' | 'register-aspr
         complete
           ? 'Lengkapi profil agar kegiatan praktikum terhubung dengan akunmu.'
           : register
-            ? (applying ? 'Ajukan akun asprak dan tunggu persetujuan Aslab.' : 'Buat akun praktikan dan ikuti kegiatan kelasmu.')
+            ? (applying
+              ? 'Daftar akun Asprak. Jika Aslab sudah mendaftarkan NIM dan email kamu ke kelas, akses langsung aktif otomatis.'
+              : 'Buat akun praktikan dan ikuti kegiatan kelasmu.')
             : 'Masuk untuk melanjutkan kegiatan praktikum kamu.'
       }
       eyebrow={complete ? 'PROFIL AKUN' : register ? 'BUAT AKUN TECHLAB' : 'MASUK KE TECHLAB'}
@@ -141,7 +143,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' | 'register-aspr
               />
               <Text style={styles.copy}>
                 {applying
-                  ? 'Gunakan email berbeda serta nama dan NIM yang sama dengan akun praktikan.'
+                  ? 'Gunakan email dan NIM yang didaftarkan Aslab agar otomatis masuk ke kelas, atau gunakan email berbeda dengan NIM Praktikan jika mengajukan manual.'
                   : 'Akun ini digunakan untuk mengikuti praktikum.'}
               </Text>
             </>

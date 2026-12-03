@@ -58,6 +58,66 @@ export function getScheduleDuration(startTime: string, endTime: string): string 
   return `${hours} jam ${remainingMinutes} menit`;
 }
 
+export const WEEKDAY_NAMES: Readonly<Record<number, string>> = {
+  0: 'Minggu',
+  1: 'Senin',
+  2: 'Selasa',
+  3: 'Rabu',
+  4: 'Kamis',
+  5: 'Jumat',
+  6: 'Sabtu',
+};
+
+export function formatDefaultScheduleLabel(
+  weekday?: number,
+  startTime?: string,
+  endTime?: string,
+): string | null {
+  if (
+    weekday === undefined ||
+    !Number.isInteger(weekday) ||
+    !(weekday in WEEKDAY_NAMES) ||
+    !startTime ||
+    !endTime
+  ) {
+    return null;
+  }
+  return `${WEEKDAY_NAMES[weekday]}, ${startTime}–${endTime}`;
+}
+
+/**
+ * Menghitung tanggal pertemuan berikutnya berdasarkan hari rutin kelas dan daftar pertemuan yang sudah ada.
+ * Jika sudah ada pertemuan sebelumnya, mencari hari rutin berikutnya setelah tanggal pertemuan terakhir.
+ * Jika hasil jatuh pada hari ini tetapi jam selesai sudah lewat, digeser ke minggu depan.
+ */
+export function nextDefaultScheduleDate(
+  defaultWeekday: number,
+  defaultEndTime: string,
+  existingScheduleStarts: readonly Date[],
+  now: Date = new Date(),
+): string {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let searchBase = today;
+  if (existingScheduleStarts.length > 0) {
+    const latestMs = Math.max(...existingScheduleStarts.map((item) => item.getTime()));
+    const latest = new Date(latestMs);
+    const dayAfterLatest = new Date(latest.getFullYear(), latest.getMonth(), latest.getDate() + 1);
+    if (dayAfterLatest.getTime() > searchBase.getTime()) {
+      searchBase = dayAfterLatest;
+    }
+  }
+  const candidate = nextDateForWeekday('', defaultWeekday, searchBase);
+  const candidateEnd = parseDateTime(candidate, defaultEndTime);
+  if (candidateEnd && candidateEnd.getTime() <= now.getTime()) {
+    const shifted = parseDateTime(candidate, '00:00');
+    if (shifted) {
+      shifted.setDate(shifted.getDate() + 7);
+      return formatLocalDateInput(shifted);
+    }
+  }
+  return candidate;
+}
+
 /** Parse input lokal `YYYY-MM-DD` + `HH:mm` menjadi Date. */
 export function parseDateTime(dateText: string, timeText: string): Date | null {
   const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateText.trim());

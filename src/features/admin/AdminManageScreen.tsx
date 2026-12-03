@@ -32,9 +32,11 @@ export function AdminManageScreen() {
 
 function AdminManageContent({ profileName }: { profileName: string }) {
   const router = useRouter();
-  const params = useLocalSearchParams<{ tab?: string | string[] }>();
+  const params = useLocalSearchParams<{ tab?: string | string[]; importAsprak?: string | string[] }>();
   const classesResource = useAssistantClasses();
   const usersResource = useAdminUsers();
+  const autoOpenImport =
+    (Array.isArray(params.importAsprak) ? params.importAsprak[0] : params.importAsprak) === '1';
 
   const [segmentOverride, setSegmentOverride] = useState<{
     paramKey: string;
@@ -66,8 +68,8 @@ function AdminManageContent({ profileName }: { profileName: string }) {
         title={isUsersSegment ? 'Kelola Pengguna' : 'Kelola Kelas'}
         subtitle={
           isUsersSegment
-            ? 'Tinjau pengajuan Asprak dan kelola akses akun TechLab.'
-            : 'Atur kelas praktikum, jadwal sesi, peserta, dan penugasan Asprak.'
+            ? 'Kelola akun dan penugasan Asprak.'
+            : 'Kelola kelas, jadwal, peserta, dan Asprak.'
         }
         roleLabel="Aslab"
         greeting={profileName}
@@ -151,7 +153,14 @@ function AdminManageContent({ profileName }: { profileName: string }) {
     <View style={styles.screen}>
       <View style={styles.contentArea}>
         {isUsersSegment ? (
-          <AdminUsersPanel resource={usersResource} embedded scrollHeader={scrollHeader} />
+          <AdminUsersPanel
+            resource={usersResource}
+            classes={classesResource.classes}
+            onClassesChanged={classesResource.reload}
+            initialShowImport={autoOpenImport}
+            embedded
+            scrollHeader={scrollHeader}
+          />
         ) : (
           <ClassListPanel resource={classesResource} embedded scrollHeader={scrollHeader} />
         )}

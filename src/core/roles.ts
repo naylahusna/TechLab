@@ -3,7 +3,7 @@ export type RestrictedRole = 'calon_asprak' | 'asprak_ditolak' | 'asprak_dicabut
 export type Role = 'praktikan' | 'asisten' | 'admin' | RestrictedRole;
 
 export const applicationStatusLabels: Record<RestrictedRole, string> = {
-  calon_asprak: 'Menunggu persetujuan Aslab',
+  calon_asprak: 'Menunggu persetujuan',
   asprak_ditolak: 'Pengajuan asprak ditolak',
   asprak_dicabut: 'Akses asprak dicabut',
 };

@@ -3,7 +3,13 @@ import { test } from 'node:test';
 import { parseImportCsv, previewCsvRows } from '../src/features/imports/csv';
 import { labCsvHeaders, parseLabRow } from '../src/features/assistant/lab-csv';
 import { parsePractitionerRow, practitionerCsvHeaders } from '../src/features/practicum/practitioner-csv';
-import { asprakCsvHeaders, parseAsprakRow } from '../src/features/admin/asprak-csv';
+import {
+  asprakCsvHeaders,
+  courseAsprakCsvHeaders,
+  parseAsprakRow,
+  parseCourseAsprakRow,
+  resolveClassByName,
+} from '../src/features/admin/asprak-csv';
 import { normalizeLabName } from '../src/features/assistant/lab-location-policy';
 
 const header = labCsvHeaders.join(',');
@@ -47,9 +53,40 @@ test('CSV supports semicolon-delimited Excel files and distinct Asprak header', 
   assert.equal(preview[0].value?.latitude, -7.0482);
   assert.equal(preview[0].value?.longitude, 110.4407);
 
-  const asprakRows = parseImportCsv('nim_asprak\r\nAS-001\r\nAS-002', asprakCsvHeaders);
-  const asprakPreview = previewCsvRows(asprakRows, parseAsprakRow, (nim) => nim);
-  assert.equal(asprakPreview[0].value, 'AS-001');
-  assert.equal(asprakPreview[1].value, 'AS-002');
+  const asprakRows = parseImportCsv(
+    'nim_asprak,email\r\nAS-001,asprak1@techlab.test\r\nAS-002,\r\nAS-003,bukan-email',
+    asprakCsvHeaders,
+  );
+  const asprakPreview = previewCsvRows(
+    asprakRows,
+    parseAsprakRow,
+    (entry) => entry.email || entry.number,
+  );
+  assert.deepEqual(asprakPreview[0].value, { number: 'AS-001', email: 'asprak1@techlab.test' });
+  assert.deepEqual(asprakPreview[1].value, { number: 'AS-002', email: '' });
+  assert.match(asprakPreview[2].error ?? '', /email/i);
   assert.throws(() => parseImportCsv('nim_praktikan\n240101001', asprakCsvHeaders), /Header/);
+
+  const courseAsprakRows = parseImportCsv(
+    'nama,nim_asprak,email,kelas\r\nBudi Santoso,24060124120001,budi@techlab.test,A-1\r\nSiti Rahma,24060124120002,siti@techlab.test,Informatika A-2',
+    courseAsprakCsvHeaders,
+  );
+  const coursePreview = previewCsvRows(
+    courseAsprakRows,
+    parseCourseAsprakRow,
+    (entry) => `${entry.email || entry.number}:${entry.className.toLowerCase()}`,
+  );
+  assert.deepEqual(coursePreview[0].value, {
+    name: 'Budi Santoso',
+    number: '24060124120001',
+    email: 'budi@techlab.test',
+    className: 'A-1',
+  });
+  const classList = [
+    { id: 'cls-1', className: 'Informatika A-1' },
+    { id: 'cls-2', className: 'Informatika A-2' },
+  ];
+  assert.equal(resolveClassByName(classList, 'A-1').id, 'cls-1');
+  assert.equal(resolveClassByName(classList, 'informatika a-2').id, 'cls-2');
+  assert.throws(() => resolveClassByName(classList, 'A-9'), /tidak ditemukan/);
 });

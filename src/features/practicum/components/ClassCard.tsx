@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Text } from '../../../components/Text';
 import { Badge } from '../../practitioner/components/Badge';
+import { formatDefaultScheduleLabel } from '../date-input';
 import { colors, fontWeights, radius, spacing, typography } from '../theme';
 import type { PracticumClass } from '../types';
 
@@ -11,6 +12,11 @@ type ClassCardProps = {
 };
 
 export function ClassCard({ item, onPress }: ClassCardProps) {
+  const defaultSchedule = formatDefaultScheduleLabel(
+    item.defaultWeekday,
+    item.defaultStartTime,
+    item.defaultEndTime,
+  );
   return (
     <View style={styles.folderShell}>
       <View pointerEvents="none" accessible={false} style={styles.folderTab} />
@@ -38,6 +44,10 @@ export function ClassCard({ item, onPress }: ClassCardProps) {
         <View style={styles.countPill}><Text style={styles.meta}>{item.studentIds.length} praktikan</Text></View>
         <View style={styles.countPill}><Text style={styles.meta}>{item.assistantIds.length} asprak</Text></View>
       </View>
+
+      {defaultSchedule ? (
+        <Text style={styles.scheduleMeta}>{defaultSchedule}</Text>
+      ) : null}
 
       <View style={styles.footerRow}>
         <Text style={styles.actionPrompt}>Kelola kelas →</Text>
@@ -97,6 +107,11 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: typography.secondary,
     lineHeight: 18,
+  },
+  scheduleMeta: {
+    color: colors.primary,
+    fontSize: typography.caption,
+    fontWeight: fontWeights.semibold,
   },
   footerRow: {
     marginTop: spacing.xs,

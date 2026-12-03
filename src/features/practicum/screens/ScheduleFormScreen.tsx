@@ -12,9 +12,11 @@ import { Text } from '../../../components/Text';
 import { getPracticumRepository } from '../client';
 import {
   formatDateInput,
+  formatDefaultScheduleLabel,
   formatTimeInput,
   getScheduleDuration,
   nextDateForWeekday,
+  nextDefaultScheduleDate,
   parseDateTime,
   weekdayForDate,
 } from '../date-input';
@@ -69,6 +71,7 @@ export function ScheduleFormScreen({
   const [originalLocation, setOriginalLocation] = useState('');
   const [originalLabId, setOriginalLabId] = useState<string>();
   const [rosterLabName, setRosterLabName] = useState('');
+  const [defaultScheduleLabel, setDefaultScheduleLabel] = useState('');
   const [labOptions, setLabOptions] = useState<LabLocation[]>([]);
   const [labLoadError, setLabLoadError] = useState('');
   const [now, setNow] = useState(() => new Date());
@@ -96,12 +99,41 @@ export function ScheduleFormScreen({
       setLabOptions([]);
       setLabLoadError('Lokasi lab gagal dimuat. Periksa koneksi lalu coba lagi.');
     };
-    void getPracticumRepository().getClass(classId).then((course) => {
+    const repo = getPracticumRepository();
+    void Promise.all([
+      repo.getClass(classId),
+      mode === 'create' ? repo.listSchedules(classId).catch(() => []) : Promise.resolve([]),
+    ]).then(([course, existingSchedules]) => {
       if (!active) return;
       if (!course) return fail();
       let items: LabLocation[] | undefined;
       let settings: CourseLabSettings | null | undefined;
       setCourseName(course.courseName);
+      const classDefaultLabel = formatDefaultScheduleLabel(
+        course.defaultWeekday,
+        course.defaultStartTime,
+        course.defaultEndTime,
+      );
+      setDefaultScheduleLabel(classDefaultLabel ?? '');
+      if (
+        mode === 'create' &&
+        course.defaultWeekday !== undefined &&
+        course.defaultStartTime &&
+        course.defaultEndTime
+      ) {
+        const suggestedDate = nextDefaultScheduleDate(
+          course.defaultWeekday,
+          course.defaultEndTime,
+          existingSchedules.map((entry) => entry.startAt.toDate()),
+          new Date(),
+        );
+        const defaultStart = course.defaultStartTime;
+        const defaultEnd = course.defaultEndTime;
+        setDate((current) => current || suggestedDate);
+        setStartTime((current) => current || defaultStart);
+        setEndTime((current) => current || defaultEnd);
+        setTitle((current) => current || `Pertemuan ${existingSchedules.length + 1}`);
+      }
       const refresh = () => {
         if (!active || failed || !items || settings === undefined) return;
         const resolved = resolveCourseLabs(items, course.courseName, settings?.labIds);
@@ -301,7 +333,7 @@ export function ScheduleFormScreen({
       <PracticumHeader
         eyebrow="Aslab"
         title={titleLabel}
-        subtitle="Atur waktu dan lokasi pertemuan praktikum."
+        subtitle="Atur waktu dan ruang lab pertemuan."
         onBack={goBack}
       />
 
@@ -318,6 +350,13 @@ export function ScheduleFormScreen({
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.card}>
+            {mode === 'create' && (defaultScheduleLabel || rosterLabName) ? (
+              <View style={styles.defaultBanner}>
+                <Text style={styles.defaultBannerText}>
+                  Jadwal rutin: {[defaultScheduleLabel, rosterLabName].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+            ) : null}
             <PracticumField
               label="Judul Pertemuan"
               value={title}
@@ -358,10 +397,6 @@ export function ScheduleFormScreen({
                   );
                 })}
               </View>
-              <Text style={styles.dayNote}>
-                Pilih hari untuk menetapkan tanggal pertemuan berikutnya; tanggal juga bisa dipilih
-                langsung di kalender.
-              </Text>
             </View>
             <View style={styles.timeRow}>
               <View style={styles.timeField}>
@@ -410,15 +445,9 @@ export function ScheduleFormScreen({
               disabled={submitting}
               emptyMessage={labLoadError || 'Belum ada lokasi di koleksi labLocations. Tambahkan lokasi terlebih dahulu.'}
             />
-            {mode === 'create' && rosterLabName ? (
-              <Text style={styles.note}>
-                Default mengikuti lab roster kelas ({rosterLabName}). Ubah jika jadwal ini pindah lab sementara.
-              </Text>
-            ) : null}
             {labLoadError ? <Text accessibilityRole="alert" style={styles.error}>{labLoadError}</Text> : null}
             {selectedLab && <View style={styles.attendanceSettings}>
-              <Text style={styles.settingsTitle}>Pengaturan presensi jadwal</Text>
-              <Text style={styles.note}>Radius berlaku untuk lab terpilih. Batas keterlambatan berlaku untuk mata kuliah ini.</Text>
+              <Text style={styles.settingsTitle}>Pengaturan Presensi</Text>
               <PracticumField
                 label="Cakupan lokasi presensi (meter)"
                 value={radiusMeters}
@@ -436,10 +465,6 @@ export function ScheduleFormScreen({
                 editable={!submitting}
               />
             </View>}
-            <Text style={styles.note}>
-              Jam selesai jadwal harus setelah waktu sekarang agar sesi dapat dibuka. Untuk simulasi
-              presensi terlambat, jam mulai hari ini dapat dipilih sebelum waktu sekarang.
-            </Text>
             {error ? (
               <Text accessibilityRole="alert" style={styles.error}>
                 {error}
@@ -479,6 +504,17 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: spacing.xl,
     gap: spacing.lg,
+  },
+  defaultBanner: {
+    backgroundColor: colors.primarySoft,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  defaultBannerText: {
+    color: colors.primary,
+    fontSize: typography.secondary,
+    fontWeight: fontWeights.semibold,
   },
   attendanceSettings: {
     backgroundColor: colors.background,

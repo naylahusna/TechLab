@@ -1,4 +1,4 @@
-import { Redirect } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -10,15 +10,23 @@ import { Text } from '../../components/Text';
 import { useTabBarScroll } from '../../core/tab-bar-scroll';
 import { roleLabels } from '../../core/roles';
 import { colors, radius, spacing } from '../../theme/tokens';
+import { watchAslabCourses, watchLabLocations, type LabLocation } from '../assistant/lab-locations';
 import { FormField } from '../auth/AuthForm';
 import { useAuth } from '../auth/AuthProvider';
 import { authErrorMessage, rejectionReasonLabels, type UserProfile } from '../auth/model';
+import { CsvImport } from '../imports/CsvImport';
+import { formatDefaultScheduleLabel } from '../practicum/date-input';
+import { useAssistantClasses } from '../practicum/hooks';
 import { initialsFor } from '../practicum/profile-view';
+import type { PracticumClass } from '../practicum/types';
 import { ScreenHeader, type ScreenSummaryItem } from '../practitioner/components/ScreenHeader';
+import { courseAsprakCsvHeaders, parseCourseAsprakRow } from './asprak-csv';
 import {
+  assignOrInviteCourseAsprak,
   changeUserRole,
   getTrackedAsprakClassIds,
   listAssignmentOptions,
+  previewCourseAsprakEntry,
   watchUsers,
   type AssignmentClassOption,
   type RoleChange,
@@ -121,7 +129,7 @@ function availableActions({ role, rejectionReason }: UserProfile) {
     return [
       { label: 'Setujui pengajuan', nextRole: 'asisten', variant: 'primary' as ActionVariant },
       {
-        label: 'Tolak: belum punya akun Praktikan',
+        label: 'Tolak: belum terdaftar sebagai Praktikan',
         nextRole: 'asprak_ditolak',
         rejectionReason: 'no_practitioner_account',
         variant: 'outlineDanger' as ActionVariant,
@@ -137,7 +145,7 @@ function availableActions({ role, rejectionReason }: UserProfile) {
   if (role === 'asprak_ditolak' && !rejectionReason) {
     return [
       {
-        label: 'Catat belum punya akun Praktikan',
+        label: 'Catat: belum terdaftar sebagai Praktikan',
         nextRole: 'asprak_ditolak',
         rejectionReason: 'no_practitioner_account',
         variant: 'outlineMuted' as ActionVariant,
@@ -185,37 +193,105 @@ export function AdminUsersScreen() {
 
 function AdminUsersStandalone({ profileName }: { profileName: string }) {
   const resource = useAdminUsers();
+  const classesResource = useAssistantClasses();
   const summary = buildAdminUsersHeaderSummary(resource.users, resource.counts);
 
   return (
     <View style={styles.page}>
       <ScreenHeader
         title="Kelola Pengguna"
-        subtitle="Tinjau pengajuan Asprak dan kelola akses akun TechLab."
+        subtitle="Kelola akun dan penugasan Asprak."
         roleLabel="Aslab"
         greeting={profileName}
         initials={initialsFor(profileName)}
         summary={summary}
       />
-      <AdminUsersPanel resource={resource} />
+      <AdminUsersPanel
+        resource={resource}
+        classes={classesResource.classes}
+        onClassesChanged={classesResource.reload}
+      />
     </View>
   );
 }
 
 export function AdminUsersPanel({
   resource,
+  classes = [],
+  onClassesChanged,
+  initialShowImport = false,
   embedded = false,
   scrollHeader,
 }: {
   resource: AdminUsersResource;
+  classes?: readonly PracticumClass[];
+  onClassesChanged?: () => void;
+  initialShowImport?: boolean;
   embedded?: boolean;
   scrollHeader?: ReactNode;
 }) {
+  const router = useRouter();
+  const { profile } = useAuth();
   const { users, fromCache, loadError, counts, reload } = resource;
   const onScroll = useTabBarScroll();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('semua');
+  const [showCourseImport, setShowCourseImport] = useState(initialShowImport);
+  const [courses, setCourses] = useState<string[]>([]);
+  const [labs, setLabs] = useState<LabLocation[]>([]);
+  const [selectedCourseName, setSelectedCourseName] = useState('');
+  const [importBusy, setImportBusy] = useState(false);
+  const [detailUserId, setDetailUserId] = useState<string | null>(null);
   const [pending, setPending] = useState<RoleChange | null>(null);
+
+  useEffect(() => {
+    if (initialShowImport) setShowCourseImport(true);
+  }, [initialShowImport]);
+
+  useEffect(() => {
+    const uid = profile?.uid;
+    if (!uid) return;
+    return watchAslabCourses(
+      uid,
+      (nextCourses) => setCourses(nextCourses),
+      () => setCourses([]),
+    );
+  }, [profile?.uid]);
+
+  useEffect(
+    () =>
+      watchLabLocations(
+        (items) => setLabs(items),
+        () => setLabs([]),
+      ),
+    [],
+  );
+
+  const labNameById = useMemo(
+    () => new Map(labs.map((lab) => [lab.id, lab.name])),
+    [labs],
+  );
+  const userNameById = useMemo(
+    () => new Map((users ?? []).map((entry) => [entry.uid, entry.name])),
+    [users],
+  );
+  const detailUser = useMemo(
+    () => (detailUserId ? (users?.find((entry) => entry.uid === detailUserId) ?? null) : null),
+    [detailUserId, users],
+  );
+  const detailClasses = useMemo(
+    () =>
+      detailUser
+        ? classes.filter((item) => !item.archivedAt && item.assistantIds.includes(detailUser.uid))
+        : [],
+    [classes, detailUser],
+  );
+
+  const activeCourse = courses.includes(selectedCourseName) ? selectedCourseName : (courses[0] ?? '');
+  const courseClasses = useMemo(
+    () => classes.filter((item) => !item.archivedAt && item.courseName === activeCourse),
+    [classes, activeCourse],
+  );
   const [assignment, setAssignment] = useState<{
     change: RoleChange;
     classes: AssignmentClassOption[];
@@ -261,7 +337,7 @@ export function AdminUsersPanel({
         const tracked = await getTrackedAsprakClassIds(change.user.uid);
         if (tracked.length > 0) {
           throw new Error(
-            'Asprak ini tidak ditugaskan pada kelas dalam cakupanmu, tetapi masih aktif pada penugasan lain.',
+            'Asprak ini masih terdaftar pada kelas aktif di luar cakupan mata kuliahmu.',
           );
         }
         setPending({ ...change, classLabel: 'Cabut akses Asprak' });
@@ -348,6 +424,82 @@ export function AdminUsersPanel({
         scrollEventThrottle={16}
       >
         {scrollHeader ? <View style={styles.scrollHeader}>{scrollHeader}</View> : null}
+        <View style={styles.card}>
+          <ActionButton
+            title={showCourseImport ? 'Tutup Import CSV' : '+ Import Asprak (CSV)'}
+            secondary={showCourseImport}
+            disabled={importBusy}
+            onPress={() => setShowCourseImport((open) => !open)}
+          />
+          {showCourseImport && (
+            <View style={styles.importBody}>
+              {courses.length === 0 ? (
+                <Text style={styles.detail}>Mata kuliah belum diatur.</Text>
+              ) : (
+                <>
+                  <Text style={styles.sectionLabel}>MATA KULIAH</Text>
+                  <View style={styles.filters}>
+                    {courses.map((course) => {
+                      const active = course === activeCourse;
+                      return (
+                        <Pressable
+                          key={course}
+                          disabled={importBusy}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          onPress={() => setSelectedCourseName(course)}
+                          style={[styles.courseChip, active && styles.courseChipActive]}
+                        >
+                          <Text
+                            style={[
+                              styles.courseChipText,
+                              active && styles.courseChipTextActive,
+                            ]}
+                          >
+                            {course}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  {courseClasses.length === 0 ? (
+                    <Text style={styles.detail}>Belum ada kelas aktif untuk {activeCourse}.</Text>
+                  ) : (
+                    <>
+                      <Text style={styles.detail}>
+                        Kelas: {courseClasses.map((item) => item.className).join(', ')}
+                      </Text>
+                      <CsvImport
+                        key={activeCourse}
+                        title={`Import Asprak · ${activeCourse}`}
+                        filename="template-asprak-matkul-techlab.csv"
+                        headers={courseAsprakCsvHeaders}
+                        sampleRow={[
+                          'Budi Santoso',
+                          '24060124120001',
+                          'budi.asprak@student.undip.ac.id',
+                          courseClasses[0]?.className ?? 'Informatika A-1',
+                        ]}
+                        validate={parseCourseAsprakRow}
+                        identity={(entry) =>
+                          `${entry.email || entry.number}:${entry.className.toLocaleLowerCase('id')}`
+                        }
+                        onBusyChange={setImportBusy}
+                        check={(entry) => previewCourseAsprakEntry(entry, courseClasses)}
+                        save={async (entry) => {
+                          if (busy) throw new Error('Tunggu perubahan pengguna selesai.');
+                          const message = await assignOrInviteCourseAsprak(entry, courseClasses);
+                          onClassesChanged?.();
+                          return message;
+                        }}
+                      />
+                    </>
+                  )}
+                </>
+              )}
+            </View>
+          )}
+        </View>
         <View style={styles.searchCard}>
           <FormField label="Cari nama atau NIM / ID" value={query} onChangeText={setQuery} />
           <View style={styles.filters}>
@@ -424,71 +576,223 @@ export function AdminUsersPanel({
           <Text style={styles.sectionLabel}>DAFTAR PENGGUNA ({filtered.length})</Text>
         )}
 
-        {filtered?.map((user) => {
-          const visual = roleVisual(user.role);
-          const actions = availableActions(user);
-          return (
-            <View key={user.uid} style={styles.folderShell}>
-              <View pointerEvents="none" accessible={false} style={styles.folderTab} />
-            <View style={styles.userCard}>
-              <View style={styles.userHeader}>
-                <View style={styles.userLeft}>
+        {filtered && filtered.length > 0 && (
+          <View style={styles.userListCard}>
+            {filtered.map((user, index) => {
+              const visual = roleVisual(user.role);
+              const userFeedback = feedback[user.uid];
+              return (
+                <Pressable
+                  key={user.uid}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Detail ${user.name}`}
+                  onPress={() => setDetailUserId(user.uid)}
+                  style={({ pressed }) => [
+                    styles.userRow,
+                    index > 0 && styles.userRowDivider,
+                    pressed && styles.userRowPressed,
+                  ]}
+                >
                   <View style={[styles.avatar, { backgroundColor: visual.avatarBg }]}>
                     <Text style={[styles.avatarText, { color: visual.avatarText }]}>
                       {initialsFor(user.name)}
                     </Text>
                   </View>
                   <View style={styles.userIdentity}>
-                    <Text style={styles.name} numberOfLines={2}>
+                    <Text style={styles.name} numberOfLines={1}>
                       {user.name}
                     </Text>
-                    <Text style={styles.detail}>NIM / ID · {user.number}</Text>
+                    <Text style={styles.detail} numberOfLines={1}>
+                      {user.number} · {roleLabels[user.role]}
+                    </Text>
+                    {userFeedback ? (
+                      <Text
+                        numberOfLines={1}
+                        style={userFeedback.error ? styles.inlineError : styles.inlineSuccess}
+                      >
+                        {userFeedback.message}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <Text style={styles.chevron}>›</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </ScrollView>
+
+      <Modal
+        visible={detailUser !== null}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setDetailUserId(null)}
+      >
+        {detailUser ? (
+          <SafeAreaView style={styles.modalScreen}>
+            <View style={styles.modalHeader}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Kembali"
+                onPress={() => setDetailUserId(null)}
+                style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
+              >
+                <Text style={styles.backButtonText}>‹ Kembali</Text>
+              </Pressable>
+              <Text style={styles.modalEyebrow}>DETAIL PENGGUNA</Text>
+              <Text style={styles.modalTitle}>{detailUser.name}</Text>
+            </View>
+
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={styles.modalContent}
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.detailCard}>
+                <View style={styles.detailTop}>
+                  <View
+                    style={[
+                      styles.avatar,
+                      { backgroundColor: roleVisual(detailUser.role).avatarBg },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.avatarText,
+                        { color: roleVisual(detailUser.role).avatarText },
+                      ]}
+                    >
+                      {initialsFor(detailUser.name)}
+                    </Text>
+                  </View>
+                  <View style={styles.userIdentity}>
+                    <Text style={styles.name}>{detailUser.name}</Text>
+                    <Text style={styles.detail}>{detailUser.number}</Text>
+                  </View>
+                  <StatusChip
+                    label={roleLabels[detailUser.role]}
+                    tone={roleVisual(detailUser.role).tone}
+                  />
+                </View>
+
+                <View style={styles.detailRows}>
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Nama</Text>
+                    <Text style={styles.detailValue}>{detailUser.name}</Text>
+                  </View>
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>NIM / ID</Text>
+                    <Text style={styles.detailValue}>{detailUser.number}</Text>
+                  </View>
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Status</Text>
+                    <Text style={styles.detailValue}>{roleLabels[detailUser.role]}</Text>
                   </View>
                 </View>
-                <StatusChip label={roleLabels[user.role]} tone={visual.tone} />
+
+                {detailUser.rejectionReason ? (
+                  <Text style={styles.reasonNote}>
+                    {rejectionReasonLabels[detailUser.rejectionReason]}
+                  </Text>
+                ) : null}
+
+                {feedback[detailUser.uid] ? (
+                  <View
+                    accessibilityLiveRegion="polite"
+                    style={[
+                      styles.feedback,
+                      feedback[detailUser.uid].error && styles.feedbackError,
+                    ]}
+                  >
+                    <Text
+                      accessibilityRole={feedback[detailUser.uid].error ? 'alert' : undefined}
+                      style={feedback[detailUser.uid].error ? styles.error : styles.success}
+                    >
+                      {feedback[detailUser.uid].message}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
 
-              {user.rejectionReason && (
-                <Text style={styles.reasonNote}>
-                  {rejectionReasonLabels[user.rejectionReason]}
-                </Text>
-              )}
-
-              {feedback[user.uid] && (
-                <View
-                  accessibilityLiveRegion="polite"
-                  style={[styles.feedback, feedback[user.uid].error && styles.feedbackError]}
-                >
-                  {feedback[user.uid].error && (
-                    <Text style={styles.errorTitle}>Perubahan akses gagal</Text>
-                  )}
-                  <Text
-                    accessibilityRole={feedback[user.uid].error ? 'alert' : undefined}
-                    style={feedback[user.uid].error ? styles.error : styles.success}
-                  >
-                    {feedback[user.uid].message}
+              {(detailUser.role === 'asisten' || detailClasses.length > 0) && (
+                <>
+                  <Text style={styles.pickerSectionLabel}>
+                    KELAS & LAB DIAMPU ({detailClasses.length})
                   </Text>
-                </View>
+                  {detailClasses.length === 0 ? (
+                    <View style={styles.detailCard}>
+                      <Text style={styles.detail}>Belum ditugaskan ke kelas.</Text>
+                    </View>
+                  ) : (
+                    detailClasses.map((cls) => {
+                      const labName = cls.labId
+                        ? (labNameById.get(cls.labId) ?? cls.labId)
+                        : 'Belum ditetapkan';
+                      const defaultSchedule = formatDefaultScheduleLabel(
+                        cls.defaultWeekday,
+                        cls.defaultStartTime,
+                        cls.defaultEndTime,
+                      );
+                      const partnerNames = cls.assistantIds
+                        .filter((uid) => uid !== detailUser.uid)
+                        .map((uid) => userNameById.get(uid) ?? 'Asprak lain');
+                      return (
+                        <Pressable
+                          key={cls.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Buka kelas ${cls.className}`}
+                          onPress={() => {
+                            setDetailUserId(null);
+                            router.push(`/kelas/${cls.id}`);
+                          }}
+                          style={({ pressed }) => [
+                            styles.assignedClassCard,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <View style={styles.assignedClassBody}>
+                            <Text style={styles.choiceCourse}>{cls.courseName}</Text>
+                            <Text style={styles.choiceTitle}>{cls.className}</Text>
+                            <View style={styles.assignedMetaList}>
+                              <Text style={styles.detail}>Lab: {labName}</Text>
+                              {defaultSchedule ? (
+                                <Text style={styles.detail}>Jadwal: {defaultSchedule}</Text>
+                              ) : null}
+                              <Text style={styles.detail}>
+                                Partner:{' '}
+                                {partnerNames.length > 0 ? partnerNames.join(', ') : '-'}
+                              </Text>
+                            </View>
+                          </View>
+                          <Text style={styles.chevron}>›</Text>
+                        </Pressable>
+                      );
+                    })
+                  )}
+                </>
               )}
 
-              {actions.length > 0 && (
-                <View style={styles.actions}>
-                  {actions.map((action) => {
+              {availableActions(detailUser).length > 0 && (
+                <View style={styles.detailActions}>
+                  <Text style={styles.pickerSectionLabel}>TINDAKAN</Text>
+                  {availableActions(detailUser).map((action) => {
                     const disabled = busy || fromCache;
+                    const triggerAction = () => {
+                      setDetailUserId(null);
+                      void prepare({
+                        user: detailUser,
+                        nextRole: action.nextRole,
+                        rejectionReason:
+                          'rejectionReason' in action ? action.rejectionReason : undefined,
+                      });
+                    };
                     if (action.variant === 'primary') {
                       return (
                         <ActionButton
                           key={action.label}
                           title={action.label}
                           disabled={disabled}
-                          onPress={() =>
-                            void prepare({
-                              user,
-                              nextRole: action.nextRole,
-                              rejectionReason:
-                                'rejectionReason' in action ? action.rejectionReason : undefined,
-                            })
-                          }
+                          onPress={triggerAction}
                         />
                       );
                     }
@@ -500,14 +804,7 @@ export function AdminUsersPanel({
                         accessibilityLabel={action.label}
                         accessibilityState={{ disabled }}
                         disabled={disabled}
-                        onPress={() =>
-                          void prepare({
-                            user,
-                            nextRole: action.nextRole,
-                            rejectionReason:
-                              'rejectionReason' in action ? action.rejectionReason : undefined,
-                          })
-                        }
+                        onPress={triggerAction}
                         style={({ pressed }) => [
                           styles.outlineAction,
                           isDanger ? styles.outlineDanger : styles.outlineMuted,
@@ -529,11 +826,10 @@ export function AdminUsersPanel({
                   })}
                 </View>
               )}
-            </View>
-            </View>
-          );
-        })}
-      </ScrollView>
+            </ScrollView>
+          </SafeAreaView>
+        ) : null}
+      </Modal>
 
       <Modal
         visible={assignment !== null}
@@ -766,6 +1062,42 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     padding: spacing.lg,
     ...cardShadow,
+  },
+  importHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  importTitleWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  importBody: {
+    gap: spacing.md,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
+  courseChip: {
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.background,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  courseChipActive: {
+    backgroundColor: colors.blue,
+    borderColor: colors.blue,
+  },
+  courseChipText: {
+    color: colors.navy,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  courseChipTextActive: {
+    color: colors.white,
   },
   sectionLabel: {
     color: colors.muted,
@@ -1069,5 +1401,104 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: 14,
     fontWeight: '700',
+  },
+  userListCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+    overflow: 'hidden',
+    ...cardShadow,
+  },
+  userRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 14,
+    gap: 14,
+    backgroundColor: colors.white,
+  },
+  userRowDivider: {
+    borderTopWidth: 1,
+    borderTopColor: '#F0F2F6',
+  },
+  userRowPressed: {
+    backgroundColor: '#F7F9FC',
+  },
+  chevron: {
+    color: colors.muted,
+    fontSize: 22,
+    lineHeight: 24,
+    fontWeight: '400',
+  },
+  inlineSuccess: {
+    color: colors.success,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  inlineError: {
+    color: colors.danger,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  detailCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: spacing.lg,
+    gap: spacing.md,
+    ...cardShadow,
+  },
+  detailTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  detailRows: {
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+    paddingTop: spacing.md,
+    gap: spacing.sm,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  detailLabel: {
+    color: colors.muted,
+    fontSize: 13,
+  },
+  detailValue: {
+    color: colors.navy,
+    fontSize: 14,
+    fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  assignedClassCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    ...cardShadow,
+  },
+  assignedClassBody: {
+    flex: 1,
+    gap: 4,
+  },
+  assignedMetaList: {
+    marginTop: 4,
+    gap: 2,
+  },
+  detailActions: {
+    gap: spacing.sm,
+    marginTop: spacing.xs,
   },
 });

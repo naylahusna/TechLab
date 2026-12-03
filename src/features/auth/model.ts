@@ -7,8 +7,9 @@ export type RejectionReason = 'no_practitioner_account' | 'other';
 export type UserProfile = ProfileFields & { uid: string; role: Role; rejectionReason?: RejectionReason; reapplied?: boolean };
 
 export const rejectionReasonLabels: Record<RejectionReason, string> = {
-  no_practitioner_account: 'Belum ada akun Praktikan dengan nama dan NIM yang cocok.',
-  other: 'Pengajuan belum memenuhi syarat. Hubungi Aslab untuk mengetahui detailnya.',
+  no_practitioner_account:
+    'Pengajuan Asprak ditolak karena NIM kamu belum terdaftar sebagai akun Praktikan. Kamu dapat mengubah akun ini menjadi akun Praktikan terlebih dahulu.',
+  other: 'Pengajuan Asprak ditolak. Hubungi Aslab untuk mengetahui detailnya.',
 };
 
 export function validateProfile(fields: ProfileFields) {

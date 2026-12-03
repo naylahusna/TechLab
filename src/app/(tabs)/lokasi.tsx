@@ -376,12 +376,8 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
 
           {!!selectedCourse && (
             <View style={styles.graceBox}>
-              <Text style={styles.graceTitle}>Toleransi keterlambatan</Text>
+              <Text style={styles.graceTitle}>Batas keterlambatan</Text>
               <Text style={styles.selectedCourse}>{selectedCourse}</Text>
-              <Text style={styles.muted}>
-                Berlaku khusus untuk mata kuliah ini meski berbagi lab fisik yang sama (isi 0 jika
-                tanpa toleransi).
-              </Text>
               <View style={styles.graceRow}>
                 <View style={styles.graceInputWrap}>
                   <View style={styles.graceInputField}>
@@ -393,7 +389,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
                       setGraceSavedNote('');
                     }}
                     keyboardType="number-pad"
-                    placeholder="Contoh: 10"
+                    placeholder="Menit (contoh: 10)"
                     placeholderTextColor={colors.muted}
                     editable={!busy && !importBusy}
                     style={[styles.input, styles.graceInput]}
@@ -566,7 +562,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
                       ]}
                     >
                       <Text style={linked ? styles.unlinkBtnText : styles.linkBtnText}>
-                        {linked ? `Lepas dari ${selectedCourse}` : `Tautkan ke ${selectedCourse}`}
+                        {linked ? `Batalkan tautan dari ${selectedCourse}` : `Tautkan ke ${selectedCourse}`}
                       </Text>
                     </Pressable>
                   )}

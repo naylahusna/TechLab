@@ -16,19 +16,20 @@ import {
 } from '../assistant/lab-locations';
 import { FormField } from '../auth/AuthForm';
 import type { UserProfile } from '../auth/model';
-import { CsvImport } from '../imports/CsvImport';
 import { getPracticumRepository } from '../practicum/client';
 import { PracticumHeader } from '../practicum/components/PracticumHeader';
 import { usePracticumClass } from '../practicum/hooks';
 import { initialsFor } from '../practicum/profile-view';
 import type { PracticumClass } from '../practicum/types';
-import { asprakCsvHeaders, parseAsprakRow } from './asprak-csv';
+import { parseAsprakRow, type AsprakCsvEntry } from './asprak-csv';
 import {
-  assignActiveAsprak,
+  assignOrInviteAsprak,
+  cancelAsprakInviteForClass,
   changeUserRole,
   moveActiveAsprak,
-  resolveActiveAsprakByNumber,
+  watchClassAsprakInvites,
   watchUsers,
+  type AsprakInvite,
 } from './users';
 
 function classGroupBase(name: string): string {
@@ -41,11 +42,12 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
   const router = useRouter();
   const { item, status, error, reload, retrySync } = usePracticumClass(classId);
   const [activeAssistants, setActiveAssistants] = useState<UserProfile[]>([]);
+  const [invites, setInvites] = useState<AsprakInvite[]>([]);
   const [directoryError, setDirectoryError] = useState('');
   const [number, setNumber] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
   const [selectedAssistantId, setSelectedAssistantId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [importBusy, setImportBusy] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
   const [pendingRevoke, setPendingRevoke] = useState<UserProfile | null>(null);
@@ -86,7 +88,7 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
   }, [needsRosterLab, courseName, labs, courseSettings]);
 
   async function chooseRosterLab(labId: string) {
-    if (busy || importBusy) return;
+    if (busy) return;
     setBusy(true);
     setSuccessMessage('');
     try {
@@ -134,26 +136,54 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
       .slice(0, 8);
   }, [number, activeAssistants, item?.assistantIds]);
 
+  useEffect(
+    () =>
+      watchClassAsprakInvites(
+        classId,
+        (nextInvites) => setInvites(nextInvites),
+        () => {},
+      ),
+    [classId],
+  );
+
   function goBack() {
     if (router.canGoBack()) router.back();
     else router.replace(`/kelas/${classId}`);
   }
 
-  async function assignByNumber(nim: string): Promise<string> {
-    const user = await resolveActiveAsprakByNumber(nim);
-    await assignActiveAsprak(user.uid, classId);
+  async function assignEntry(entry: AsprakCsvEntry): Promise<string> {
+    const message = await assignOrInviteAsprak(entry, classId);
     await reload();
-    return `${user.name} (${user.number}) berhasil ditugaskan ke kelas ini.`;
+    return message;
   }
 
-  async function assignOne() {
-    if (busy || importBusy) return;
+  async function cancelInvite(email: string) {
+    if (busy) return;
     setBusy(true);
     setSuccessMessage('');
     try {
-      const message = await assignByNumber(parseAsprakRow({ nim_asprak: number }));
+      await cancelAsprakInviteForClass(email, classId);
+      setSuccessMessage(`Undangan Asprak (${email}) untuk kelas ini dibatalkan.`);
+    } catch (cause) {
+      setNotice({
+        title: 'Gagal Membatalkan Undangan',
+        message: cause instanceof Error ? cause.message : 'Undangan gagal dibatalkan.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function assignOne() {
+    if (busy) return;
+    setBusy(true);
+    setSuccessMessage('');
+    try {
+      const entry = parseAsprakRow({ nim_asprak: number, email: inviteEmail });
+      const message = await assignEntry(entry);
       setSuccessMessage(message);
       setNumber('');
+      setInviteEmail('');
       setSelectedAssistantId(null);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Penugasan gagal disimpan.';
@@ -168,7 +198,7 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
   }
 
   async function confirmRevoke() {
-    if (!pendingRevoke || busy || importBusy) return;
+    if (!pendingRevoke || busy) return;
     const target = pendingRevoke;
     setBusy(true);
     setPendingRevoke(null);
@@ -196,7 +226,7 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
   }
 
   async function prepareMove(assistant: UserProfile) {
-    if (busy || importBusy || !item) return;
+    if (busy || !item) return;
     setBusy(true);
     setSuccessMessage('');
     try {
@@ -229,7 +259,7 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
   }
 
   async function confirmMove() {
-    if (!pendingMove || busy || importBusy) return;
+    if (!pendingMove || busy) return;
     const { assistant, target } = pendingMove;
     setBusy(true);
     setPendingMove(null);
@@ -296,10 +326,7 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
           </View>
 
           {item.assistantIds.length === 0 ? (
-            <Text style={styles.muted}>
-              Belum ada Asprak yang ditugaskan di kelas ini. Tambahkan melalui pencarian NIM atau
-              impor CSV di bawah.
-            </Text>
+            <Text style={styles.muted}>Belum ada Asprak pada kelas ini.</Text>
           ) : (
             <View style={styles.list}>
               {item.assistantIds.map((uid) => {
@@ -320,11 +347,11 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`Pindah ${displayName}`}
-                          disabled={busy || importBusy}
+                          disabled={busy}
                           onPress={() => void prepareMove(profile)}
                           style={({ pressed }) => [
                             styles.moveButton,
-                            (busy || importBusy) && styles.disabled,
+                            (busy) && styles.disabled,
                             pressed && !busy && styles.pressed,
                           ]}
                         >
@@ -333,11 +360,11 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`Cabut ${displayName}`}
-                          disabled={busy || importBusy}
+                          disabled={busy}
                           onPress={() => setPendingRevoke(profile)}
                           style={({ pressed }) => [
                             styles.revokeButton,
-                            (busy || importBusy) && styles.disabled,
+                            (busy) && styles.disabled,
                             pressed && !busy && styles.pressed,
                           ]}
                         >
@@ -365,11 +392,11 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
 
       {item && !item.archivedAt && !item.labId && (
         <View style={[styles.card, styles.warningCard]}>
-          <Text style={styles.warningTitle}>Tetapkan Lab Roster</Text>
+          <Text style={styles.warningTitle}>Tetapkan Ruang Lab</Text>
           <Text style={styles.muted}>
             {courseLabs.length > 0
-              ? 'Pilih lab roster untuk kelas ini agar kamu bisa langsung menugaskan Asprak.'
-              : 'Belum ada lab yang tertaut ke mata kuliah ini. Tautkan lab terlebih dahulu di tab Lab.'}
+              ? 'Pilih ruang lab untuk kelas ini.'
+              : 'Belum ada ruang lab tertaut pada mata kuliah ini.'}
           </Text>
           {courseLabs.length > 0 ? (
             courseLabs.map((lab) => (
@@ -377,7 +404,7 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
                 key={lab.id}
                 title={`Gunakan ${lab.name}`}
                 secondary
-                disabled={busy || importBusy}
+                disabled={busy}
                 onPress={() => void chooseRosterLab(lab.id)}
               />
             ))
@@ -393,25 +420,63 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
 
       {item?.labId && !item.archivedAt && (
         <>
+          {invites.length > 0 && (
+            <View style={styles.card}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.cardTitle}>Menunggu Pendaftaran Akun</Text>
+                <View style={styles.countPill}>
+                  <Text style={styles.countText}>{invites.length} orang</Text>
+                </View>
+              </View>
+              <View style={styles.list}>
+                {invites.map((invite) => (
+                  <View key={invite.email} style={styles.asprakRow}>
+                    <View style={styles.avatar}>
+                      <Text style={styles.avatarText}>
+                        {invite.name ? initialsFor(invite.name) : 'AS'}
+                      </Text>
+                    </View>
+                    <View style={styles.asprakInfo}>
+                      <Text style={styles.asprakName}>{invite.name || invite.number}</Text>
+                      <Text style={styles.asprakMeta}>
+                        {invite.name ? `${invite.number} · ${invite.email}` : invite.email}
+                      </Text>
+                    </View>
+                    <View style={styles.rowActions}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Batalkan undangan ${invite.email}`}
+                        disabled={busy}
+                        onPress={() => void cancelInvite(invite.email)}
+                        style={({ pressed }) => [
+                          styles.revokeButton,
+                          (busy) && styles.disabled,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text style={styles.revokeButtonText}>Batalkan</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </View>
+          )}
+
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Tugaskan Asprak (Satuan)</Text>
-            <Text style={styles.muted}>
-              Cari berdasarkan NIM atau nama akun Asprak aktif yang sudah disetujui Aslab.
-            </Text>
+            <Text style={styles.cardTitle}>Tugaskan Asprak</Text>
             <FormField
-              label="Cari NIM atau nama Asprak"
+              label="NIM atau nama Asprak"
               value={number}
               onChangeText={(value) => {
                 setNumber(value);
                 setSelectedAssistantId(null);
               }}
-              editable={!busy && !importBusy}
+              editable={!busy}
             />
-            {!!number.trim() && (
+            {!!number.trim() && matchingAssistants.length > 0 && (
               <View style={styles.searchResults}>
-                <Text style={styles.searchLabel}>
-                  {matchingAssistants.length ? 'Pilih Asprak yang cocok' : 'Asprak tidak ditemukan'}
-                </Text>
+                <Text style={styles.searchLabel}>Pilih Asprak aktif yang cocok</Text>
                 {matchingAssistants.map((user) => (
                   <Pressable
                     key={user.uid}
@@ -419,6 +484,7 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
                     accessibilityState={{ selected: selectedAssistantId === user.uid }}
                     onPress={() => {
                       setNumber(user.number);
+                      setInviteEmail('');
                       setSelectedAssistantId(user.uid);
                     }}
                     style={({ pressed }) => [
@@ -441,15 +507,27 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
                 ))}
               </View>
             )}
+            {!selectedAssistantId && (
+              <FormField
+                label="Email (jika belum terdaftar)"
+                value={inviteEmail}
+                onChangeText={setInviteEmail}
+                email
+                editable={!busy}
+                maxLength={254}
+              />
+            )}
             <ActionButton
               title={
                 busy
-                  ? 'Menugaskan…'
+                  ? 'Menyimpan…'
                   : selectedAssistantId
                     ? 'Tugaskan Asprak Terpilih'
-                    : 'Tugaskan Asprak'
+                    : inviteEmail.trim()
+                      ? 'Simpan Penugasan / Undangan'
+                      : 'Tugaskan Asprak'
               }
-              disabled={busy || importBusy || !number.trim()}
+              disabled={busy || !number.trim()}
               busy={busy}
               onPress={() => void assignOne()}
             />
@@ -461,28 +539,16 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
           </View>
 
           <View style={styles.card}>
-            <CsvImport
-              title="Unggah Asprak (CSV)"
-              filename="template-asprak-techlab.csv"
-              headers={asprakCsvHeaders}
-              sampleRow={['AS-001']}
-              validate={parseAsprakRow}
-              identity={(value) => value}
-              onBusyChange={setImportBusy}
-              check={async (nim) => {
-                const user = await resolveActiveAsprakByNumber(nim);
-                if (item.studentIds.includes(user.uid)) {
-                  throw new Error(`${user.name} sudah terdaftar sebagai Praktikan di kelas ini.`);
-                }
-                if (item.assistantIds.includes(user.uid)) {
-                  return `${user.name} · ${user.number} (sudah bertugas di kelas ini)`;
-                }
-                return `${user.name} · ${user.number}`;
-              }}
-              save={async (nim) => {
-                if (busy) throw new Error('Tunggu penugasan satuan selesai.');
-                return assignByNumber(nim);
-              }}
+            <Text style={styles.cardTitle}>Import CSV Asprak</Text>
+            <ActionButton
+              title="Import per Mata Kuliah"
+              secondary
+              onPress={() =>
+                router.push({
+                  pathname: '/kelola-pengguna',
+                  params: { tab: 'pengguna', importAsprak: '1' },
+                })
+              }
             />
           </View>
         </>

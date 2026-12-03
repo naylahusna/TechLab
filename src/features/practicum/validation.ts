@@ -7,6 +7,7 @@ import type {
 const ID_PATTERN = /^[A-Za-z0-9.-]{1,64}$/;
 const LAB_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const NUMBER_PATTERN = /^[A-Za-z0-9.-]{1,32}$/;
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function validateClassInput(input: PracticumClassInput) {
   const className = input.className.trim();
@@ -25,7 +26,50 @@ export function validateClassInput(input: PracticumClassInput) {
     throw new Error('Minimal satu asisten harus ditunjuk.');
   if (assistantIds && assistantIds.length > 20)
     throw new Error('Maksimal 20 asisten per kelas.');
-  return { className, courseName, assistantIds, ...(labId ? { labId } : {}) };
+
+  const rawWeekday = input.defaultWeekday;
+  const rawStart = input.defaultStartTime?.trim() ?? '';
+  const rawEnd = input.defaultEndTime?.trim() ?? '';
+  const hasAnyDefault = rawWeekday != null || rawStart !== '' || rawEnd !== '';
+  const clearDefaultSchedule =
+    !hasAnyDefault &&
+    (input.defaultWeekday === null ||
+      input.defaultStartTime === null ||
+      input.defaultEndTime === null);
+
+  let defaultSchedule:
+    | { defaultWeekday: number; defaultStartTime: string; defaultEndTime: string }
+    | undefined;
+  if (hasAnyDefault) {
+    if (
+      typeof rawWeekday !== 'number' ||
+      !Number.isInteger(rawWeekday) ||
+      rawWeekday < 0 ||
+      rawWeekday > 6
+    ) {
+      throw new Error('Pilih hari jadwal rutin yang valid.');
+    }
+    if (!TIME_PATTERN.test(rawStart) || !TIME_PATTERN.test(rawEnd)) {
+      throw new Error('Lengkapi jam mulai dan jam selesai jadwal rutin (format HH:mm).');
+    }
+    if (rawStart >= rawEnd) {
+      throw new Error('Jam selesai harus lebih besar dari jam mulai.');
+    }
+    defaultSchedule = {
+      defaultWeekday: rawWeekday,
+      defaultStartTime: rawStart,
+      defaultEndTime: rawEnd,
+    };
+  }
+
+  return {
+    className,
+    courseName,
+    assistantIds,
+    ...(labId ? { labId } : {}),
+    ...(defaultSchedule ?? {}),
+    ...(clearDefaultSchedule ? { clearDefaultSchedule: true as const } : {}),
+  };
 }
 
 export function validateParticipantInput(input: PracticumParticipantInput) {

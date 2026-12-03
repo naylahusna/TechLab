@@ -98,7 +98,21 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
               disabled={reapplying || auth.fromCache} onPress={() => void reapply()} />
           </>
         )}
-        <ActionButton secondary title="Perbarui status" disabled={converting || reapplying} onPress={auth.retry} />
+        <ActionButton
+          secondary
+          title="Perbarui status"
+          disabled={converting || reapplying}
+          onPress={() => {
+            if (auth.profile?.role === 'calon_asprak') {
+              void auth
+                .claimAsprakInvite()
+                .catch(() => false)
+                .finally(() => auth.retry());
+              return;
+            }
+            auth.retry();
+          }}
+        />
         {canContinue && (
           <>
             <ActionButton title={converting ? 'Memproses…' : 'Lanjut sebagai Praktikan'}
