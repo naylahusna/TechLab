@@ -8,6 +8,8 @@ const ID_PATTERN = /^[A-Za-z0-9.-]{1,64}$/;
 const LAB_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const NUMBER_PATTERN = /^[A-Za-z0-9.-]{1,32}$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const MIN_SCHEDULE_TIME = '07:00';
+const MAX_SCHEDULE_TIME = '22:00';
 
 export function validateClassInput(input: PracticumClassInput) {
   const className = input.className.trim();
@@ -54,6 +56,14 @@ export function validateClassInput(input: PracticumClassInput) {
     }
     if (rawStart >= rawEnd) {
       throw new Error('Jam selesai harus lebih besar dari jam mulai.');
+    }
+    if (
+      rawStart < MIN_SCHEDULE_TIME ||
+      rawStart >= MAX_SCHEDULE_TIME ||
+      rawEnd < MIN_SCHEDULE_TIME ||
+      rawEnd > MAX_SCHEDULE_TIME
+    ) {
+      throw new Error('Jam jadwal hanya boleh antara 07.00 dan 22.00.');
     }
     defaultSchedule = {
       defaultWeekday: rawWeekday,
@@ -103,6 +113,16 @@ export function validateScheduleInput(input: PracticumScheduleInput) {
     throw new Error('Waktu selesai tidak valid.');
   if (input.startAt.getTime() >= input.endAt.getTime())
     throw new Error('Waktu selesai harus setelah waktu mulai.');
+  const startTime = `${String(input.startAt.getHours()).padStart(2, '0')}:${String(input.startAt.getMinutes()).padStart(2, '0')}`;
+  const endTime = `${String(input.endAt.getHours()).padStart(2, '0')}:${String(input.endAt.getMinutes()).padStart(2, '0')}`;
+  if (
+    startTime < MIN_SCHEDULE_TIME ||
+    startTime >= MAX_SCHEDULE_TIME ||
+    endTime < MIN_SCHEDULE_TIME ||
+    endTime > MAX_SCHEDULE_TIME
+  ) {
+    throw new Error('Jam jadwal hanya boleh antara 07.00 dan 22.00.');
+  }
   return { classId, title, startAt: input.startAt, endAt: input.endAt, location, ...(labId ? { labId } : {}) };
 }
 
@@ -149,6 +169,12 @@ export const SCHEDULE_TIME_OPTIONS: readonly string[] = Array.from({ length: 24 
   const minute = totalMinutes % 60;
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 });
+export const SCHEDULE_START_TIME_OPTIONS = SCHEDULE_TIME_OPTIONS.filter(
+  (slot) => slot >= MIN_SCHEDULE_TIME && slot < MAX_SCHEDULE_TIME,
+);
+export const SCHEDULE_END_TIME_OPTIONS = SCHEDULE_TIME_OPTIONS.filter(
+  (slot) => slot >= MIN_SCHEDULE_TIME && slot <= MAX_SCHEDULE_TIME,
+);
 
 function parseDateOnly(value: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
@@ -168,36 +194,31 @@ function slotDateTime(day: Date, slot: string): Date {
 }
 
 /**
- * Mengembalikan pilihan jam mulai yang valid secara real-time untuk tanggal tertentu.
- * Tanggal sebelum hari ini mengembalikan array kosong. Pada hari ini, jam mulai yang sudah lewat
- * tetap tersedia untuk pengujian sesi terlambat; jam selesai tetap harus masih akan datang.
+ * Mengembalikan pilihan jam mulai masa depan dalam rentang 07.00–21.59.
  */
 export function getAvailableStartTimes(dateValue: string, now: Date = new Date()): string[] {
-  const startSlots = SCHEDULE_TIME_OPTIONS.slice(0, -1);
+  const startSlots = SCHEDULE_START_TIME_OPTIONS;
   if (!dateValue.trim()) return [...startSlots];
   const day = parseDateOnly(dateValue);
   if (!day) return [];
 
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   if (day.getTime() < todayStart.getTime()) return [];
-  if (day.getTime() > todayStart.getTime()) return [...startSlots];
-
-  return [...startSlots];
+  if (day.getTime() > todayStart.getTime()) return startSlots;
+  return startSlots.filter((slot) => slotDateTime(day, slot).getTime() > now.getTime());
 }
 
 /**
- * Mengembalikan pilihan jam selesai yang valid secara real-time:
- * selalu setelah `startTime` (bila sudah dipilih) dan setelah `now` bila tanggal adalah hari ini.
+ * Pilihan jam selesai berada pada rentang 07.00–22.00, setelah mulai, dan setelah `now` hari ini.
  */
 export function getAvailableEndTimes(
   dateValue: string,
   startTime: string,
   now: Date = new Date(),
 ): string[] {
+  const endSlots = SCHEDULE_END_TIME_OPTIONS;
   if (!dateValue.trim()) {
-    return startTime
-      ? SCHEDULE_TIME_OPTIONS.filter((slot) => slot > startTime)
-      : [...SCHEDULE_TIME_OPTIONS];
+    return endSlots.filter((slot) => !startTime || slot > startTime);
   }
   const day = parseDateOnly(dateValue);
   if (!day) return [];
@@ -206,14 +227,14 @@ export function getAvailableEndTimes(
   if (day.getTime() < todayStart.getTime()) return [];
 
   const isToday = day.getTime() === todayStart.getTime();
-  return SCHEDULE_TIME_OPTIONS.filter((slot) => {
+  return endSlots.filter((slot) => {
     if (startTime && slot <= startTime) return false;
     if (isToday && slotDateTime(day, slot).getTime() <= now.getTime()) return false;
     return true;
   });
 }
 
-/** Tanggal minimum yang bisa dipilih tetap hari ini; jam mulai lampau dibutuhkan untuk simulasi terlambat. */
+/** Tanggal minimum yang bisa dipilih adalah hari ini. */
 export function getMinScheduleDate(now: Date = new Date()): Date {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
