@@ -175,6 +175,37 @@ test('schedule overview queries work for both roles and deny unrelated schedules
   }
 });
 
+test('practitioners can read their own history when the class roster is stale', async () => {
+  await seedUser('asisten-1', 'asisten');
+  await seedUser('praktikan-1');
+  await seedUser('praktikan-2');
+  await seedClass('class-1', 'asisten-1');
+  await seedParticipant('class-1', 'praktikan-1', '240101001');
+  await seedSchedule('schedule-1', 'class-1');
+  await seedSession('schedule-1', 'schedule-1', 'class-1', 'closed', ['praktikan-1']);
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'attendances', 'schedule-1_praktikan-1'), {
+      sessionId: 'schedule-1',
+      classId: 'class-1',
+      userId: 'praktikan-1',
+      status: 'present',
+      recordedAt: Timestamp.now(),
+    });
+  });
+
+  const practitioner = env.authenticatedContext('praktikan-1').firestore();
+  await env.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'classes', 'class-1'), { studentIds: [] });
+  });
+
+  await assertSucceeds(getDoc(doc(practitioner, 'classes', 'class-1')));
+  await assertSucceeds(getDoc(doc(practitioner, 'schedules', 'schedule-1')));
+  await assertSucceeds(getDoc(doc(practitioner, 'attendances', 'schedule-1_praktikan-1')));
+
+  const otherPractitioner = env.authenticatedContext('praktikan-2').firestore();
+  await assertFails(getDoc(doc(otherPractitioner, 'classes', 'class-1')));
+});
+
 test('only a scoped Aslab can create a class and assign active Asprak accounts', async () => {
   await seedUser('asisten-1', 'asisten');
   await seedUser('asisten-2', 'asisten');
