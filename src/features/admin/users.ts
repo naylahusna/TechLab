@@ -93,10 +93,43 @@ export async function listAssignmentOptions(
   });
 }
 
-export async function getTrackedAsprakClassIds(uid: string): Promise<string[]> {
+async function inspectTrackedClassIds(uid: string): Promise<{
+  activeIds: string[];
+  readableStaleIds: string[];
+}> {
   const db = getFirebaseFirestore();
   const snap = await getDocFromServer(doc(db, 'asprakAssignments', uid));
-  return snap.exists() ? asStringList(snap.data().classIds) : [];
+  const tracked = snap.exists() ? asStringList(snap.data().classIds) : [];
+  if (tracked.length === 0) return { activeIds: [], readableStaleIds: [] };
+
+  const activeIds: string[] = [];
+  const readableStaleIds: string[] = [];
+  await Promise.all(
+    tracked.map(async (id) => {
+      try {
+        const classSnap = await getDocFromServer(doc(db, 'classes', id));
+        if (!classSnap.exists()) {
+          readableStaleIds.push(id);
+          return;
+        }
+        const data = classSnap.data();
+        if (data.archivedAt != null || !asStringList(data.assistantIds).includes(uid)) {
+          readableStaleIds.push(id);
+          return;
+        }
+        activeIds.push(id);
+      } catch {
+        // Kelas berada di luar cakupan mata kuliah Aslab saat ini; anggap masih aktif.
+        activeIds.push(id);
+      }
+    }),
+  );
+  return { activeIds, readableStaleIds };
+}
+
+export async function getTrackedAsprakClassIds(uid: string): Promise<string[]> {
+  const { activeIds } = await inspectTrackedClassIds(uid);
+  return activeIds;
 }
 
 export async function getDirectoryProfiles(uids: readonly string[]): Promise<UserProfile[]> {
@@ -253,11 +286,20 @@ async function revokeAsprak(user: UserProfile, classId?: string): Promise<'asist
   if (actor.uid === user.uid) throw new Error('Aslab tidak dapat mengubah penugasannya sendiri.');
 
   const db = getFirebaseFirestore();
-  const scopedClasses = await listScopedClassesForActor(actor.uid);
+  const [scopedClasses, trackedInspection] = await Promise.all([
+    listScopedClassesForActor(actor.uid),
+    inspectTrackedClassIds(user.uid),
+  ]);
   const scopedAssignedIds = scopedClasses
     .filter((item) => item.assistantIds.includes(user.uid))
     .map((item) => item.id);
-  const readClassIds = Array.from(new Set([...scopedAssignedIds, ...(classId ? [classId] : [])]));
+  const readClassIds = Array.from(
+    new Set([
+      ...scopedAssignedIds,
+      ...trackedInspection.readableStaleIds,
+      ...(classId ? [classId] : []),
+    ]),
+  );
 
   const profileRef = doc(db, 'users', user.uid);
   const directoryRef = doc(db, 'userDirectory', user.uid);

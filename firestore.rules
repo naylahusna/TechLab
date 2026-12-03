@@ -517,7 +517,8 @@ service cloud.firestore {
       allow get, list: if (userRole() == 'asisten' && request.auth.uid in resource.data.assistantIds)
         || (isPractitioner() && request.auth.uid in resource.data.studentIds)
         || hasCourseScope(resource.data.courseName);
-      allow get: if isHistoricalParticipant(classId) || invitedForClass(classId);
+      allow get: if isHistoricalParticipant(classId) || invitedForClass(classId)
+        || (isAdmin() && resource == null);
       allow create: if hasCourseScope(request.resource.data.courseName) && isValidClass(request.resource.data)
         && (!('labId' in request.resource.data) || rosterLabAllowed(request.resource.data))
         && request.resource.data.studentIds.size() == 0
