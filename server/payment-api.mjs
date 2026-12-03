@@ -149,9 +149,38 @@ export function createPaymentRouter({
   now = () => Date.now(),
   orderIdFactory = buildOrderId,
   notifyPaymentStatus = null,
+  paymentNotificationTimeoutMs = 3000,
 }) {
   const router = Router();
   const writePaymentNotice = notifyPaymentStatus ?? createPaymentInboxWriter({ db, FieldValue });
+
+  async function dispatchPaymentNotificationBestEffort(notice) {
+    if (!notice) return;
+    const timeoutMs =
+      Number.isFinite(paymentNotificationTimeoutMs) && paymentNotificationTimeoutMs > 0
+        ? paymentNotificationTimeoutMs
+        : 3000;
+    let timer;
+    const task = Promise.resolve()
+      .then(() => writePaymentNotice(notice))
+      .catch((error) => {
+        // Payment transaction already committed; late rejections must never fail or crash reconciliation.
+        console.warn?.(
+          `[payment-notify] gagal mengirim notifikasi pembayaran ${notice.dedupKey ?? notice.billId ?? 'unknown'}: ${error?.message ?? 'unknown-error'}`,
+        );
+      });
+    try {
+      await Promise.race([
+        task,
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   async function authenticate(req) {
     const match = req.get('authorization')?.match(/^Bearer\s+(.+)$/i);
@@ -184,8 +213,8 @@ export function createPaymentRouter({
    */
   async function reconcilePayment(args) {
     const { result, notice } = await reconcilePaymentTransaction(args);
-    // SRS-22: best-effort and after commit — the writer never throws, so a notice can never undo `paid`.
-    if (notice) await writePaymentNotice(notice);
+    // SRS-22: best-effort, bounded, and after commit — a slow/failed notice can never block or undo `paid`.
+    if (notice) await dispatchPaymentNotificationBestEffort(notice);
     return result;
   }
 

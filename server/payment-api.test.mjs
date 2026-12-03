@@ -189,6 +189,7 @@ async function startHarness({
   nowFn,
   orderIdFactory,
   notifyPaymentStatus,
+  paymentNotificationTimeoutMs,
 } = {}) {
   let clockMs = 1_764_300_000_000;
   const now = nowFn ?? (() => clockMs);
@@ -250,6 +251,7 @@ async function startHarness({
     now,
     orderIdFactory,
     notifyPaymentStatus,
+    ...(paymentNotificationTimeoutMs !== undefined ? { paymentNotificationTimeoutMs } : {}),
   });
 
   const server = await new Promise((resolve) => {
@@ -1789,5 +1791,41 @@ test('unified Vercel server exposes /healthz, /api/attendance, /api/asprak-assig
     assert.equal(aiCalls.length, 1);
   } finally {
     await new Promise((resolve) => srv.close(resolve));
+  }
+});
+
+test('SRS-22: stalled or late-rejecting payment notification never blocks webhook settlement or causes unhandled rejection', async () => {
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  let state = { status_code: '201', transaction_status: 'pending', gross_amount: '15000.00', payment_type: 'qris' };
+  const harness = await startHarness({
+    orderIdFactory: () => 'TLB-NOTIF-SLOW',
+    midtransFetcher: gatewayHarnessFetcher(() => state, 'TLB-NOTIF-SLOW'),
+    paymentNotificationTimeoutMs: 40,
+    notifyPaymentStatus: () =>
+      new Promise((_, reject) => {
+        setTimeout(() => reject(new Error('late-payment-push-boom')), 120);
+      }),
+  });
+  try {
+    await fetch(`${harness.baseUrl}/api/payments/checkout`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok-alice', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ billId: 'bill-1' }),
+    });
+    state = { ...state, status_code: '200', transaction_status: 'settlement', settlement_time: '2026-11-28 20:15:00' };
+    const started = Date.now();
+    const settled = await postWebhook(harness.baseUrl, 'TLB-NOTIF-SLOW', '200', 'settlement');
+    const elapsed = Date.now() - started;
+    assert.equal(settled.status, 200);
+    assert.ok(elapsed < 1000, `expected bounded payment notification wait, took ${elapsed}ms`);
+    assert.equal(harness.db.read('bills/bill-1').status, 'paid');
+    assert.equal(harness.db.read('paymentAttempts/TLB-NOTIF-SLOW').status, 'paid');
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    assert.equal(unhandled.length, 0);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    await harness.close();
   }
 });

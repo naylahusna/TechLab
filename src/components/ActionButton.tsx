@@ -22,32 +22,31 @@ export function ActionButton({
   danger = false,
   testID,
 }: Props) {
-  const isDisabled = disabled || busy;
   return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityState={{ disabled: isDisabled, busy }}
-      disabled={isDisabled}
+      accessibilityState={{ disabled: disabled || busy, busy }}
+      disabled={disabled || busy}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         secondary && styles.secondary,
         danger && styles.danger,
-        isDisabled && styles.disabled,
+        (disabled || busy) && styles.disabled,
         pressed && styles.pressed,
       ]}
     >
       {busy ? (
-        <ActivityIndicator color={secondary ? colors.navy : colors.white} />
+        <ActivityIndicator color={colors.navy} />
       ) : (
         <Text
           style={[
             styles.label,
             secondary && styles.secondaryLabel,
             danger && styles.dangerLabel,
-            isDisabled && styles.disabledLabel,
+            disabled && styles.disabledLabel,
           ]}
         >
           {title}
