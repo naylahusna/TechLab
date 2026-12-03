@@ -4,7 +4,6 @@ import { doc, getDoc } from 'firebase/firestore';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { ActionButton } from '../../components/ActionButton';
-import { StatusChip } from '../../components/StatusChip';
 import { Text } from '../../components/Text';
 import { getFirebaseFirestore } from '../../services/firebase/firestore';
 import { colors, radius, spacing } from '../../theme/tokens';
@@ -18,15 +17,106 @@ import { useBillDetail } from './hooks';
 import {
   attendanceCorrectionReviewNotice,
   billArchiveNotice,
-  billStatusTone,
   resolveBillCheckoutAction,
 } from './summary';
 import {
+  attemptStatusLabels,
   billStatusLabels,
   formatIdr,
   formatPaymentDateTime,
+  type BillStatus,
   type CheckoutSession,
 } from './types';
+
+type PaymentStateTone = 'success' | 'info' | 'warning' | 'danger' | 'neutral';
+
+type PaymentStatePresentation = {
+  title: string;
+  description: string;
+  icon: string;
+  tone: PaymentStateTone;
+};
+
+const BILL_STATUS_PRESENTATION: Record<BillStatus, PaymentStatePresentation> = {
+  unpaid: {
+    title: 'Belum dibayar',
+    description: 'Lanjutkan checkout untuk menyelesaikan pembayaran tagihan ini.',
+    icon: '!',
+    tone: 'warning',
+  },
+  pending: {
+    title: 'Menunggu pembayaran',
+    description: 'Pembayaran sedang diproses. Periksa status kembali setelah checkout.',
+    icon: '…',
+    tone: 'info',
+  },
+  paid: {
+    title: 'Pembayaran lunas',
+    description: 'Pembayaran telah diverifikasi oleh server.',
+    icon: '✓',
+    tone: 'success',
+  },
+  void: {
+    title: 'Tagihan dibatalkan',
+    description: 'Tagihan ini tidak memerlukan pembayaran.',
+    icon: '–',
+    tone: 'neutral',
+  },
+  cancelled: {
+    title: 'Tagihan dibatalkan',
+    description: 'Tagihan ini tidak memerlukan pembayaran.',
+    icon: '–',
+    tone: 'neutral',
+  },
+  failed: {
+    title: 'Pembayaran gagal',
+    description: 'Pembayaran sebelumnya gagal. Kamu dapat mencoba checkout kembali.',
+    icon: '!',
+    tone: 'danger',
+  },
+  expired: {
+    title: 'Sesi pembayaran kedaluwarsa',
+    description: 'Mulai checkout baru untuk melanjutkan pembayaran.',
+    icon: '↻',
+    tone: 'warning',
+  },
+};
+
+const paymentStatePalette: Record<
+  PaymentStateTone,
+  { backgroundColor: string; borderColor: string; iconBackground: string; textColor: string }
+> = {
+  success: {
+    backgroundColor: '#EFF7E8',
+    borderColor: '#D5E9C9',
+    iconBackground: colors.success,
+    textColor: colors.success,
+  },
+  info: {
+    backgroundColor: colors.paleBlue,
+    borderColor: colors.line,
+    iconBackground: colors.blue,
+    textColor: colors.navy,
+  },
+  warning: {
+    backgroundColor: colors.lavender,
+    borderColor: '#DAD1FA',
+    iconBackground: colors.navy,
+    textColor: colors.navy,
+  },
+  danger: {
+    backgroundColor: '#FDECEC',
+    borderColor: '#F5C2C2',
+    iconBackground: colors.danger,
+    textColor: colors.danger,
+  },
+  neutral: {
+    backgroundColor: colors.background,
+    borderColor: colors.line,
+    iconBackground: colors.muted,
+    textColor: colors.navy,
+  },
+};
 
 type PayerLookup =
   | { uid: string; status: 'ready'; name: string }
@@ -91,6 +181,17 @@ export function BillDetailScreen({ billId }: { billId: string }) {
   const canViewBill = Boolean(
     bill && (isLabAdmin || (profile && bill.studentUid === profile.uid)),
   );
+  const paymentState = bill && !isLabAdmin
+    ? resource.cached
+      ? {
+          title: 'Status tersimpan',
+          description:
+            'Data ini belum diperbarui dari server. Hubungkan internet untuk memastikan status pembayaran terbaru.',
+          icon: 'i',
+          tone: 'info' as const,
+        }
+      : BILL_STATUS_PRESENTATION[bill.status]
+    : null;
   const practitionerDetails = bill
     ? [
         { label: 'ID tagihan', value: bill.billId },
@@ -258,12 +359,6 @@ export function BillDetailScreen({ billId }: { billId: string }) {
                 <Text style={styles.eyebrow}>
                   {isLabAdmin ? 'INFORMASI PEMASUKAN' : 'INFORMASI TAGIHAN'}
                 </Text>
-                {!isLabAdmin && (
-                  <StatusChip
-                    label={billStatusLabels[bill.status]}
-                    tone={billStatusTone(bill.status)}
-                  />
-                )}
               </View>
               {isLabAdmin ? (
                 <View style={styles.revenueTotalBlock}>
@@ -358,16 +453,35 @@ export function BillDetailScreen({ billId }: { billId: string }) {
               )}
             </View>
 
-            {!isLabAdmin && bill.status === 'paid' && (
-              <View style={styles.paidConfirmation}>
-                <View style={styles.paidCheck}>
-                  <Text style={styles.paidCheckText}>✓</Text>
+            {paymentState && (
+              <View
+                accessibilityLiveRegion="polite"
+                style={[
+                  styles.paymentState,
+                  {
+                    backgroundColor: paymentStatePalette[paymentState.tone].backgroundColor,
+                    borderColor: paymentStatePalette[paymentState.tone].borderColor,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.paymentStateIcon,
+                    { backgroundColor: paymentStatePalette[paymentState.tone].iconBackground },
+                  ]}
+                >
+                  <Text style={styles.paymentStateIconText}>{paymentState.icon}</Text>
                 </View>
-                <View style={styles.paidMessage}>
-                  <Text style={styles.paidTitle}>Pembayaran lunas</Text>
-                  <Text style={styles.paidDescription}>
-                    Pembayaran telah diverifikasi oleh server.
+                <View style={styles.paymentStateMessage}>
+                  <Text
+                    style={[
+                      styles.paymentStateTitle,
+                      { color: paymentStatePalette[paymentState.tone].textColor },
+                    ]}
+                  >
+                    {paymentState.title}
                   </Text>
+                  <Text style={styles.paymentStateDescription}>{paymentState.description}</Text>
                 </View>
               </View>
             )}
@@ -491,7 +605,6 @@ const styles = StyleSheet.create({
   },
   heading: { color: colors.navy, fontSize: 16, fontWeight: '800' },
   copy: { color: colors.navy, fontSize: 14, lineHeight: 21 },
-  mutedCopy: { color: colors.muted, fontSize: 14, lineHeight: 21 },
   navyText: { color: colors.navy },
   errorText: { color: colors.danger, fontWeight: '600' },
   metaBlock: {
@@ -531,28 +644,25 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.9,
   },
-  paidConfirmation: {
+  paymentState: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    backgroundColor: '#EFF7E8',
     borderWidth: 1,
-    borderColor: '#D5E9C9',
     borderRadius: radius.lg,
     padding: spacing.lg,
   },
-  paidCheck: {
+  paymentStateIcon: {
     width: 36,
     height: 36,
     borderRadius: radius.pill,
-    backgroundColor: colors.success,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  paidCheckText: { color: colors.white, fontSize: 20, fontWeight: '800' },
-  paidMessage: { flex: 1, gap: spacing.xs },
-  paidTitle: { color: colors.success, fontSize: 15, fontWeight: '800' },
-  paidDescription: { color: colors.muted, fontSize: 12, lineHeight: 18 },
+  paymentStateIconText: { color: colors.white, fontSize: 18, fontWeight: '800' },
+  paymentStateMessage: { flex: 1, gap: spacing.xs },
+  paymentStateTitle: { fontSize: 15, fontWeight: '800' },
+  paymentStateDescription: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   detailRows: { gap: 0 },
   detailRow: {
     flexDirection: 'row',
@@ -606,7 +716,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'right',
   },
-  meta: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   auditNote: {
     backgroundColor: colors.peach,
     borderRadius: radius.md,
