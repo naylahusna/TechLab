@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Timestamp } from 'firebase/firestore';
 import { attendanceId, participantId, sessionIdForSchedule } from '../src/features/practicum/ids';
-import { findScheduleConflict } from '../src/features/practicum/schedule-conflict';
+import {
+  findClassRoutineConflict,
+  findRoutineScheduleConflict,
+  findScheduleConflict,
+} from '../src/features/practicum/schedule-conflict';
 import {
   toAssistantRecapItems,
   toPractitionerHistoryItems,
@@ -675,4 +679,80 @@ test('class default schedule validation and next weekly schedule date calculatio
   // Jika hari ini Rabu 9 Des jam 16:00 (jam selesai 15:00 sudah lewat) -> maju ke Rabu 16 Des
   const wednesdayLate = new Date(2026, 11, 9, 16, 0, 0);
   assert.equal(nextDefaultScheduleDate(3, '15:00', [], wednesdayLate), '2026-12-16');
+});
+
+test('lab schedule and class routine conflict checks detect cross-class overlaps in the same lab', () => {
+  const { classItem, schedules } = recapFixture();
+  const baseClass: PracticumClass = {
+    ...classItem,
+    id: 'cls-a1',
+    className: 'PPK A-1',
+    labId: 'lab-d',
+    defaultWeekday: 3,
+    defaultStartTime: '13:00',
+    defaultEndTime: '15:00',
+  };
+
+  // Kelas lain di lab sama + hari sama + jam overlap -> bentrok
+  assert.equal(
+    findClassRoutineConflict([baseClass], {
+      labId: 'lab-d',
+      defaultWeekday: 3,
+      defaultStartTime: '14:00',
+      defaultEndTime: '16:00',
+    })?.id,
+    'cls-a1',
+  );
+  // Persis menyambung (15:00–17:00) atau beda lab -> aman
+  assert.equal(
+    findClassRoutineConflict([baseClass], {
+      labId: 'lab-d',
+      defaultWeekday: 3,
+      defaultStartTime: '15:00',
+      defaultEndTime: '17:00',
+    }),
+    null,
+  );
+  assert.equal(
+    findClassRoutineConflict([baseClass], {
+      labId: 'lab-e',
+      defaultWeekday: 3,
+      defaultStartTime: '13:00',
+      defaultEndTime: '15:00',
+    }),
+    null,
+  );
+
+  // Jadwal pertemuan lintas kelas dengan labId sama atau nama lokasi sama (legacy tanpa labId) -> bentrok
+  const legacySchedule: PracticumSchedule = {
+    ...schedules[0],
+    id: 'sched-legacy',
+    classId: 'cls-other',
+    labId: undefined,
+    location: 'Lab D',
+    startAt: Timestamp.fromDate(new Date(2026, 11, 9, 13, 0, 0)),
+    endAt: Timestamp.fromDate(new Date(2026, 11, 9, 15, 0, 0)),
+  };
+  assert.equal(
+    findScheduleConflict([legacySchedule], {
+      classId: 'cls-new',
+      labId: 'lab-d',
+      location: 'Lab D',
+      startAt: new Date(2026, 11, 9, 14, 0, 0),
+      endAt: new Date(2026, 11, 9, 16, 0, 0),
+    })?.id,
+    'sched-legacy',
+  );
+  assert.equal(
+    findRoutineScheduleConflict([legacySchedule], {
+      labId: 'lab-d',
+      location: 'Lab D',
+      defaultWeekday: 3,
+      defaultStartTime: '13:30',
+      defaultEndTime: '15:30',
+      excludeClassId: 'cls-new',
+      now: new Date(2026, 11, 3, 10, 0, 0),
+    })?.id,
+    'sched-legacy',
+  );
 });

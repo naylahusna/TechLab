@@ -58,7 +58,11 @@ import type {
   PracticumSession,
   PracticumSessionStatus,
 } from './types';
-import { findScheduleConflict } from './schedule-conflict';
+import {
+  findClassRoutineConflict,
+  findRoutineScheduleConflict,
+  findScheduleConflict,
+} from './schedule-conflict';
 import {
   validateClassInput,
   validateParticipantInput,
@@ -448,26 +452,123 @@ export function createPracticumRepository(db: Firestore) {
     );
   }
 
-  async function schedulesForConflictCheck(classId: string, labId?: string): Promise<PracticumSchedule[]> {
-    const classSnapshot = await getDocs(query(schedules, where('classId', '==', classId)));
-    let labDocs: typeof classSnapshot.docs = [];
+  async function schedulesForLabConflictCheck(
+    labId?: string,
+    location?: string,
+  ): Promise<PracticumSchedule[]> {
+    const docs: DocumentSnapshot<DocumentData>[] = [];
     if (labId) {
       try {
-        labDocs = (await getDocs(query(schedules, where('labId', '==', labId)))).docs;
+        docs.push(...(await getDocs(query(schedules, where('labId', '==', labId)))).docs);
       } catch (cause) {
-        if (cause instanceof FirebaseError && cause.code === 'permission-denied') {
-          labDocs = [];
-        } else {
+        if (!(cause instanceof FirebaseError && cause.code === 'permission-denied')) {
           throw cause;
         }
       }
     }
-    return Array.from(new Map(
-      [...classSnapshot.docs, ...labDocs].map((item) => [item.id, toSchedule(item)]),
-    ).values());
+    const cleanLocation = location?.trim();
+    if (cleanLocation) {
+      try {
+        docs.push(...(await getDocs(query(schedules, where('location', '==', cleanLocation)))).docs);
+      } catch (cause) {
+        if (!(cause instanceof FirebaseError && cause.code === 'permission-denied')) {
+          throw cause;
+        }
+      }
+    }
+    return Array.from(new Map(docs.map((item) => [item.id, toSchedule(item)])).values());
   }
 
-  function scheduleConflictMessage(conflict: PracticumSchedule): string {
+  async function schedulesForConflictCheck(
+    classId: string,
+    labId?: string,
+    location?: string,
+  ): Promise<PracticumSchedule[]> {
+    const [classSnapshot, labSchedules] = await Promise.all([
+      getDocs(query(schedules, where('classId', '==', classId))),
+      schedulesForLabConflictCheck(labId, location),
+    ]);
+    return Array.from(
+      new Map(
+        [...classSnapshot.docs.map(toSchedule), ...labSchedules].map((item) => [item.id, item]),
+      ).values(),
+    );
+  }
+
+  async function assertNoClassRoutineConflict(params: {
+    courseName: string;
+    labId?: string;
+    defaultWeekday?: number;
+    defaultStartTime?: string;
+    defaultEndTime?: string;
+    excludeClassId?: string;
+  }): Promise<void> {
+    const { courseName, labId, defaultWeekday, defaultStartTime, defaultEndTime, excludeClassId } =
+      params;
+    if (!labId || defaultWeekday === undefined || !defaultStartTime || !defaultEndTime) return;
+
+    let scopeCourses = [courseName];
+    const uid = currentAuthUid();
+    if (uid) {
+      try {
+        const scopeSnap = await getDoc(doc(db, 'aslabScopes', uid));
+        const scoped = asStringList(scopeSnap.data()?.courseNames);
+        if (scoped.length > 0) scopeCourses = scoped;
+      } catch {
+        // Fallback ke mata kuliah kelas saat ini
+      }
+    }
+
+    let labName: string | undefined;
+    try {
+      const labSnap = await getDoc(doc(db, 'labLocations', labId));
+      const name = labSnap.data()?.name;
+      if (typeof name === 'string' && name.trim()) labName = name.trim();
+    } catch {
+      // Abaikan bila detail lab tidak terbaca
+    }
+
+    const [scopedClassSnap, labSchedules] = await Promise.all([
+      getDocs(query(classes, where('courseName', 'in', scopeCourses))).catch(() => null),
+      schedulesForLabConflictCheck(labId, labName),
+    ]);
+
+    if (scopedClassSnap) {
+      const routineConflict = findClassRoutineConflict(scopedClassSnap.docs.map(toClass), {
+        labId,
+        defaultWeekday,
+        defaultStartTime,
+        defaultEndTime,
+        excludeClassId,
+      });
+      if (routineConflict) {
+        throw new PracticumError(
+          'SCHEDULE_CONFLICT',
+          `Jadwal rutin bentrok dengan kelas ${routineConflict.className} (${routineConflict.courseName}) di ruang lab yang sama (${routineConflict.defaultStartTime}–${routineConflict.defaultEndTime}).`,
+        );
+      }
+    }
+
+    const scheduleConflict = findRoutineScheduleConflict(labSchedules, {
+      labId,
+      location: labName,
+      defaultWeekday,
+      defaultStartTime,
+      defaultEndTime,
+      excludeClassId,
+    });
+    if (scheduleConflict) {
+      throw new PracticumError(
+        'SCHEDULE_CONFLICT',
+        `Jadwal rutin bentrok dengan "${scheduleConflict.title}" di ${scheduleConflict.location}. Pilih waktu atau ruang lab lain.`,
+      );
+    }
+  }
+
+  function scheduleConflictMessage(conflict: PracticumSchedule, classId?: string): string {
+    if (classId && conflict.classId !== classId) {
+      return `Jadwal bentrok dengan "${conflict.title}" di ${conflict.location}. Pilih waktu atau ruang lab lain.`;
+    }
     return `Jadwal bentrok dengan "${conflict.title}". Pilih waktu lain.`;
   }
 
@@ -708,6 +809,13 @@ export function createPracticumRepository(db: Firestore) {
 
     async createClass(input: PracticumClassInput, assistantId?: string): Promise<string> {
       const clean = validateClassInput(input);
+      await assertNoClassRoutineConflict({
+        courseName: clean.courseName,
+        labId: clean.labId,
+        defaultWeekday: clean.defaultWeekday,
+        defaultStartTime: clean.defaultStartTime,
+        defaultEndTime: clean.defaultEndTime,
+      });
       const assistantIds = Array.from(new Set([...(clean.assistantIds ?? []), ...(assistantId ? [assistantId] : [])]));
       const ref = doc(classes);
       await setDoc(ref, {
@@ -733,8 +841,43 @@ export function createPracticumRepository(db: Firestore) {
       return ref.id;
     },
 
+    async checkLabSlotsConflict(
+      labId: string,
+      location: string,
+      slots: readonly { title: string; startAt: Date; endAt: Date }[],
+    ): Promise<void> {
+      if (!labId || slots.length === 0) return;
+      const labSchedules = await schedulesForLabConflictCheck(labId, location);
+      for (const slot of slots) {
+        const conflict = findScheduleConflict(labSchedules, {
+          classId: '__pending_class__',
+          labId,
+          location,
+          startAt: slot.startAt,
+          endAt: slot.endAt,
+        });
+        if (conflict) {
+          throw new PracticumError(
+            'SCHEDULE_CONFLICT',
+            `${slot.title} bentrok dengan "${conflict.title}" di ${conflict.location}. Pilih waktu atau ruang lab lain.`,
+          );
+        }
+      }
+    },
+
     async updateClass(classId: string, input: PracticumClassInput): Promise<void> {
       const clean = validateClassInput(input);
+      const existingSnap = await getDoc(doc(classes, classId));
+      if (!existingSnap.exists()) throw new PracticumError('NOT_FOUND', 'Kelas tidak ditemukan.');
+      const existingClass = toClass(existingSnap);
+      await assertNoClassRoutineConflict({
+        courseName: clean.courseName,
+        labId: clean.labId ?? existingClass.labId,
+        defaultWeekday: clean.defaultWeekday,
+        defaultStartTime: clean.defaultStartTime,
+        defaultEndTime: clean.defaultEndTime,
+        excludeClassId: classId,
+      });
       await runTransaction(db, async (transaction) => {
         const ref = doc(classes, classId);
         const snapshot = await transaction.get(ref);
@@ -1050,10 +1193,19 @@ export function createPracticumRepository(db: Firestore) {
 
     async createSchedule(input: PracticumScheduleInput, createdBy?: string): Promise<string> {
       const clean = validateScheduleInput(input);
-      const conflict = findScheduleConflict(await schedulesForConflictCheck(clean.classId, clean.labId), {
-        classId: clean.classId, labId: clean.labId, startAt: clean.startAt, endAt: clean.endAt,
-      });
-      if (conflict) throw new PracticumError('SCHEDULE_CONFLICT', scheduleConflictMessage(conflict));
+      const conflict = findScheduleConflict(
+        await schedulesForConflictCheck(clean.classId, clean.labId, clean.location),
+        {
+          classId: clean.classId,
+          labId: clean.labId,
+          location: clean.location,
+          startAt: clean.startAt,
+          endAt: clean.endAt,
+        },
+      );
+      if (conflict) {
+        throw new PracticumError('SCHEDULE_CONFLICT', scheduleConflictMessage(conflict, clean.classId));
+      }
 
       const ref = doc(schedules);
       await setDoc(ref, {
@@ -1084,11 +1236,20 @@ export function createPracticumRepository(db: Firestore) {
       if (current.labId && !clean.labId && clean.location !== current.location)
         throw new PracticumError('INVALID_INPUT', 'Pilih ID lab saat mengganti lokasi jadwal.');
 
-      const conflict = findScheduleConflict(await schedulesForConflictCheck(current.classId, clean.labId), {
-        classId: current.classId, labId: clean.labId, startAt: clean.startAt, endAt: clean.endAt,
-        excludeScheduleId: scheduleId,
-      });
-      if (conflict) throw new PracticumError('SCHEDULE_CONFLICT', scheduleConflictMessage(conflict));
+      const conflict = findScheduleConflict(
+        await schedulesForConflictCheck(current.classId, clean.labId, clean.location),
+        {
+          classId: current.classId,
+          labId: clean.labId,
+          location: clean.location,
+          startAt: clean.startAt,
+          endAt: clean.endAt,
+          excludeScheduleId: scheduleId,
+        },
+      );
+      if (conflict) {
+        throw new PracticumError('SCHEDULE_CONFLICT', scheduleConflictMessage(conflict, current.classId));
+      }
 
       await updateDoc(ref, {
         title: clean.title,

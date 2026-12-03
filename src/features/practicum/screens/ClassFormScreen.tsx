@@ -321,6 +321,9 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
 
       const repo = getPracticumRepository();
       if (mode === 'create') {
+        if (weeklySlots.length > 0 && selectedLab) {
+          await repo.checkLabSlotsConflict(selectedLab.id, selectedLab.name, weeklySlots);
+        }
         const createdClassId = await repo.createClass(clean);
         if (weeklySlots.length > 0 && selectedLab) {
           for (const slot of weeklySlots) {
