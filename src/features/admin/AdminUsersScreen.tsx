@@ -335,7 +335,7 @@ export function AdminUsersPanel({
         const tracked = await getTrackedAsprakClassIds(change.user.uid);
         if (tracked.length > 0) {
           throw new Error(
-            'Asprak ini tidak ditugaskan pada kelas dalam cakupanmu, tetapi masih aktif pada penugasan lain.',
+            'Asprak ini masih terdaftar pada kelas aktif di luar cakupan mata kuliahmu.',
           );
         }
         setPending({ ...change, classLabel: 'Cabut akses Asprak' });
