@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import { Text } from '../../../components/Text';
+import { RoleAvatar } from '../../../components/RoleAvatar';
 import { colors, fontWeights, lineHeights, radius, spacing, typography } from '../theme';
 
 export type ScreenSummaryItem = {
@@ -109,7 +110,7 @@ export function ScreenHeader({
               onPress={() => router.navigate('/profil')}
               style={({ pressed }) => [styles.avatar, pressed && styles.actionPressed]}
             >
-              <Text style={styles.avatarText}>{initials}</Text>
+              <RoleAvatar role={roleLabel} size={36} />
             </Pressable>
           ) : null}
         </View>
@@ -169,8 +170,13 @@ export function ScreenHeader({
           accessibilityRole="button"
           accessibilityLabel={actionLabel}
           onPress={onAction}
-          style={({ pressed }) => [styles.actionButton, pressed && styles.actionPressed]}
+          style={({ pressed }) => [styles.actionButton, pressed && styles.actionButtonPressed]}
         >
+          <View pointerEvents="none" accessible={false} style={styles.buttonPattern}>
+            <View style={styles.patternCircle} />
+            <View style={styles.patternTile} />
+            <View style={styles.patternStripe} />
+          </View>
           <Text style={styles.actionLabel}>{actionLabel}</Text>
           <Text style={styles.actionArrow}>→</Text>
         </Pressable>
@@ -355,18 +361,41 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     marginTop: spacing.lg,
-    minHeight: 44,
+    minHeight: 50,
+    marginBottom: 4,
     borderRadius: radius.md,
+    borderBottomWidth: 5,
+    borderBottomColor: '#B8D66A',
     paddingHorizontal: spacing.md,
     backgroundColor: colors.successSoft,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.sm,
+    overflow: 'hidden',
+    shadowColor: colors.shadow,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.12,
+    shadowRadius: 3,
+    elevation: 3,
   },
+  actionButtonPressed: {
+    marginTop: spacing.lg + 3,
+    marginBottom: 1,
+    borderBottomWidth: 2,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    elevation: 1,
+  },
+  buttonPattern: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
+  patternCircle: { position: 'absolute', width: 72, height: 72, borderRadius: 36, right: 35, top: -45, backgroundColor: 'rgba(66, 104, 232, 0.14)' },
+  patternTile: { position: 'absolute', width: 23, height: 23, borderRadius: 6, right: 17, bottom: -9, backgroundColor: 'rgba(238, 234, 255, 0.9)', transform: [{ rotate: '24deg' }] },
+  patternStripe: { position: 'absolute', width: 5, height: 62, right: 87, top: -7, borderRadius: 4, backgroundColor: 'rgba(255, 229, 210, 0.95)', transform: [{ rotate: '24deg' }] },
   actionPressed: {
     opacity: 0.82,
   },
   actionLabel: {
+    flexShrink: 1,
     color: colors.text,
     fontSize: typography.body,
     fontWeight: fontWeights.bold,

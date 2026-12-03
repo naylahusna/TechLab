@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'expo-router';
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -52,12 +52,14 @@ type ClassListPanelProps = {
   resource: AssistantClassesResource;
   embedded?: boolean;
   showStandaloneCreate?: boolean;
+  scrollHeader?: ReactNode;
 };
 
 export function ClassListPanel({
   resource,
   embedded = false,
   showStandaloneCreate = false,
+  scrollHeader,
 }: ClassListPanelProps) {
   const router = useRouter();
   const profile = useAuth().profile;
@@ -167,6 +169,7 @@ export function ClassListPanel({
 
   return (
     <View style={styles.panel}>
+      {status !== 'ready' ? scrollHeader : null}
       <SyncStatusBanner error={syncError} fromCache={fromCache} onRetry={retrySync} />
 
       {status === 'loading' && classes.length === 0 ? (
@@ -186,7 +189,12 @@ export function ClassListPanel({
             visibleClasses.length === 0 && styles.emptyList,
           ]}
           ItemSeparatorComponent={() => <View style={styles.separator} />}
-          ListHeaderComponent={hasListHeader ? listHeader : undefined}
+          ListHeaderComponent={
+            <>
+              {scrollHeader ? <View style={styles.scrollHeader}>{scrollHeader}</View> : null}
+              {hasListHeader ? listHeader : null}
+            </>
+          }
           onScroll={onScroll}
           scrollEventThrottle={16}
           renderItem={({ item }) => (
@@ -290,6 +298,7 @@ export function ClassListScreen({ embeddedInTab = false }: ClassListScreenProps)
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   panel: { flex: 1 },
+  scrollHeader: { marginHorizontal: -spacing.lg, marginTop: -spacing.md, marginBottom: spacing.md },
   list: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,

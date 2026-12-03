@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ActionButton } from '../../components/ActionButton';
 import { StatusChip } from '../../components/StatusChip';
@@ -23,6 +23,72 @@ import {
   sessionStatusChip,
   type DashboardPeriod,
 } from './metrics';
+
+function DashboardFolder({ children, style, compact = false }: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  compact?: boolean;
+}) {
+  return (
+    <View style={[styles.folderShell, compact && styles.folderCompact]}>
+      <View pointerEvents="none" accessible={false} style={styles.folderTab} />
+      <View style={[styles.sectionCard, style]}>{children}</View>
+    </View>
+  );
+}
+
+function DashboardPeriodTabs({ period, onChange }: {
+  period: DashboardPeriod;
+  onChange: (period: DashboardPeriod) => void;
+}) {
+  const [trackWidth, setTrackWidth] = useState(0);
+  const selectedIndex = dashboardPeriodOptions.findIndex((option) => option.key === period);
+  const [position] = useState(() => new Animated.Value(selectedIndex));
+  const tabWidth = Math.max(0, (trackWidth - spacing.xs * (dashboardPeriodOptions.length - 1)) / dashboardPeriodOptions.length);
+
+  useEffect(() => {
+    const animation = Animated.timing(position, {
+      toValue: selectedIndex,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [position, selectedIndex]);
+
+  return (
+    <View style={styles.periodBar}>
+      <View style={styles.periodTrack} onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}>
+        {trackWidth > 0 && (
+          <Animated.View
+            pointerEvents="none"
+            accessible={false}
+            style={[
+              styles.periodHighlight,
+              { width: tabWidth, transform: [{ translateX: Animated.multiply(position, tabWidth + spacing.xs) }] },
+            ]}
+          />
+        )}
+        {dashboardPeriodOptions.map((option) => {
+          const selected = option.key === period;
+          return (
+            <Pressable
+              key={option.key}
+              testID={`dashboard-period-${option.key}`}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              onPress={() => onChange(option.key)}
+              style={({ pressed }) => [styles.periodBtn, pressed && styles.pressed]}
+            >
+              <Text style={[styles.periodLabel, selected && styles.periodLabelSelected]}>{option.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
 
 export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?: boolean }) {
   const router = useRouter();
@@ -111,32 +177,10 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
                   ))}
                 </View>
 
-                <View style={styles.periodBar}>
-                  {dashboardPeriodOptions.map((opt) => {
-                    const selected = opt.key === period;
-                    return (
-                      <Pressable
-                        key={opt.key}
-                        testID={`dashboard-period-${opt.key}`}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected }}
-                        onPress={() => setPeriod(opt.key)}
-                        style={({ pressed }) => [
-                          styles.periodBtn,
-                          selected && styles.periodBtnSelected,
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        <Text style={[styles.periodLabel, selected && styles.periodLabelSelected]}>
-                          {opt.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <DashboardPeriodTabs period={period} onChange={setPeriod} />
                 <Text style={styles.periodHint}>Periode aktif: {metrics.periodLabel}</Text>
 
-                <View style={styles.revenueCard}>
+                <DashboardFolder style={styles.revenueCard}>
                   <Text style={styles.eyebrow}>PEMASUKAN DENDA TERVERIFIKASI</Text>
                   <Text style={styles.revenueValue}>{formatIdr(metrics.verifiedRevenueIdr)}</Text>
                   <Text style={styles.meta}>
@@ -145,22 +189,22 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
                       ? ` · ${metrics.pendingBillsCount} tagihan belum lunas/pending (tidak dihitung)`
                       : ''}
                   </Text>
-                </View>
+                </DashboardFolder>
 
                 <View style={styles.kpiRow}>
-                  <View style={styles.kpiCard}>
+                  <DashboardFolder compact style={styles.kpiCard}>
                     <Text style={styles.eyebrow}>LAB AKTIF</Text>
                     <Text style={styles.kpiValue}>{metrics.totalLabs}</Text>
                     <Text style={styles.meta}>{metrics.ongoingLabsCount} sedang berlangsung</Text>
-                  </View>
-                  <View style={styles.kpiCard}>
+                  </DashboardFolder>
+                  <DashboardFolder compact style={styles.kpiCard}>
                     <Text style={styles.eyebrow}>PRAKTIKAN</Text>
                     <Text style={styles.kpiValue}>{metrics.uniquePractitioners}</Text>
                     <Text style={styles.meta}>{metrics.totalEnrollments} total penugasan</Text>
-                  </View>
+                  </DashboardFolder>
                 </View>
 
-                <View style={styles.sectionCard}>
+                <DashboardFolder>
                   <View style={styles.rowBetween}>
                     <Text style={styles.eyebrow}>PRAKTIKAN DENGAN TAGIHAN</Text>
                     <Text style={styles.meta}>
@@ -182,7 +226,7 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
                       </View>
                     ))
                   )}
-                </View>
+                </DashboardFolder>
 
                 <ActionButton
                   secondary
@@ -190,8 +234,11 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
                   onPress={() => router.push('/maps')}
                 />
 
-                <View style={styles.sectionCard}>
-                  <Text style={styles.eyebrow}>STATUS TIAP LABORATORIUM</Text>
+                <DashboardFolder>
+                  <View style={styles.sectionHeading}>
+                    <Text accessibilityRole="header" style={styles.sectionTitle}>Status laboratorium</Text>
+                    <Text style={styles.meta}>{metrics.labSummaries.length} lab dalam cakupanmu</Text>
+                  </View>
                   {metrics.labSummaries.length === 0 ? (
                     <Text style={styles.mutedCopy}>
                       Belum ada laboratorium aktif yang terhubung ke mata kuliah dalam cakupan kamu.
@@ -201,19 +248,20 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
                       const chip = labStatusChip(lab.status);
                       const highlighted = lab.ongoing ?? lab.upcoming;
                       return (
-                        <View key={lab.labId} style={styles.rowItem}>
-                          <View style={styles.rowBetween}>
-                            <View style={styles.flexFill}>
-                              <Text style={styles.itemTitle}>{lab.name}</Text>
-                              {!!lab.building && <Text style={styles.meta}>{lab.building}</Text>}
-                            </View>
+                        <View key={lab.labId} style={styles.detailItem}>
+                          <View style={styles.itemHeading}>
+                            <Text style={styles.detailTitle}>{lab.name}</Text>
                             <StatusChip label={chip.label} tone={chip.tone} />
                           </View>
+                          {!!lab.building && <Text style={styles.meta}>{lab.building}</Text>}
                           {highlighted ? (
-                            <Text style={styles.copy}>
-                              {highlighted.courseName} · {highlighted.className} ·{' '}
-                              {highlighted.title} ({formatWibTimeRange(highlighted.startMs, highlighted.endMs)})
-                            </Text>
+                            <View style={styles.activityDetails}>
+                              <Text style={styles.courseTitle}>{highlighted.courseName}</Text>
+                              <Text style={styles.meta}>{highlighted.className} · {highlighted.title}</Text>
+                              <View style={styles.timeStrip}>
+                                <Text style={styles.timeText}>{formatWibTimeRange(highlighted.startMs, highlighted.endMs)}</Text>
+                              </View>
+                            </View>
                           ) : (
                             <Text style={styles.mutedCopy}>
                               Tidak ada kegiatan berlangsung atau terjadwal berikutnya.
@@ -223,12 +271,12 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
                       );
                     })
                   )}
-                </View>
+                </DashboardFolder>
 
-                <View style={styles.sectionCard}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.eyebrow}>RIWAYAT KEGIATAN PERIODE INI</Text>
-                    <Text style={styles.meta}>{metrics.periodActivities.length} jadwal</Text>
+                <DashboardFolder>
+                  <View style={styles.sectionHeading}>
+                    <Text accessibilityRole="header" style={styles.sectionTitle}>Riwayat kegiatan</Text>
+                    <Text style={styles.meta}>{metrics.periodActivities.length} jadwal · {metrics.periodLabel}</Text>
                   </View>
                   {metrics.periodActivities.length === 0 ? (
                     <Text style={styles.mutedCopy}>
@@ -238,29 +286,29 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
                     metrics.periodActivities.map((act) => {
                       const chip = sessionStatusChip(act.status);
                       return (
-                        <View key={act.scheduleId} style={styles.rowItem}>
-                          <View style={styles.rowBetween}>
-                            <Text style={styles.itemTitle} numberOfLines={1}>
+                        <View key={act.scheduleId} style={styles.detailItem}>
+                          <View style={styles.itemHeading}>
+                            <Text style={styles.detailTitle}>
                               {act.title}
                             </Text>
                             <StatusChip label={chip.label} tone={chip.tone} />
                           </View>
-                          <Text style={styles.meta}>
-                            {act.courseName} · {act.className} · {act.location}
-                          </Text>
-                          <Text style={styles.meta}>
-                            {formatWibTimeRange(act.startMs, act.endMs)}
-                          </Text>
+                          <Text style={styles.courseTitle}>{act.courseName}</Text>
+                          <Text style={styles.meta}>{act.className}</Text>
+                          <Text style={styles.meta}>{act.location}</Text>
+                          <View style={styles.timeStrip}>
+                            <Text style={styles.timeText}>{formatWibTimeRange(act.startMs, act.endMs)}</Text>
+                          </View>
                         </View>
                       );
                     })
                   )}
-                </View>
+                </DashboardFolder>
 
-                <View style={styles.sectionCard}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.eyebrow}>RIWAYAT PEMASUKAN TERVERIFIKASI</Text>
-                    <Text style={styles.meta}>{metrics.verifiedTransactions.length} lunas</Text>
+                <DashboardFolder>
+                  <View style={styles.sectionHeading}>
+                    <Text accessibilityRole="header" style={styles.sectionTitle}>Pemasukan terverifikasi</Text>
+                    <Text style={styles.meta}>{metrics.verifiedTransactions.length} transaksi lunas · {metrics.periodLabel}</Text>
                   </View>
                   {metrics.verifiedTransactions.length === 0 ? (
                     <Text style={styles.mutedCopy}>
@@ -271,25 +319,26 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
                       <Pressable
                         key={tx.billId}
                         accessibilityRole="button"
+                        accessibilityLabel={`Lihat pembayaran ${formatIdr(tx.amountIdr)}, ${tx.archiveLabel}`}
                         onPress={() => router.push(`/tagihan/${tx.billId}`)}
-                        style={({ pressed }) => [styles.rowItem, pressed && styles.pressed]}
+                        style={({ pressed }) => [styles.detailItem, pressed && styles.pressed]}
                       >
-                        <View style={styles.rowBetween}>
-                          <Text style={styles.txAmount}>{formatIdr(tx.amountIdr)}</Text>
-                          <Text style={styles.meta}>
-                            {formatPaymentDateTime(new Date(tx.paidAtMs))}
-                          </Text>
+                        <View style={styles.itemHeading}>
+                          <Text style={styles.revenueAmount}>{formatIdr(tx.amountIdr)}</Text>
+                          <StatusChip label="Lunas" tone="success" />
                         </View>
-                        <Text style={styles.copy}>{tx.archiveLabel}</Text>
-                        <Text style={styles.meta}>
-                          {tx.courseName ? `${tx.courseName} · ` : ''}
-                          {tx.paymentType ?? 'Midtrans Sandbox'}
-                          {tx.paidOrderId ? ` · ${tx.paidOrderId}` : ''}
-                        </Text>
+                        <Text style={styles.courseTitle}>{tx.archiveLabel}</Text>
+                        {!!tx.courseName && <Text style={styles.meta}>{tx.courseName}</Text>}
+                        <Text style={styles.meta}>{tx.paymentType ?? 'Midtrans Sandbox'}</Text>
+                        {!!tx.paidOrderId && <Text style={styles.orderId}>ID transaksi: {tx.paidOrderId}</Text>}
+                        <View style={styles.transactionFooter}>
+                          <Text style={styles.transactionDate}>{formatPaymentDateTime(new Date(tx.paidAtMs))}</Text>
+                          <Text style={styles.detailLink}>Detail ↗</Text>
+                        </View>
                       </Pressable>
                     ))
                   )}
-                </View>
+                </DashboardFolder>
               </>
             )}
           </>
@@ -301,6 +350,12 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
 }
 
 const styles = StyleSheet.create({
+  folderShell: { position: 'relative', marginTop: 8, paddingTop: 7 },
+  folderCompact: { flex: 1, minWidth: 0 },
+  folderTab: {
+    position: 'absolute', top: 0, left: 18, width: 88, height: 17,
+    borderTopLeftRadius: 10, borderTopRightRadius: 10, backgroundColor: '#D9F58A',
+  },
   screen: { flex: 1, backgroundColor: colors.background },
   scrollContent: { paddingBottom: spacing.xxxl },
   content: {
@@ -321,13 +376,24 @@ const styles = StyleSheet.create({
   },
   scopeText: { color: colors.blue, fontSize: 12, fontWeight: '800' },
   periodBar: {
-    flexDirection: 'row',
     backgroundColor: colors.white,
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.line,
     padding: spacing.xs,
+  },
+  periodTrack: {
+    position: 'relative',
+    flexDirection: 'row',
     gap: spacing.xs,
+  },
+  periodHighlight: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: radius.md,
+    backgroundColor: colors.blue,
   },
   periodBtn: {
     flex: 1,
@@ -336,7 +402,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  periodBtnSelected: { backgroundColor: colors.blue },
   periodLabel: { color: colors.navy, fontSize: 13, fontWeight: '700' },
   periodLabelSelected: { color: colors.white },
   periodHint: { color: colors.muted, fontSize: 12, textAlign: 'center' },
@@ -351,7 +416,7 @@ const styles = StyleSheet.create({
   revenueValue: { color: colors.navy, fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
   kpiRow: { flexDirection: 'row', gap: spacing.md },
   kpiCard: {
-    flex: 1,
+    flexGrow: 1,
     backgroundColor: colors.white,
     borderRadius: radius.xl,
     borderWidth: 1,
@@ -374,6 +439,20 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     gap: spacing.xs,
   },
+  sectionHeading: { gap: 4, paddingBottom: 4 },
+  sectionTitle: { color: colors.navy, fontSize: 17, lineHeight: 24, fontWeight: '800' },
+  detailItem: { backgroundColor: colors.background, borderRadius: 16, padding: 14, gap: 6 },
+  itemHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
+  detailTitle: { color: colors.navy, fontSize: 15, lineHeight: 22, fontWeight: '800', flexGrow: 1, flexShrink: 1, flexBasis: '60%' },
+  courseTitle: { color: colors.navy, fontSize: 13, lineHeight: 20, fontWeight: '600' },
+  activityDetails: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10, marginTop: 4, gap: 6 },
+  timeStrip: { alignSelf: 'flex-start', backgroundColor: colors.paleBlue, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, marginTop: 4, maxWidth: '100%' },
+  timeText: { color: colors.blue, fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  revenueAmount: { color: colors.success, fontSize: 21, lineHeight: 28, fontWeight: '800', flexShrink: 1 },
+  orderId: { color: colors.muted, fontSize: 11, lineHeight: 17 },
+  transactionFooter: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10, marginTop: 4, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  transactionDate: { color: colors.muted, fontSize: 12, lineHeight: 18, flexShrink: 1 },
+  detailLink: { color: colors.blue, fontSize: 12, lineHeight: 18, fontWeight: '700' },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',

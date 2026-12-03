@@ -1,7 +1,7 @@
 import { Redirect } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActionButton } from '../../components/ActionButton';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
@@ -32,6 +32,15 @@ import { colors, spacing } from '../../theme/tokens';
 
 type LabFilter = 'all' | 'linked' | 'archived';
 
+function LabFolder({ children, archived = false }: { children: ReactNode; archived?: boolean }) {
+  return (
+    <View style={styles.folderShell}>
+      <View pointerEvents="none" accessible={false} style={styles.folderTab} />
+      <View style={[styles.card, archived && styles.archivedCard]}>{children}</View>
+    </View>
+  );
+}
+
 export default function LabLocationsRoute() {
   const { profile } = useAuth();
   const redirect = routeRedirectForRole(profile?.role, 'aslab');
@@ -42,6 +51,8 @@ export default function LabLocationsRoute() {
 
 function LabLocations({ uid, name: profileName }: { uid: string; name: string }) {
   const onScroll = useTabBarScroll();
+  const insets = useSafeAreaInsets();
+  const tabBarHeight = 74 + insets.bottom;
   const [locations, setLocations] = useState<LabLocation[]>([]);
   const [courses, setCourses] = useState<string[]>([]);
   const [courseName, setCourseName] = useState('');
@@ -326,15 +337,16 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: tabBarHeight + spacing.xl }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         onScroll={onScroll}
         scrollEventThrottle={16}
       >
-        <Text style={styles.sectionLabel}>MATA KULIAH & TOLERANSI KETERLAMBATAN</Text>
-        <View style={styles.card}>
-          <Text style={styles.heading}>Pilih Mata Kuliah</Text>
+        <Text style={styles.sectionLabel}>PENGATURAN MATA KULIAH</Text>
+        <LabFolder>
+          <Text style={styles.heading}>Mata kuliah & toleransi</Text>
+          <Text style={styles.muted}>Pilih mata kuliah untuk mengatur toleransi dan lab yang tertaut.</Text>
           {courses.length === 0 ? (
             <Text style={styles.muted}>
               Cakupan mata kuliah Aslab belum diatur di Firestore. Hubungi pengelola untuk menambahkan
@@ -364,13 +376,15 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
 
           {!!selectedCourse && (
             <View style={styles.graceBox}>
-              <Text style={styles.graceTitle}>Batas keterlambatan · {selectedCourse}</Text>
+              <Text style={styles.graceTitle}>Toleransi keterlambatan</Text>
+              <Text style={styles.selectedCourse}>{selectedCourse}</Text>
               <Text style={styles.muted}>
                 Berlaku khusus untuk mata kuliah ini meski berbagi lab fisik yang sama (isi 0 jika
                 tanpa toleransi).
               </Text>
               <View style={styles.graceRow}>
                 <View style={styles.graceInputWrap}>
+                  <View style={styles.graceInputField}>
                   <TextInput
                     accessibilityLabel="Toleransi mata kuliah (menit)"
                     value={graceMinutes}
@@ -382,8 +396,10 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
                     placeholder="Contoh: 10"
                     placeholderTextColor={colors.muted}
                     editable={!busy && !importBusy}
-                    style={styles.input}
+                    style={[styles.input, styles.graceInput]}
                   />
+                  <Text style={styles.inputUnit}>menit</Text>
+                  </View>
                 </View>
                 <Pressable
                   accessibilityRole="button"
@@ -405,7 +421,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
               )}
             </View>
           )}
-        </View>
+        </LabFolder>
 
         <View style={styles.quickActions}>
           <Pressable
@@ -437,7 +453,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
         </View>
 
         {showCsvImport && selectedCourse ? (
-          <View style={styles.card}>
+          <LabFolder>
             <CsvImport
               key={selectedCourse}
               title={`Unggah Bulk Lab · ${selectedCourse}`}
@@ -452,7 +468,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
                 return 'Lab tersimpan atau sudah tertaut ke mata kuliah ini.';
               }}
             />
-          </View>
+          </LabFolder>
         ) : null}
 
         <Text style={styles.sectionLabel}>KATALOG LABORATORIUM FISIK</Text>
@@ -485,7 +501,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
           const archived = Boolean(item.archivedAt);
 
           return (
-            <View key={item.id} style={[styles.card, archived && styles.archivedCard]}>
+            <LabFolder key={item.id} archived={archived}>
               <View style={styles.labHeader}>
                 <View style={styles.labTitleWrap}>
                   <Text style={styles.heading}>{item.name}</Text>
@@ -584,7 +600,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
                   )}
                 </View>
               )}
-            </View>
+            </LabFolder>
           );
         })}
 
@@ -801,28 +817,31 @@ function Field(props: {
 }
 
 const styles = StyleSheet.create({
+  folderShell: { position: 'relative', marginTop: 8, paddingTop: 7 },
+  folderTab: { position: 'absolute', top: 0, left: 18, width: 88, height: 17, borderTopLeftRadius: 10, borderTopRightRadius: 10, backgroundColor: '#D9F58A' },
   page: { flex: 1, backgroundColor: colors.background },
   scroll: { flex: 1 },
   content: {
     width: '100%',
     maxWidth: 760,
     alignSelf: 'center',
-    padding: 20,
+    padding: 16,
     paddingBottom: 40,
-    gap: 12,
+    gap: 16,
   },
   sectionLabel: {
     color: colors.muted,
     fontSize: 11,
+    lineHeight: 17,
     fontWeight: '800',
     letterSpacing: 1,
-    marginTop: 6,
+    marginTop: 10,
     marginLeft: 2,
   },
   card: {
     backgroundColor: colors.white,
-    padding: 16,
-    borderRadius: 20,
+    padding: 20,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: colors.line,
     gap: 12,
@@ -830,7 +849,7 @@ const styles = StyleSheet.create({
   archivedCard: {
     opacity: 0.78,
   },
-  heading: { color: colors.navy, fontWeight: '800', fontSize: 17 },
+  heading: { color: colors.navy, fontWeight: '800', fontSize: 18, lineHeight: 25 },
   muted: { color: colors.muted, fontSize: 13, lineHeight: 20 },
   courseRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   courseChip: {
@@ -845,7 +864,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.blue,
     borderColor: colors.blue,
   },
-  courseChipText: { color: colors.navy, fontSize: 13, fontWeight: '700' },
+  courseChipText: { color: colors.navy, fontSize: 12, lineHeight: 18, fontWeight: '700' },
   courseChipTextActive: { color: colors.white },
 
   graceBox: {
@@ -854,7 +873,11 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     gap: 8,
   },
-  graceTitle: { color: colors.navy, fontSize: 14, fontWeight: '800' },
+  graceTitle: { color: colors.navy, fontSize: 14, lineHeight: 21, fontWeight: '800' },
+  selectedCourse: { color: colors.blue, fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  graceInputField: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.line, borderRadius: 12, backgroundColor: colors.background, paddingRight: 12, minHeight: 48 },
+  graceInput: { flex: 1, minWidth: 0, borderWidth: 0, backgroundColor: 'transparent' },
+  inputUnit: { color: colors.muted, fontSize: 12 },
   graceRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   graceInputWrap: { flex: 1 },
   graceSaveBtn: {
@@ -863,7 +886,7 @@ const styles = StyleSheet.create({
     borderColor: '#CFE685',
     borderRadius: 12,
     paddingHorizontal: 18,
-    minHeight: 44,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -884,7 +907,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryActionText: { color: colors.white, fontSize: 14, fontWeight: '800' },
+  primaryActionText: { color: colors.white, fontSize: 13, lineHeight: 19, textAlign: 'center', fontWeight: '800' },
   limeAction: {
     flexGrow: 1,
     flexBasis: 150,
@@ -897,7 +920,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  limeActionText: { color: colors.navy, fontSize: 14, fontWeight: '800' },
+  limeActionText: { color: colors.navy, fontSize: 13, lineHeight: 19, textAlign: 'center', fontWeight: '800' },
 
   filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   filterChip: {
@@ -917,11 +940,12 @@ const styles = StyleSheet.create({
 
   labHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 10,
   },
-  labTitleWrap: { flex: 1, gap: 2 },
+  labTitleWrap: { flexGrow: 1, flexShrink: 1, flexBasis: '60%', minWidth: 0, gap: 4 },
   statusBadge: {
     borderRadius: 999,
     paddingHorizontal: 10,
@@ -930,7 +954,7 @@ const styles = StyleSheet.create({
   badgeLinked: { backgroundColor: colors.lime },
   badgeShared: { backgroundColor: colors.paleBlue },
   badgeArchived: { backgroundColor: '#FCE8E8' },
-  statusBadgeText: { fontSize: 11, fontWeight: '800' },
+  statusBadgeText: { fontSize: 11, lineHeight: 16, fontWeight: '800' },
   badgeLinkedText: { color: colors.navy },
   badgeSharedText: { color: colors.blue },
   badgeArchivedText: { color: colors.danger },
@@ -942,10 +966,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
-  metaPillText: { color: colors.navy, fontSize: 12, fontWeight: '700' },
-  ownerNote: { color: colors.muted, fontSize: 12 },
+  metaPillText: { color: colors.navy, fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  ownerNote: { color: colors.muted, fontSize: 12, lineHeight: 18 },
 
-  labActions: { gap: 8, paddingTop: 4 },
+  labActions: { gap: 10, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.line },
   linkBtn: {
     backgroundColor: colors.blue,
     borderRadius: 12,
