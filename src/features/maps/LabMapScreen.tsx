@@ -19,6 +19,7 @@ import type { MapCenter, MapState } from './map-viewport-model';
 
 export function LabMapScreen() {
   const { currentUser } = useRole();
+  const onScroll = useTabBarScroll();
   const { state: location, retry: retryLocation } = useMapLocation();
   const subscribe = useCallback((onData: (labs: LabLocation[], fromCache: boolean) => void, onError: (error: Error) => void) =>
     subscribeToLabs(onData, onError), []);
@@ -52,12 +53,18 @@ export function LabMapScreen() {
     <View style={styles.page}>
       <ScreenHeader
         title="Peta Laboratorium"
-        subtitle="Pantau lokasi laboratorium aktif dan posisi perangkatmu."
+        subtitle="Lokasi laboratorium dan posisi perangkat."
         roleLabel={currentUser ? roleLabels[currentUser.role] : undefined}
         greeting={currentUser?.name}
         initials={currentUser ? initialsFor(currentUser.name) : undefined}
       />
-      <View style={styles.content}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+      >
         <View style={styles.map} testID="lab-map">
           <MapViewport state={mapState} onSelect={selectMarker} />
           <View style={styles.zoomControls}>
@@ -86,12 +93,12 @@ export function LabMapScreen() {
               }}
             />
           </View>
-          <ScrollView horizontal contentContainerStyle={styles.options}>
-            <LocationOption label="Area kampus" onPress={() => focusOn(null)} />
+          <View style={styles.options}>
+            <LocationOption label="Area kampus" active={selected === undefined && focus?.target !== 'user'} onPress={() => focusOn(null)} />
             {labs?.map((lab) => (
               <LocationOption key={lab.id} label={lab.name} active={selected?.id === lab.id} onPress={() => focusOn(lab)} />
             ))}
-          </ScrollView>
+          </View>
         </View>
         {location.status === 'loading' && (
           <Text accessibilityLiveRegion="polite" style={styles.status}>Mencari posisi perangkat…</Text>
@@ -103,7 +110,7 @@ export function LabMapScreen() {
           </View>
         )}
         {selected && <LabDetails lab={selected} onClose={() => setSelectedId(null)} />}
-      </View>
+      </ScrollView>
     </View>
   );
 }
@@ -127,9 +134,8 @@ function ZoomButton({ label, symbol, onPress }: { label: string; symbol: string;
 }
 
 function LabDetails({ lab, onClose }: { lab: LabLocation; onClose: () => void }) {
-  const onScroll = useTabBarScroll();
   return (
-    <ScrollView style={styles.detailsScroll} contentContainerStyle={styles.details} testID="lab-details" accessibilityLiveRegion="polite" onScroll={onScroll} scrollEventThrottle={16}>
+    <View style={styles.details} testID="lab-details" accessibilityLiveRegion="polite">
       <View style={styles.detailsHeader}>
         <Text accessibilityRole="header" style={styles.detailsTitle}>{lab.name}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Tutup detail laboratorium"
@@ -144,7 +150,7 @@ function LabDetails({ lab, onClose }: { lab: LabLocation; onClose: () => void })
       <Text style={styles.status}>Radius presensi {Number.isFinite(lab.radiusMeters) && lab.radiusMeters > 0
         ? `${lab.radiusMeters} m` : 'belum tercatat'}</Text>
       <LabActivityPanel labId={lab.id} labName={lab.name} previousNames={lab.previousNames} legacyCourseName={lab.legacyCourseName} />
-    </ScrollView>
+    </View>
   );
 }
 
@@ -164,8 +170,9 @@ function LocationOption({ label, active, disabled = false, onPress }: { label: s
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
-  content: { flex: 1, padding: 16, gap: 12 },
-  map: { flex: 1, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.paleBlue },
+  scroll: { flex: 1 },
+  content: { padding: 16, paddingBottom: 112, gap: 12 },
+  map: { height: 320, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.paleBlue },
   zoomControls: { position: 'absolute', left: 10, top: 10, zIndex: 2, gap: 4 },
   zoomButton: {
     width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
@@ -173,7 +180,6 @@ const styles = StyleSheet.create({
   },
   zoomPressed: { backgroundColor: colors.paleBlue },
   zoomSymbol: { color: colors.navy, fontSize: 22, fontWeight: '800' },
-  detailsScroll: { flexGrow: 0, maxHeight: 230 },
   details: { padding: 12, gap: 3, backgroundColor: colors.white, borderColor: colors.line, borderWidth: 1, borderRadius: 16 },
   detailsHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 3 },
   detailsTitle: { flex: 1, color: colors.navy, fontSize: 17, fontWeight: '800' },
@@ -182,8 +188,8 @@ const styles = StyleSheet.create({
   status: { color: colors.muted },
   focusHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 },
   label: { color: colors.navy, fontWeight: '700' },
-  options: { gap: 8 },
-  option: { borderRadius: 12, backgroundColor: colors.white, paddingHorizontal: 12, paddingVertical: 10 },
+  options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  option: { borderRadius: 12, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, paddingHorizontal: 12, paddingVertical: 10 },
   locationError: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   locationMessage: { flex: 1, color: colors.muted },
   disabledOption: { opacity: 0.6 },
