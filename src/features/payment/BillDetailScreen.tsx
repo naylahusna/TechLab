@@ -16,15 +16,12 @@ import { CheckoutModal } from './CheckoutModal';
 import { paymentApi, paymentApiConfigured } from './client';
 import { useBillDetail } from './hooks';
 import {
-  attemptStatusTone,
   attendanceCorrectionReviewNotice,
   billArchiveNotice,
   billStatusTone,
   resolveBillCheckoutAction,
 } from './summary';
 import {
-  attemptStatusLabels,
-  billStatusExplanation,
   billStatusLabels,
   formatIdr,
   formatPaymentDateTime,
@@ -284,14 +281,6 @@ export function BillDetailScreen({ billId }: { billId: string }) {
                   </Text>
                 </View>
               )}
-              {!isLabAdmin && (
-                <View style={styles.statusExplanation}>
-                  <Text style={styles.statusExplanationLabel}>INFORMASI STATUS</Text>
-                  <Text accessibilityLiveRegion="polite" style={styles.copy}>
-                    {billStatusExplanation(bill.status, resource.cached)}
-                  </Text>
-                </View>
-              )}
               <View style={styles.metaBlock}>
                 {isLabAdmin ? (
                   <View style={styles.revenueRows}>
@@ -369,6 +358,20 @@ export function BillDetailScreen({ billId }: { billId: string }) {
               )}
             </View>
 
+            {!isLabAdmin && bill.status === 'paid' && (
+              <View style={styles.paidConfirmation}>
+                <View style={styles.paidCheck}>
+                  <Text style={styles.paidCheckText}>✓</Text>
+                </View>
+                <View style={styles.paidMessage}>
+                  <Text style={styles.paidTitle}>Pembayaran lunas</Text>
+                  <Text style={styles.paidDescription}>
+                    Pembayaran telah diverifikasi oleh server.
+                  </Text>
+                </View>
+              </View>
+            )}
+
             {!isLabAdmin && feedback && (
               <View
                 style={[
@@ -429,73 +432,6 @@ export function BillDetailScreen({ billId }: { billId: string }) {
               </View>
             )}
 
-            {!isLabAdmin && (
-              <View style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.eyebrow}>RIWAYAT PERCOBAAN PEMBAYARAN</Text>
-                  <View style={styles.attemptCount}>
-                    <Text style={styles.attemptCountText}>
-                      {resource.attempts.length} percobaan
-                    </Text>
-                  </View>
-                </View>
-                {resource.attempts.length === 0 ? (
-                  <View style={styles.noAttempts}>
-                    <Text style={styles.mutedCopy}>
-                      Belum ada percobaan checkout untuk tagihan ini.
-                    </Text>
-                  </View>
-                ) : (
-                  resource.attempts.map((attempt) => {
-                    const isSettledOrder = bill.paidOrderId === attempt.orderId;
-                    return (
-                      <View key={attempt.attemptId} style={styles.attemptRow}>
-                        <View style={styles.rowBetween}>
-                          <Text style={styles.attemptOrder} numberOfLines={1}>
-                            {attempt.orderId}
-                          </Text>
-                          <StatusChip
-                            label={attemptStatusLabels[attempt.status]}
-                            tone={attemptStatusTone(attempt.status)}
-                          />
-                        </View>
-                        <Text style={styles.meta}>
-                          {formatIdr(attempt.amountIdr)}
-                          {attempt.paymentType ? ` · ${attempt.paymentType}` : ''}
-                          {attempt.gatewayStatus ? ` · gateway: ${attempt.gatewayStatus}` : ''}
-                        </Text>
-                        <Text style={styles.meta}>
-                          Dibuat {formatPaymentDateTime(attempt.createdAt)}
-                          {attempt.paidAt
-                            ? ` · Lunas ${formatPaymentDateTime(attempt.paidAt)}`
-                            : attempt.status === 'pending' && attempt.expiresAt
-                              ? ` · Batas ${formatPaymentDateTime(attempt.expiresAt)}`
-                              : ''}
-                        </Text>
-                        {isSettledOrder && (
-                          <View style={styles.settledBadge}>
-                            <Text style={styles.settledTag}>Pelunasan resmi terverifikasi</Text>
-                          </View>
-                        )}
-                        {attempt.duplicatePayment && (
-                          <View style={styles.duplicateBadge}>
-                            <Text style={styles.duplicateTag}>
-                              Pembayaran ganda terverifikasi · perlu rekonsiliasi/refund
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-                    );
-                  })
-                )}
-                <View style={styles.footnoteCard}>
-                  <Text style={styles.footnote}>
-                    Pembayaran denda hanya melunasi tagihan dan tidak mengubah catatan presensi
-                    keterlambatan.
-                  </Text>
-                </View>
-              </View>
-            )}
           </>
         )}
       </ScrollView>
@@ -595,18 +531,28 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.9,
   },
-  statusExplanation: {
-    backgroundColor: colors.background,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: spacing.xs,
+  paidConfirmation: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: '#EFF7E8',
+    borderWidth: 1,
+    borderColor: '#D5E9C9',
+    borderRadius: radius.lg,
+    padding: spacing.lg,
   },
-  statusExplanationLabel: {
-    color: colors.muted,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+  paidCheck: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
+    backgroundColor: colors.success,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
+  paidCheckText: { color: colors.white, fontSize: 20, fontWeight: '800' },
+  paidMessage: { flex: 1, gap: spacing.xs },
+  paidTitle: { color: colors.success, fontSize: 15, fontWeight: '800' },
+  paidDescription: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   detailRows: { gap: 0 },
   detailRow: {
     flexDirection: 'row',
@@ -669,44 +615,4 @@ const styles = StyleSheet.create({
   },
   auditText: { color: colors.navy, fontSize: 12, lineHeight: 18, fontWeight: '600' },
   actions: { gap: spacing.md },
-  attemptRow: {
-    backgroundColor: colors.background,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  attemptOrder: { color: colors.navy, fontSize: 13, fontWeight: '700', flex: 1 },
-  attemptCount: {
-    backgroundColor: colors.paleBlue,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-  },
-  attemptCountText: { color: colors.blue, fontSize: 11, fontWeight: '700' },
-  noAttempts: {
-    backgroundColor: colors.background,
-    borderRadius: radius.md,
-    padding: spacing.md,
-  },
-  settledBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: colors.lime,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  settledTag: { color: colors.success, fontSize: 11, fontWeight: '800' },
-  duplicateBadge: {
-    backgroundColor: colors.peach,
-    borderRadius: radius.sm,
-    padding: spacing.sm,
-  },
-  duplicateTag: { color: colors.danger, fontSize: 11, fontWeight: '800' },
-  footnoteCard: {
-    backgroundColor: colors.lavender,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginTop: spacing.xs,
-  },
-  footnote: { color: colors.navy, fontSize: 12, lineHeight: 18 },
 });
