@@ -13,6 +13,8 @@ import {
   toPractitionerSessionDetail,
 } from '../src/features/practicum/session-view';
 import {
+  formatDateDisplay,
+  formatDateInput,
   formatDefaultScheduleLabel,
   getScheduleDuration,
   nextDateForWeekday,
@@ -631,6 +633,9 @@ test('schedule form helpers select weekdays and calculate minute-accurate durati
   assert.equal(getScheduleDuration('08:00', '08:00'), null);
   assert.equal(getScheduleDuration('09:00', '08:59'), null);
   assert.equal(getScheduleDuration('08:00', '25:00'), null);
+  assert.equal(formatDateDisplay('2026-12-03'), '03/12/2026');
+  assert.equal(formatDateDisplay('invalid'), 'invalid');
+  assert.equal(formatDateInput(Timestamp.fromDate(new Date(2026, 11, 3, 8, 0))), '2026-12-03');
 });
 
 test('practitioner session detail includes startsAt and endsAt for attendance window checks', () => {

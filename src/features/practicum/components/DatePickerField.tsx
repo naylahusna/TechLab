@@ -3,6 +3,7 @@ import { Modal, Pressable, StyleSheet, View } from 'react-native';
 
 import { Text } from '../../../components/Text';
 import { colors, fontWeights, radius, spacing, typography } from '../theme';
+import { formatDateDisplay } from '../date-input';
 
 type DatePickerFieldProps = {
   label: string;
@@ -110,7 +111,7 @@ export function DatePickerField({
       <Text style={styles.label}>{label}</Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label}${value ? `, ${value}` : ''}`}
+        accessibilityLabel={`${label}${value ? `, ${formatDateDisplay(value)}` : ''}`}
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={openPicker}
@@ -121,7 +122,7 @@ export function DatePickerField({
         ]}
       >
         <Text style={value ? styles.value : styles.placeholder}>
-          {value || 'Pilih tanggal'}
+          {value ? formatDateDisplay(value) : 'Pilih tanggal'}
         </Text>
         <Text style={styles.calendarIcon}>▣</Text>
       </Pressable>
