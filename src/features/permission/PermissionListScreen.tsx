@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Redirect, useRouter } from 'expo-router';
 import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { AppPage } from '../../components/AppPage';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarScroll } from '../../core/tab-bar-scroll';
+import { ScreenHeader } from '../practitioner/components/ScreenHeader';
+import { initialsFor } from '../practicum/profile-view';
 import { ActionButton } from '../../components/ActionButton';
 import { Text } from '../../components/Text';
-import { useTabBarScroll } from '../../core/tab-bar-scroll';
 import { routeRedirectForRole } from '../../core/navigation';
 import { useAuth } from '../auth/AuthProvider';
 import { EmptyState, ErrorState, LoadingState } from '../practicum/components/StateViews';
@@ -37,8 +39,9 @@ export function PermissionListPanel({
   resource: PermissionListResource;
   embedded?: boolean;
 }) {
-  const onScroll = useTabBarScroll();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const onScroll = useTabBarScroll();
   const { profile } = useAuth();
   const assistant = profile?.role === 'asisten';
   const [filter, setFilter] = useState('all');
@@ -67,16 +70,16 @@ export function PermissionListPanel({
   const activePickerValue = pickerTarget === 'class' ? classId : sessionId;
   const body = (
     <>
-      <View style={ui.wrap}>
+      <View style={styles.statsRow}>
         {(['pending', 'approved', 'rejected'] as const).map((status, index) => (
           <View
             key={status}
             style={[
-              ui.stat,
+              styles.statCard,
               { backgroundColor: [colors.lavender, colors.lime, colors.peach][index] },
             ]}
           >
-            <Text style={ui.statValue}>
+            <Text style={styles.statValue}>
               {resource.status === 'ready'
                 ? resource.data.filter((item) => item.status === status).length
                 : '—'}
@@ -92,12 +95,14 @@ export function PermissionListPanel({
           testID="permission-new"
         />
       )}
-      <View style={ui.card}>
+      <View style={styles.folderShell}>
+      <View pointerEvents="none" accessible={false} style={styles.folderTab} />
+      <View style={[ui.card, styles.folderCard]}>
         <Text style={ui.eyebrow}>{assistant ? 'PENGAJUAN DARI KELASMU' : 'PENGAJUAN SAYA'}</Text>
         <TextInput
           accessibilityLabel="Cari pengajuan izin"
           placeholder={assistant ? 'Cari nama, NIM, kelas, atau sesi…' : 'Cari kelas atau sesi…'}
-          style={ui.input}
+          style={[ui.input, styles.searchInput]}
           value={search}
           onChangeText={setSearch}
         />
@@ -153,6 +158,7 @@ export function PermissionListPanel({
           </View>
         )}
       </View>
+      </View>
       {resource.status === 'ready' && <Text accessibilityLiveRegion="polite" style={ui.meta}>
         Menampilkan {items.length} dari {resource.data.length} pengajuan dalam cakupanmu.
       </Text>}
@@ -182,24 +188,26 @@ export function PermissionListPanel({
       )}
       {resource.status === 'ready' &&
         items.map((item) => (
+          <View key={item.id} style={styles.folderShell}>
+            <View pointerEvents="none" accessible={false} style={styles.folderTab} />
           <Pressable
-            key={item.id}
             accessibilityRole="button"
             accessibilityLabel={`Detail izin ${item.studentName} ${item.sessionTitle}`}
             onPress={() => router.push(`/izin/${item.id}`)}
-            style={({ pressed }) => [ui.card, pressed && { opacity: 0.8 }]}
+            style={({ pressed }) => [ui.card, styles.folderCard, pressed && { opacity: 0.8 }]}
           >
-            <View style={ui.row}>
-              <Text style={[ui.eyebrow, { flex: 1 }]}>{item.className}</Text>
+            <View style={styles.cardHeading}>
+              <Text style={styles.classLabel}>{item.className}</Text>
               <PermissionBadge status={item.status} />
             </View>
-            <Text style={ui.heading}>{item.sessionTitle}</Text>
+            <Text style={styles.sessionTitle}>{item.sessionTitle}</Text>
             {assistant && (
-              <Text style={ui.copy}>
-                {item.studentName} · {item.studentNumber}
-              </Text>
+              <View style={styles.studentBlock}>
+                <Text style={styles.studentName}>{item.studentName}</Text>
+                <Text style={ui.meta}>NIM / ID · {item.studentNumber}</Text>
+              </View>
             )}
-            <Text style={ui.copy} numberOfLines={2}>
+            <Text style={[ui.copy, assistant && styles.reasonPreview]} numberOfLines={2}>
               {item.reason}
             </Text>
             {!assistant && (
@@ -229,11 +237,12 @@ export function PermissionListPanel({
               </Text>
             )}
             {item.decidedAt && <Text style={ui.meta}>Diputuskan {dateTime(item.decidedAt)}</Text>}
-            <View style={ui.row}>
-              <Text style={[ui.meta, { flex: 1 }]}>{dateTime(item.createdAt)}</Text>
+            <View style={styles.cardFooter}>
+              <Text style={[ui.meta, { flexShrink: 1 }]}>{dateTime(item.createdAt)}</Text>
               <Text style={ui.link}>Lihat detail ↗</Text>
             </View>
           </Pressable>
+          </View>
         ))}
       <Modal
         visible={pickerTarget !== null}
@@ -303,33 +312,64 @@ export function PermissionListPanel({
 
   if (embedded) {
     return (
-      <ScrollView
-        contentContainerStyle={styles.embeddedContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        onScroll={onScroll}
-        scrollEventThrottle={16}
-      >
-        {body}
-      </ScrollView>
+      <View style={styles.embeddedContent}>{body}</View>
     );
   }
 
   return (
-    <AppPage
-      title={assistant ? 'Ruang pemeriksaan izin.' : 'Ada halangan? Kabari di sini.'}
-      subtitle={
-        assistant
-          ? 'Tinjau alasan praktikan dan tentukan keputusanmu. AI hanya membantu, kamu yang memutuskan.'
-          : 'Ajukan izin dan pantau keputusan asisten, tanpa harus menebak-nebak.'
-      }
-    >
-      {body}
-    </AppPage>
+    <View style={styles.screen}>
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: 74 + insets.bottom + 20 }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+      >
+        <ScreenHeader
+          title={assistant ? 'Pemeriksaan Izin' : 'Pengajuan Izin'}
+          subtitle={assistant
+            ? 'Tinjau pengajuan dari kelasmu. Keputusan akhir tetap di tanganmu.'
+            : 'Ajukan izin dan pantau keputusan asisten.'}
+          roleLabel={assistant ? 'Asprak' : 'Praktikan'}
+          greeting={profile?.name}
+          initials={profile ? initialsFor(profile.name) : undefined}
+        />
+        <View style={styles.pageContent}>{body}</View>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  pageContent: { width: '100%', maxWidth: 720, alignSelf: 'center', padding: 16, gap: 16 },
+  statsRow: { flexDirection: 'row', gap: 8 },
+  statCard: { flex: 1, minWidth: 0, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 16, gap: 4 },
+  statValue: { fontSize: 26, lineHeight: 32, color: colors.navy, fontWeight: '800' },
+  searchInput: { fontSize: 14 },
+  cardHeading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
+  classLabel: { flexGrow: 1, flexShrink: 1, flexBasis: '60%', color: colors.blue, fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  sessionTitle: { color: colors.navy, fontSize: 19, lineHeight: 26, fontWeight: '800' },
+  studentBlock: { gap: 3 },
+  studentName: { color: colors.navy, fontSize: 14, lineHeight: 20, fontWeight: '700' },
+  reasonPreview: { backgroundColor: colors.background, padding: 12, borderRadius: 12, fontSize: 13, lineHeight: 21 },
+  cardFooter: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 12 },
+  folderShell: {
+    position: 'relative',
+    marginTop: 8,
+    paddingTop: 7,
+  },
+  folderTab: {
+    position: 'absolute',
+    top: 0,
+    left: 18,
+    width: 88,
+    height: 17,
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    backgroundColor: '#D9F58A',
+  },
+  folderCard: { borderRadius: 22, padding: 18 },
   embeddedContent: {
     paddingHorizontal: 16,
     paddingTop: 12,

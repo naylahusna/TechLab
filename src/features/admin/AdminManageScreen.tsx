@@ -62,8 +62,8 @@ function AdminManageContent({ profileName }: { profileName: string }) {
       ? buildClassHeaderSummary(classesResource.classes)
       : undefined;
 
-  return (
-    <View style={styles.screen}>
+  const scrollHeader = (
+    <>
       <ScreenHeader
         title={isUsersSegment ? 'Kelola Pengguna' : 'Kelola Kelas'}
         subtitle={
@@ -146,7 +146,11 @@ function AdminManageContent({ profileName }: { profileName: string }) {
           </Pressable>
         </View>
       </View>
+    </>
+  );
 
+  return (
+    <View style={styles.screen}>
       <View style={styles.contentArea}>
         {isUsersSegment ? (
           <AdminUsersPanel
@@ -155,9 +159,10 @@ function AdminManageContent({ profileName }: { profileName: string }) {
             onClassesChanged={classesResource.reload}
             initialShowImport={autoOpenImport}
             embedded
+            scrollHeader={scrollHeader}
           />
         ) : (
-          <ClassListPanel resource={classesResource} embedded />
+          <ClassListPanel resource={classesResource} embedded scrollHeader={scrollHeader} />
         )}
       </View>
     </View>

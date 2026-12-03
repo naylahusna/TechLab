@@ -18,6 +18,8 @@ export function AssistantSessionCard({
   const tone = getSessionStatusTone(session.status);
 
   return (
+    <View style={styles.folderShell}>
+      <View pointerEvents="none" accessible={false} style={styles.folderTab} />
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Sesi ${session.practicalName}, ${session.meetingLabel}`}
@@ -31,44 +33,49 @@ export function AssistantSessionCard({
 
       <Text style={styles.title}>{session.practicalName}</Text>
 
-      <View style={styles.metaContainer}>
-        <View style={styles.metaRow}>
-          <Text style={styles.metaLabel}>Kelas & Lab:</Text>
-          <Text style={styles.metaValue}>
-            {session.className} · {session.lab}
-          </Text>
-        </View>
+      <View style={styles.locationGroup}>
+        <Text style={styles.locationText}>{session.className}</Text>
+        <Text style={styles.locationText}>{session.lab}</Text>
+      </View>
 
-        <View style={styles.metaRow}>
-          <Text style={styles.metaLabel}>Waktu:</Text>
-          <Text style={styles.metaValue}>
-            {session.dateLabel}, {session.timeRangeLabel}
-          </Text>
+      <View style={styles.scheduleBox}>
+        <View style={styles.scheduleColumn}>
+          <Text style={styles.metaLabel}>TANGGAL</Text>
+          <Text style={styles.metaValue}>{session.dateLabel}</Text>
         </View>
-
-        <View style={styles.metaRow}>
-          <Text style={styles.metaLabel}>Peserta:</Text>
-          <Text style={styles.metaValue}>
-            {session.studentCount} praktikan terdaftar
-          </Text>
+        <View style={styles.scheduleColumn}>
+          <Text style={styles.metaLabel}>WAKTU</Text>
+          <Text style={styles.metaValue}>{session.timeRangeLabel}</Text>
         </View>
+      </View>
+      <View style={styles.participantPill}>
+        <Text style={styles.participantText}>{session.studentCount} praktikan terdaftar</Text>
       </View>
 
       <View style={styles.footerRow}>
         <Text style={styles.actionPrompt}>Kelola sesi praktikum →</Text>
       </View>
     </Pressable>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  folderShell: { position: 'relative', marginTop: 8, paddingTop: 7 },
+  folderTab: { position: 'absolute', top: 0, left: 18, width: 88, height: 17, borderTopLeftRadius: 10, borderTopRightRadius: 10, backgroundColor: '#D9F58A' },
+  locationGroup: { gap: 3 },
+  locationText: { color: colors.textMuted, fontSize: 13, lineHeight: 19 },
+  scheduleBox: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, backgroundColor: colors.primarySoft, borderRadius: 12, padding: 12 },
+  scheduleColumn: { flexGrow: 1, flexBasis: 110, gap: 4 },
+  participantPill: { alignSelf: 'flex-start', borderRadius: radius.sm, backgroundColor: colors.background, paddingHorizontal: 10, paddingVertical: 6 },
+  participantText: { color: colors.textMuted, fontSize: 12, lineHeight: 18, fontWeight: fontWeights.semibold },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: spacing.lg,
-    gap: spacing.sm,
+    padding: spacing.xl,
+    gap: spacing.md,
   },
   pressed: {
     opacity: 0.85,
@@ -76,12 +83,17 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
   meeting: {
-    fontSize: typography.secondary,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: '60%',
+    fontSize: typography.caption,
+    lineHeight: 18,
     fontWeight: fontWeights.bold,
     color: colors.primary,
     textTransform: 'uppercase',
@@ -93,25 +105,18 @@ const styles = StyleSheet.create({
     color: colors.text,
     lineHeight: 26,
   },
-  metaContainer: {
-    gap: spacing.xs,
-    paddingVertical: spacing.xs,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
   metaLabel: {
-    fontSize: typography.secondary,
+    fontSize: 10,
+    lineHeight: 15,
+    letterSpacing: 0.6,
+    fontWeight: fontWeights.bold,
     color: colors.textMuted,
-    minWidth: 80,
   },
   metaValue: {
     fontSize: typography.secondary,
-    fontWeight: fontWeights.medium,
+    lineHeight: 20,
+    fontWeight: fontWeights.semibold,
     color: colors.text,
-    flex: 1,
   },
   footerRow: {
     marginTop: spacing.xs,

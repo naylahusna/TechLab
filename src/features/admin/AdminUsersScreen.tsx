@@ -1,5 +1,5 @@
 import { Redirect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -221,12 +221,14 @@ export function AdminUsersPanel({
   onClassesChanged,
   initialShowImport = false,
   embedded = false,
+  scrollHeader,
 }: {
   resource: AdminUsersResource;
   classes?: readonly PracticumClass[];
   onClassesChanged?: () => void;
   initialShowImport?: boolean;
   embedded?: boolean;
+  scrollHeader?: ReactNode;
 }) {
   const router = useRouter();
   const { profile } = useAuth();
@@ -421,6 +423,7 @@ export function AdminUsersPanel({
         onScroll={onScroll}
         scrollEventThrottle={16}
       >
+        {scrollHeader ? <View style={styles.scrollHeader}>{scrollHeader}</View> : null}
         <View style={styles.card}>
           <ActionButton
             title={showCourseImport ? 'Tutup Import CSV' : '+ Import Asprak (CSV)'}
@@ -497,7 +500,6 @@ export function AdminUsersPanel({
             </View>
           )}
         </View>
-
         <View style={styles.searchCard}>
           <FormField label="Cari nama atau NIM / ID" value={query} onChangeText={setQuery} />
           <View style={styles.filters}>
@@ -1029,6 +1031,7 @@ const cardShadow = {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   panel: { flex: 1 },
+  scrollHeader: { marginHorizontal: -spacing.lg, marginTop: -spacing.md },
   scroll: { flex: 1 },
   content: {
     paddingHorizontal: spacing.lg,
@@ -1166,28 +1169,33 @@ const styles = StyleSheet.create({
   },
   userCard: {
     backgroundColor: colors.white,
-    borderRadius: radius.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: colors.line,
-    padding: spacing.lg,
-    gap: spacing.sm,
+    padding: spacing.xl,
+    gap: spacing.md,
     ...cardShadow,
   },
   userHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    gap: spacing.sm,
+    gap: spacing.md,
   },
   userLeft: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: '65%',
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.md,
   },
   avatar: {
-    width: 38,
-    height: 38,
+    width: 42,
+    height: 42,
+    flexShrink: 0,
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1196,9 +1204,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
   },
-  userIdentity: { flex: 1, gap: 2 },
-  name: { fontSize: 16, color: colors.navy, fontWeight: '700', lineHeight: 22 },
-  detail: { color: colors.muted, fontSize: 13 },
+  userIdentity: { flex: 1, minWidth: 0, gap: 4 },
+  name: { fontSize: 16, color: colors.navy, fontWeight: '800', lineHeight: 23 },
+  detail: { color: colors.muted, fontSize: 12, lineHeight: 18 },
+  folderShell: { position: 'relative', marginTop: 8, paddingTop: 7 },
+  folderTab: { position: 'absolute', top: 0, left: 18, width: 88, height: 17, borderTopLeftRadius: 10, borderTopRightRadius: 10, backgroundColor: '#D9F58A' },
   reasonNote: {
     color: colors.muted,
     fontSize: 13,

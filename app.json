@@ -32,7 +32,13 @@
           "resizeMode": "contain"
         }
       ],
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "largeIcon": "./assets/techlab-browser-favicon.png",
+          "color": "#EAFCAD"
+        }
+      ],
       "expo-router",
       "expo-status-bar",
       [

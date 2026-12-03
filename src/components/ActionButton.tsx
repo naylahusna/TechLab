@@ -9,6 +9,7 @@ type Props = {
   disabled?: boolean;
   busy?: boolean;
   secondary?: boolean;
+  secondaryBlue?: boolean;
   danger?: boolean;
   testID?: string;
 };
@@ -19,6 +20,7 @@ export function ActionButton({
   disabled = false,
   busy = false,
   secondary = false,
+  secondaryBlue = false,
   danger = false,
   testID,
 }: Props) {
@@ -33,6 +35,7 @@ export function ActionButton({
       style={({ pressed }) => [
         styles.button,
         secondary && styles.secondary,
+        secondaryBlue && styles.secondaryBlue,
         danger && styles.danger,
         (disabled || busy) && styles.disabled,
         pressed && styles.pressed,
@@ -45,6 +48,7 @@ export function ActionButton({
           style={[
             styles.label,
             secondary && styles.secondaryLabel,
+          secondaryBlue && styles.secondaryBlueLabel,
             danger && styles.dangerLabel,
             disabled && styles.disabledLabel,
           ]}
@@ -66,11 +70,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   secondary: { backgroundColor: colors.lime, borderWidth: 1, borderColor: '#DBEEA0' },
+  secondaryBlue: { backgroundColor: colors.blue, borderWidth: 1, borderColor: colors.blue },
   danger: { backgroundColor: colors.danger, borderWidth: 1, borderColor: colors.danger },
   disabled: { backgroundColor: colors.disabled, borderColor: colors.disabled },
   pressed: { opacity: 0.75 },
   label: { fontSize: 15, fontWeight: '700', color: colors.white, textAlign: 'center' },
   secondaryLabel: { color: colors.navy },
+  secondaryBlueLabel: { color: colors.white },
   dangerLabel: { color: colors.white },
   disabledLabel: { color: colors.muted },
 });
