@@ -256,6 +256,18 @@ export function CheckoutWebView({ redirectUrl, onReturnDetected }: Props) {
     SIMULATOR_PRESETS.find((item) => item.key === simulatorPreset) ?? SIMULATOR_PRESETS[0];
 
   useEffect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => setLoading(false), 12_000);
+    return () => clearTimeout(timer);
+  }, [loading, reloadKey]);
+
+  useEffect(() => {
+    if (!simLoading) return;
+    const timer = setTimeout(() => setSimLoading(false), 12_000);
+    return () => clearTimeout(timer);
+  }, [simLoading, activePreset.url]);
+
+  useEffect(() => {
     if (activeTab === 'simulator' && simulatorPreset === 'qris' && detectedQrisUrl) {
       simWebViewRef.current?.injectJavaScript(buildQrisAutofillScript(detectedQrisUrl));
     }
@@ -402,7 +414,11 @@ export function CheckoutWebView({ redirectUrl, onReturnDetected }: Props) {
           }}
           startInLoadingState={false}
           onLoadStart={() => setLoading(true)}
+          onLoadProgress={({ nativeEvent }) => {
+            if (nativeEvent.progress >= 1) setLoading(false);
+          }}
           onLoadEnd={() => setLoading(false)}
+          onHttpError={() => setLoading(false)}
           onError={() => {
             setLoading(false);
             setLoadError(true);
@@ -485,12 +501,17 @@ export function CheckoutWebView({ redirectUrl, onReturnDetected }: Props) {
               javaScriptEnabled
               domStorageEnabled
               onLoadStart={() => setSimLoading(true)}
+              onLoadProgress={({ nativeEvent }) => {
+                if (nativeEvent.progress >= 1) setSimLoading(false);
+              }}
               onLoadEnd={() => {
                 setSimLoading(false);
                 if (simulatorPreset === 'qris' && detectedQrisUrl) {
                   simWebViewRef.current?.injectJavaScript(buildQrisAutofillScript(detectedQrisUrl));
                 }
               }}
+              onHttpError={() => setSimLoading(false)}
+              onError={() => setSimLoading(false)}
               onShouldStartLoadWithRequest={(request) =>
                 isAllowedMidtransCheckoutUrl(request.url)
               }

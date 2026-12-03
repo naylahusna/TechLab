@@ -1743,6 +1743,11 @@ test('unified Vercel server exposes /healthz, /api/attendance, /api/asprak-assig
   });
   const baseUrl = `http://127.0.0.1:${srv.address().port}`;
   try {
+    const root = await (await fetch(`${baseUrl}/`)).json();
+    assert.equal(root.ok, true);
+    assert.equal(root.service, 'techlab-payment-sandbox');
+    assert.equal(root.healthz, '/healthz');
+
     const health = await (await fetch(`${baseUrl}/healthz`)).json();
     assert.equal(health.ok, true);
     assert.equal(health.attendanceConfigured, true);

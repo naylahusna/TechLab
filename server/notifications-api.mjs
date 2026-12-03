@@ -142,29 +142,31 @@ export async function sendBestEffortPushForNotice({
 }) {
   if (!pushSender || !tokenDocs.length) return 'no-device';
   let accepted = 0;
-  for (const tokenDoc of tokenDocs) {
-    try {
-      const liveToken = await db.doc(`userPushTokens/${tokenDoc.id}`).get();
-      if (!liveToken.exists || liveToken.data()?.uid !== uid) continue;
-      const result = await pushSender({
-        uid,
-        token: tokenDoc.id,
-        title: notice.title,
-        body: notice.body,
-        path: notice.path,
-        source: notice.source ?? null,
-        actionId: notice.actionId ?? null,
-        version: notice.version ?? null,
-      });
-      if (result?.status === 'ok') {
-        accepted += 1;
-      } else if (result?.details?.error === 'DeviceNotRegistered') {
-        await db.doc(`userPushTokens/${tokenDoc.id}`).delete().catch(() => {});
+  await Promise.allSettled(
+    tokenDocs.map(async (tokenDoc) => {
+      try {
+        const liveToken = await db.doc(`userPushTokens/${tokenDoc.id}`).get();
+        if (!liveToken.exists || liveToken.data()?.uid !== uid) return;
+        const result = await pushSender({
+          uid,
+          token: tokenDoc.id,
+          title: notice.title,
+          body: notice.body,
+          path: notice.path,
+          source: notice.source ?? null,
+          actionId: notice.actionId ?? null,
+          version: notice.version ?? null,
+        });
+        if (result?.status === 'ok') {
+          accepted += 1;
+        } else if (result?.details?.error === 'DeviceNotRegistered') {
+          await db.doc(`userPushTokens/${tokenDoc.id}`).delete().catch(() => {});
+        }
+      } catch (error) {
+        logger.warn?.(`[notifications-push] gagal kirim push ke ${uid}: ${error?.message ?? 'unknown-error'}`);
       }
-    } catch (error) {
-      logger.warn?.(`[notifications-push] gagal kirim push ke ${uid}: ${error?.message ?? 'unknown-error'}`);
-    }
-  }
+    }),
+  );
   const nextDelivery = accepted > 0 ? 'accepted' : 'failed';
   await inboxRef.update({ delivery: nextDelivery }).catch(() => {});
   return nextDelivery;
