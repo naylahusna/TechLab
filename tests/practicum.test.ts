@@ -37,6 +37,7 @@ import {
   validateParticipantInput,
   validateScheduleInput,
   validateScheduleNotInPast,
+  validateScheduleEndNotInPast,
   validateSessionOpenWindow,
 } from '../src/features/practicum/validation';
 
@@ -615,6 +616,28 @@ test('schedule time helpers restrict schedules to future times between 07:00 and
     /masa lalu/i,
   );
   assert.doesNotThrow(() => validateScheduleNotInPast(new Date(2026, 10, 20, 21, 0, 0), now));
+});
+
+test('ongoing schedule edits retain only their original start while new schedules reject past starts', () => {
+  const now = new Date(2026, 11, 3, 10, 30);
+  const originalStart = new Date(2026, 11, 3, 10, 0);
+  const originalEnd = new Date(2026, 11, 3, 12, 0);
+  const edited = validateScheduleInput({
+    classId: 'class-1', title: 'Judul diperbaiki', location: 'Lab B',
+    startAt: originalStart, endAt: originalEnd,
+  });
+  assert.doesNotThrow(() => validateScheduleNotInPast(edited.startAt, now, originalStart));
+  assert.doesNotThrow(() => validateScheduleEndNotInPast(edited.endAt, now));
+  assert.throws(() => validateScheduleNotInPast(originalStart, now), /masa lalu/);
+  assert.throws(() => validateScheduleNotInPast(new Date(2026, 11, 3, 10, 15), now, originalStart), /masa lalu/);
+  assert.throws(() => validateScheduleEndNotInPast(new Date(2026, 11, 3, 10, 20), now), /masih akan datang/);
+
+  const choices = getAvailableStartTimes('2026-12-03', now, originalStart);
+  assert.ok(choices.includes('10:00'));
+  assert.ok(!choices.includes('10:15'));
+  assert.ok(choices.includes('10:31'));
+  assert.ok(!getAvailableStartTimes('2026-12-04', now, originalStart).includes('06:59'));
+  assert.deepEqual(getAvailableStartTimes('2026-12-02', now, originalStart), []);
 });
 
 test('schedule form helpers select weekdays and calculate minute-accurate durations', () => {

@@ -79,6 +79,8 @@ type BillDetailResource = {
   status: 'loading' | 'ready' | 'error';
   bill: PaymentBill | null;
   attempts: PaymentAttempt[];
+  attemptsStatus: 'loading' | 'ready' | 'error';
+  attemptsError: string | null;
   cached: boolean;
   error: string | null;
   retry: () => void;
@@ -98,6 +100,8 @@ export function useBillDetail(billId: string): BillDetailResource {
   } | null>(null);
   const [attemptsSnapshot, setAttemptsSnapshot] = useState<{
     key: string;
+    status: 'ready' | 'error';
+    error: string | null;
     data: PaymentAttempt[];
     cached: boolean;
   } | null>(null);
@@ -125,10 +129,15 @@ export function useBillDetail(billId: string): BillDetailResource {
       uid,
       isLabAdmin,
       (attempts, cached) => {
-        setAttemptsSnapshot({ key, data: attempts, cached });
+        setAttemptsSnapshot({ key, data: attempts, cached, status: 'ready', error: null });
       },
-      () => {
-        // Attempt history is supplemental; bill status card still renders cleanly if query fails.
+      (error) => {
+        // Keep the bill usable, but distinguish a failed history query from an empty history.
+        setAttemptsSnapshot((previous) => ({
+          key, status: 'error', error: firestoreErrorMessage(error),
+          data: previous?.key === key ? previous.data : [],
+          cached: previous?.key === key ? previous.cached : false,
+        }));
       },
     );
     return () => {
@@ -139,17 +148,19 @@ export function useBillDetail(billId: string): BillDetailResource {
 
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
   if (!uid || !billId) {
-    return { status: 'ready', bill: null, attempts: [], cached: false, error: null, retry };
+    return { status: 'ready', bill: null, attempts: [], attemptsStatus: 'ready', attemptsError: null, cached: false, error: null, retry };
   }
   const currentAttempts =
     attemptsSnapshot && attemptsSnapshot.key === activeKey
       ? attemptsSnapshot
-      : { data: [], cached: false };
+      : { data: [], cached: false, status: 'loading' as const, error: null };
   if (!billSnapshot || billSnapshot.key !== activeKey) {
     return {
       status: 'loading',
       bill: null,
       attempts: currentAttempts.data,
+      attemptsStatus: currentAttempts.status,
+      attemptsError: currentAttempts.error,
       cached: currentAttempts.cached,
       error: null,
       retry,
@@ -159,6 +170,8 @@ export function useBillDetail(billId: string): BillDetailResource {
     status: billSnapshot.status,
     bill: billSnapshot.data,
     attempts: currentAttempts.data,
+    attemptsStatus: currentAttempts.status,
+    attemptsError: currentAttempts.error,
     cached: billSnapshot.cached || currentAttempts.cached,
     error: billSnapshot.error,
     retry,

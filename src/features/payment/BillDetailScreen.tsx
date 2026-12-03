@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ActionButton } from '../../components/ActionButton';
+import { StatusChip } from '../../components/StatusChip';
 import { Text } from '../../components/Text';
 import { getFirebaseFirestore } from '../../services/firebase/firestore';
 import { colors, radius, spacing } from '../../theme/tokens';
@@ -15,6 +16,7 @@ import { CheckoutModal } from './CheckoutModal';
 import { paymentApi, paymentApiConfigured } from './client';
 import { useBillDetail } from './hooks';
 import {
+  attemptStatusTone,
   attendanceCorrectionReviewNotice,
   billArchiveNotice,
   resolveBillCheckoutAction,
@@ -132,6 +134,7 @@ export function BillDetailScreen({ billId }: { billId: string }) {
   const [busyAction, setBusyAction] = useState<'checkout' | 'reconcile' | null>(null);
   const [feedback, setFeedback] = useState<{ tone: 'info' | 'success' | 'error'; text: string } | null>(null);
   const [payerLookup, setPayerLookup] = useState<PayerLookup | null>(null);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
 
   const actionGuard = useRef(false);
   const mounted = useRef(true);
@@ -546,6 +549,58 @@ export function BillDetailScreen({ billId }: { billId: string }) {
               </View>
             )}
 
+            {!isLabAdmin && (
+              <View style={styles.card}>
+                <Pressable
+                  testID="payment-history-toggle"
+                  accessibilityRole="button"
+                  accessibilityLabel="Riwayat percobaan pembayaran"
+                  accessibilityState={{ expanded: historyExpanded }}
+                  onPress={() => setHistoryExpanded((expanded) => !expanded)}
+                  style={styles.historyToggle}
+                >
+                  <View style={styles.historyHeading}>
+                    <Text style={styles.heading}>Riwayat percobaan pembayaran</Text>
+                    <Text style={styles.meta}>
+                      {resource.attemptsStatus === 'loading'
+                        ? 'Memuat riwayat…'
+                        : resource.attemptsStatus === 'error'
+                          ? 'Riwayat belum dapat dimuat'
+                          : `${resource.attempts.length} percobaan`}
+                    </Text>
+                  </View>
+                  <Text style={styles.historyChevron}>{historyExpanded ? '−' : '+'}</Text>
+                </Pressable>
+                {historyExpanded && (
+                  <>
+                    {resource.attemptsStatus === 'loading' && <LoadingState message="Memuat riwayat pembayaran…" />}
+                    {resource.attemptsStatus === 'error' && (
+                      <ErrorState message={resource.attemptsError ?? 'Riwayat pembayaran gagal dimuat.'} onRetry={resource.retry} />
+                    )}
+                    {resource.attemptsStatus === 'ready' && resource.attempts.length === 0 && (
+                      <Text style={styles.meta}>Belum ada percobaan checkout untuk tagihan ini.</Text>
+                    )}
+                    {resource.cached && <Text style={styles.meta}>Riwayat tersimpan di perangkat. Sambungkan internet untuk memastikan status terbaru.</Text>}
+                    {resource.attempts.map((attempt) => (
+                      <View key={attempt.attemptId} style={styles.attemptRow}>
+                        <View style={styles.historyToggle}>
+                          <Text selectable style={styles.attemptOrder}>{attempt.orderId}</Text>
+                          <StatusChip label={attemptStatusLabels[attempt.status]} tone={attemptStatusTone(attempt.status)} />
+                        </View>
+                        <Text style={styles.copy}>{formatIdr(attempt.amountIdr)}{attempt.paymentType ? ` · ${attempt.paymentType}` : ''}</Text>
+                        <Text style={styles.meta}>Dibuat {formatPaymentDateTime(attempt.createdAt)}</Text>
+                        {attempt.expiresAt && <Text style={styles.meta}>Batas pembayaran {formatPaymentDateTime(attempt.expiresAt)}</Text>}
+                        {attempt.paidAt && <Text style={styles.meta}>Lunas {formatPaymentDateTime(attempt.paidAt)}</Text>}
+                        {attempt.gatewayStatus && <Text style={styles.meta}>Status gateway: {attempt.gatewayStatus}</Text>}
+                        {bill.paidOrderId === attempt.orderId && <Text style={styles.settledTag}>Pelunasan resmi terverifikasi</Text>}
+                        {attempt.duplicatePayment && <Text style={styles.duplicateTag}>Pembayaran ganda terverifikasi · hubungi pengelola untuk rekonsiliasi/refund.</Text>}
+                      </View>
+                    ))}
+                    <Text style={styles.meta}>Pembayaran denda tidak mengubah catatan keterlambatan presensi.</Text>
+                  </>
+                )}
+              </View>
+            )}
           </>
         )}
       </ScrollView>
@@ -555,6 +610,14 @@ export function BillDetailScreen({ billId }: { billId: string }) {
 }
 
 const styles = StyleSheet.create({
+  historyToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  historyHeading: { flex: 1, gap: 4 },
+  historyChevron: { color: colors.blue, fontSize: 24, fontWeight: '700' },
+  meta: { color: colors.muted, fontSize: 12, lineHeight: 18 },
+  attemptRow: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 14, gap: 6 },
+  attemptOrder: { flex: 1, color: colors.navy, fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  settledTag: { color: colors.success, fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  duplicateTag: { color: colors.danger, fontSize: 12, lineHeight: 18, fontWeight: '700' },
   screen: { flex: 1, backgroundColor: colors.background },
   content: {
     padding: spacing.lg,

@@ -71,6 +71,7 @@ export function ScheduleFormScreen({
   const [courseSettingsLoaded, setCourseSettingsLoaded] = useState(false);
   const [originalLocation, setOriginalLocation] = useState('');
   const [originalLabId, setOriginalLabId] = useState<string>();
+  const [originalStartAt, setOriginalStartAt] = useState<Date>();
   const [rosterLabName, setRosterLabName] = useState('');
   const [defaultScheduleLabel, setDefaultScheduleLabel] = useState('');
   const [labOptions, setLabOptions] = useState<LabLocation[]>([]);
@@ -122,9 +123,10 @@ export function ScheduleFormScreen({
         course.defaultStartTime &&
         course.defaultEndTime
       ) {
+        // New meetings must start in the future, including suggestions from a class routine.
         const suggestedDate = nextDefaultScheduleDate(
           course.defaultWeekday,
-          course.defaultEndTime,
+          course.defaultStartTime,
           existingSchedules.map((entry) => entry.startAt.toDate()),
           new Date(),
         );
@@ -175,7 +177,7 @@ export function ScheduleFormScreen({
   const minSelectableDate = getMinScheduleDate(now);
   const selectedWeekday = weekdayForDate(date);
   const duration = getScheduleDuration(startTime, endTime);
-  const availableStartTimes = getAvailableStartTimes(date, now);
+  const availableStartTimes = getAvailableStartTimes(date, now, mode === 'edit' ? originalStartAt : undefined);
   const availableEndTimes = getAvailableEndTimes(date, startTime, now);
   const validTimeInputs =
     Boolean(parseDateTime('2000-01-01', startTime)) &&
@@ -183,7 +185,7 @@ export function ScheduleFormScreen({
 
   function handleDateChange(nextDate: string) {
     setDate(nextDate);
-    const nextStartTimes = getAvailableStartTimes(nextDate, now);
+    const nextStartTimes = getAvailableStartTimes(nextDate, now, mode === 'edit' ? originalStartAt : undefined);
     setStartTime((current) => nextStartTimes.includes(current) ? current : '');
     setEndTime('');
     setError('');
@@ -208,6 +210,7 @@ export function ScheduleFormScreen({
         setLocation(item.location);
         setOriginalLocation(item.location);
         setOriginalLabId(item.labId);
+        setOriginalStartAt(item.startAt.toDate());
       })
       .catch((cause) => {
         if (!active) return;
@@ -276,7 +279,7 @@ export function ScheduleFormScreen({
         location,
         labId: activeLab.id,
       });
-      validateScheduleNotInPast(clean.startAt, new Date());
+      validateScheduleNotInPast(clean.startAt, new Date(), mode === 'edit' ? originalStartAt : undefined);
       validateScheduleEndNotInPast(clean.endAt, new Date());
       if (mode === 'create') {
         await getPracticumRepository().createSchedule(clean);
