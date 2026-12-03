@@ -53,9 +53,10 @@ export async function exportCsv(
     const permissions =
       await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync(initialUri);
     if (!permissions.granted) return undefined;
+    const baseName = filename.replace(/\.csv$/i, '');
     const fileUri = await FileSystem.StorageAccessFramework.createFileAsync(
       permissions.directoryUri,
-      filename,
+      baseName,
       'text/csv',
     );
     await FileSystem.writeAsStringAsync(fileUri, content, {
