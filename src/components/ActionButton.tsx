@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet } from 'react-native';
 
 import { colors } from '../theme/tokens';
 import { Text } from './Text';
@@ -7,6 +7,7 @@ type Props = {
   title: string;
   onPress: () => void;
   disabled?: boolean;
+  busy?: boolean;
   secondary?: boolean;
   danger?: boolean;
   testID?: string;
@@ -16,35 +17,42 @@ export function ActionButton({
   title,
   onPress,
   disabled = false,
+  busy = false,
   secondary = false,
   danger = false,
   testID,
 }: Props) {
+  const isDisabled = disabled || busy;
   return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: isDisabled, busy }}
+      disabled={isDisabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         secondary && styles.secondary,
         danger && styles.danger,
-        disabled && styles.disabled,
+        isDisabled && styles.disabled,
         pressed && styles.pressed,
       ]}
     >
-      <Text
-        style={[
-          styles.label,
-          secondary && styles.secondaryLabel,
-          danger && styles.dangerLabel,
-          disabled && styles.disabledLabel,
-        ]}
-      >
-        {title}
-      </Text>
+      {busy ? (
+        <ActivityIndicator color={secondary ? colors.navy : colors.white} />
+      ) : (
+        <Text
+          style={[
+            styles.label,
+            secondary && styles.secondaryLabel,
+            danger && styles.dangerLabel,
+            isDisabled && styles.disabledLabel,
+          ]}
+        >
+          {title}
+        </Text>
+      )}
     </Pressable>
   );
 }

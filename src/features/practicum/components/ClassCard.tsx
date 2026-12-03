@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Text } from '../../../components/Text';
 import { Badge } from '../../practitioner/components/Badge';
+import { formatDefaultScheduleLabel } from '../date-input';
 import { colors, fontWeights, radius, spacing, typography } from '../theme';
 import type { PracticumClass } from '../types';
 
@@ -11,6 +12,11 @@ type ClassCardProps = {
 };
 
 export function ClassCard({ item, onPress }: ClassCardProps) {
+  const defaultSchedule = formatDefaultScheduleLabel(
+    item.defaultWeekday,
+    item.defaultStartTime,
+    item.defaultEndTime,
+  );
   return (
     <Pressable
       accessibilityRole="button"
@@ -35,6 +41,10 @@ export function ClassCard({ item, onPress }: ClassCardProps) {
       <Text style={styles.meta}>
         {item.studentIds.length} praktikan · {item.assistantIds.length} asprak
       </Text>
+
+      {defaultSchedule ? (
+        <Text style={styles.scheduleMeta}>Jadwal rutin: {defaultSchedule}</Text>
+      ) : null}
 
       <View style={styles.footerRow}>
         <Text style={styles.actionPrompt}>Kelola kelas →</Text>
@@ -84,6 +94,11 @@ const styles = StyleSheet.create({
   meta: {
     color: colors.textMuted,
     fontSize: typography.secondary,
+  },
+  scheduleMeta: {
+    color: colors.primary,
+    fontSize: typography.caption,
+    fontWeight: fontWeights.semibold,
   },
   footerRow: {
     marginTop: spacing.xs,

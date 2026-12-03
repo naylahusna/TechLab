@@ -9,6 +9,10 @@ export type PracticumClass = Readonly<{
   courseName: string;
   courseId?: string;
   labId?: string;
+  /** Jadwal default mingguan kelas (0=Minggu .. 6=Sabtu, HH:mm). */
+  defaultWeekday?: number;
+  defaultStartTime?: string;
+  defaultEndTime?: string;
   assistantIds: readonly string[];
   /** Daftar UID peserta aktif; diperbarui saat participant ditambah/dihapus. */
   studentIds: readonly string[];
@@ -134,6 +138,9 @@ export type PracticumClassInput = Readonly<{
   courseName: string;
   assistantIds?: readonly string[];
   labId?: string;
+  defaultWeekday?: number | null;
+  defaultStartTime?: string | null;
+  defaultEndTime?: string | null;
 }>;
 
 export type PracticumParticipantInput = Readonly<{

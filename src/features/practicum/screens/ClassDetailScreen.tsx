@@ -15,6 +15,7 @@ import { PracticumHeader } from '../components/PracticumHeader';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import { SyncStatusBanner } from '../components/SyncStatusBanner';
 import { practicumErrorMessage } from '../errors';
+import { formatDefaultScheduleLabel } from '../date-input';
 import { usePracticumClass } from '../hooks';
 import { initialsFor } from '../profile-view';
 import { colors, fontWeights, lineHeights, radius, spacing, typography } from '../theme';
@@ -146,6 +147,16 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
               <Text style={styles.rowValue}>{item.assistantIds.length} orang</Text>
             </View>
             <View style={styles.row}>
+              <Text style={styles.rowLabel}>Jadwal Default</Text>
+              <Text style={styles.rowValue}>
+                {formatDefaultScheduleLabel(
+                  item.defaultWeekday,
+                  item.defaultStartTime,
+                  item.defaultEndTime,
+                ) ?? 'Belum diatur'}
+              </Text>
+            </View>
+            <View style={styles.row}>
               <Text style={styles.rowLabel}>Status</Text>
               <Text style={styles.rowValue}>
                 {item.archivedAt ? 'Diarsipkan' : 'Aktif'}
@@ -226,7 +237,7 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
 
           {isAslab ? <View style={styles.card}>
             <Text style={styles.cardTitle}>Tindakan</Text>
-            <ActionButton title="Edit Kelas" secondary onPress={goEdit} />
+            <ActionButton title="Edit Kelas & Jadwal Default" secondary onPress={goEdit} />
             {item.archivedAt ? (
               <Text style={styles.note}>Kelas ini sudah diarsipkan.</Text>
             ) : (

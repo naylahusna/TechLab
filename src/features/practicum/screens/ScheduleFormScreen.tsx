@@ -12,9 +12,11 @@ import { Text } from '../../../components/Text';
 import { getPracticumRepository } from '../client';
 import {
   formatDateInput,
+  formatDefaultScheduleLabel,
   formatTimeInput,
   getScheduleDuration,
   nextDateForWeekday,
+  nextDefaultScheduleDate,
   parseDateTime,
   weekdayForDate,
 } from '../date-input';
@@ -69,6 +71,7 @@ export function ScheduleFormScreen({
   const [originalLocation, setOriginalLocation] = useState('');
   const [originalLabId, setOriginalLabId] = useState<string>();
   const [rosterLabName, setRosterLabName] = useState('');
+  const [defaultScheduleLabel, setDefaultScheduleLabel] = useState('');
   const [labOptions, setLabOptions] = useState<LabLocation[]>([]);
   const [labLoadError, setLabLoadError] = useState('');
   const [now, setNow] = useState(() => new Date());
@@ -96,12 +99,41 @@ export function ScheduleFormScreen({
       setLabOptions([]);
       setLabLoadError('Lokasi lab gagal dimuat. Periksa koneksi lalu coba lagi.');
     };
-    void getPracticumRepository().getClass(classId).then((course) => {
+    const repo = getPracticumRepository();
+    void Promise.all([
+      repo.getClass(classId),
+      mode === 'create' ? repo.listSchedules(classId).catch(() => []) : Promise.resolve([]),
+    ]).then(([course, existingSchedules]) => {
       if (!active) return;
       if (!course) return fail();
       let items: LabLocation[] | undefined;
       let settings: CourseLabSettings | null | undefined;
       setCourseName(course.courseName);
+      const classDefaultLabel = formatDefaultScheduleLabel(
+        course.defaultWeekday,
+        course.defaultStartTime,
+        course.defaultEndTime,
+      );
+      setDefaultScheduleLabel(classDefaultLabel ?? '');
+      if (
+        mode === 'create' &&
+        course.defaultWeekday !== undefined &&
+        course.defaultStartTime &&
+        course.defaultEndTime
+      ) {
+        const suggestedDate = nextDefaultScheduleDate(
+          course.defaultWeekday,
+          course.defaultEndTime,
+          existingSchedules.map((entry) => entry.startAt.toDate()),
+          new Date(),
+        );
+        const defaultStart = course.defaultStartTime;
+        const defaultEnd = course.defaultEndTime;
+        setDate((current) => current || suggestedDate);
+        setStartTime((current) => current || defaultStart);
+        setEndTime((current) => current || defaultEnd);
+        setTitle((current) => current || `Pertemuan ${existingSchedules.length + 1}`);
+      }
       const refresh = () => {
         if (!active || failed || !items || settings === undefined) return;
         const resolved = resolveCourseLabs(items, course.courseName, settings?.labIds);
@@ -318,6 +350,15 @@ export function ScheduleFormScreen({
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.card}>
+            {mode === 'create' && (defaultScheduleLabel || rosterLabName) ? (
+              <View style={styles.defaultBanner}>
+                <Text style={styles.defaultBannerTitle}>Mengikuti Default Kelas</Text>
+                <Text style={styles.defaultBannerText}>
+                  {[defaultScheduleLabel, rosterLabName].filter(Boolean).join(' · ')}. Kamu tetap
+                  bisa mengubah tanggal, jam, atau lab jika pertemuan ini ada penyesuaian khusus.
+                </Text>
+              </View>
+            ) : null}
             <PracticumField
               label="Judul Pertemuan"
               value={title}
@@ -479,6 +520,24 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: spacing.xl,
     gap: spacing.lg,
+  },
+  defaultBanner: {
+    backgroundColor: colors.primarySoft,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: 2,
+  },
+  defaultBannerTitle: {
+    color: colors.primary,
+    fontSize: typography.caption,
+    fontWeight: fontWeights.bold,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  defaultBannerText: {
+    color: colors.primary,
+    fontSize: typography.secondary,
+    lineHeight: lineHeights.body,
   },
   attendanceSettings: {
     backgroundColor: colors.background,

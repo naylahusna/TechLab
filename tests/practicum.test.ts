@@ -9,8 +9,10 @@ import {
   toPractitionerSessionDetail,
 } from '../src/features/practicum/session-view';
 import {
+  formatDefaultScheduleLabel,
   getScheduleDuration,
   nextDateForWeekday,
+  nextDefaultScheduleDate,
   weekdayForDate,
 } from '../src/features/practicum/date-input';
 import type {
@@ -609,4 +611,68 @@ test('practitioner session detail includes startsAt and endsAt for attendance wi
 
   assert.equal(detail.startsAt, sessions[1].startAt.toDate().toISOString());
   assert.equal(detail.endsAt, sessions[1].endAt.toDate().toISOString());
+});
+
+test('class default schedule validation and next weekly schedule date calculation', () => {
+  assert.deepEqual(
+    validateClassInput({
+      className: 'PPK A-1',
+      courseName: 'PPK',
+      labId: 'lab-d',
+      defaultWeekday: 3,
+      defaultStartTime: '13:00',
+      defaultEndTime: '15:00',
+    }),
+    {
+      className: 'PPK A-1',
+      courseName: 'PPK',
+      assistantIds: undefined,
+      labId: 'lab-d',
+      defaultWeekday: 3,
+      defaultStartTime: '13:00',
+      defaultEndTime: '15:00',
+    },
+  );
+  assert.equal(
+    validateClassInput({
+      className: 'PPK A-1',
+      courseName: 'PPK',
+      defaultWeekday: null,
+      defaultStartTime: null,
+      defaultEndTime: null,
+    }).clearDefaultSchedule,
+    true,
+  );
+  assert.throws(() =>
+    validateClassInput({
+      className: 'PPK A-1',
+      courseName: 'PPK',
+      defaultWeekday: 3,
+      defaultStartTime: '13:00',
+    }),
+  );
+  assert.throws(() =>
+    validateClassInput({
+      className: 'PPK A-1',
+      courseName: 'PPK',
+      defaultWeekday: 3,
+      defaultStartTime: '15:00',
+      defaultEndTime: '13:00',
+    }),
+  );
+
+  assert.equal(formatDefaultScheduleLabel(3, '13:00', '15:00'), 'Rabu, 13:00–15:00');
+  assert.equal(formatDefaultScheduleLabel(undefined, '13:00', '15:00'), null);
+
+  // Kamis 3 Des 2026 14:30 -> Rabu berikutnya adalah 9 Des 2026
+  const thursday = new Date(2026, 11, 3, 14, 30, 0);
+  assert.equal(nextDefaultScheduleDate(3, '15:00', [], thursday), '2026-12-09');
+  // Jika sudah ada pertemuan pada Rabu 9 Des -> otomatis maju ke Rabu 16 Des
+  assert.equal(
+    nextDefaultScheduleDate(3, '15:00', [new Date(2026, 11, 9, 13, 0, 0)], thursday),
+    '2026-12-16',
+  );
+  // Jika hari ini Rabu 9 Des jam 16:00 (jam selesai 15:00 sudah lewat) -> maju ke Rabu 16 Des
+  const wednesdayLate = new Date(2026, 11, 9, 16, 0, 0);
+  assert.equal(nextDefaultScheduleDate(3, '15:00', [], wednesdayLate), '2026-12-16');
 });

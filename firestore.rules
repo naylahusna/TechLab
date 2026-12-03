@@ -117,12 +117,21 @@ service cloud.firestore {
 
     function isValidClass(data) {
       return data.keys().hasAll(['className', 'courseName', 'assistantIds', 'studentIds', 'memberIds', 'createdAt', 'updatedAt', 'archivedAt'])
-        && data.keys().hasOnly(['className', 'courseName', 'assistantIds', 'studentIds', 'memberIds', 'createdAt', 'updatedAt', 'archivedAt', 'labId', 'courseId'])
+        && data.keys().hasOnly(['className', 'courseName', 'assistantIds', 'studentIds', 'memberIds', 'createdAt', 'updatedAt', 'archivedAt', 'labId', 'courseId', 'defaultWeekday', 'defaultStartTime', 'defaultEndTime'])
         && data.className is string && data.className.size() >= 1 && data.className.size() <= 100
         && data.courseName is string && data.courseName.size() >= 1 && data.courseName.size() <= 100
         && (('labId' in data) == ('courseId' in data))
         && (!('labId' in data) || (data.labId is string && data.labId.matches('^[A-Za-z0-9_-]{1,64}$')
           && data.courseId == courseLabKey(data.courseName)))
+        && (('defaultWeekday' in data) == ('defaultStartTime' in data)
+          && ('defaultStartTime' in data) == ('defaultEndTime' in data))
+        && (!('defaultWeekday' in data) || (data.defaultWeekday is int
+          && data.defaultWeekday >= 0 && data.defaultWeekday <= 6
+          && data.defaultStartTime is string
+          && data.defaultStartTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && data.defaultEndTime is string
+          && data.defaultEndTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && data.defaultStartTime < data.defaultEndTime))
         && data.assistantIds is list && data.assistantIds.size() <= 20
         && data.studentIds is list && data.studentIds.size() <= 200
         && data.memberIds is list && data.memberIds.size() <= 220
@@ -523,7 +532,7 @@ service cloud.firestore {
         && request.resource.data.memberIds.toSet() ==
           request.resource.data.assistantIds.toSet().union(request.resource.data.studentIds.toSet())
         && isValidClass(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['className', 'courseName', 'assistantIds', 'studentIds', 'memberIds', 'updatedAt', 'archivedAt', 'labId', 'courseId'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['className', 'courseName', 'assistantIds', 'studentIds', 'memberIds', 'updatedAt', 'archivedAt', 'labId', 'courseId', 'defaultWeekday', 'defaultStartTime', 'defaultEndTime'])
         && validAssistantIdsUpdate()
         && (('labId' in resource.data)
           ? request.resource.data.labId == resource.data.labId && request.resource.data.courseId == resource.data.courseId

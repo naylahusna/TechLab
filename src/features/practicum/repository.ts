@@ -4,6 +4,7 @@ import { FirebaseError } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -141,12 +142,26 @@ function asSessionStatus(value: unknown): PracticumSessionStatus {
 
 function toClass(snapshot: DocumentSnapshot<DocumentData>): PracticumClass {
   const data = snapshot.data() ?? {};
+  const hasDefaultSchedule =
+    typeof data.defaultWeekday === 'number' &&
+    Number.isInteger(data.defaultWeekday) &&
+    data.defaultWeekday >= 0 &&
+    data.defaultWeekday <= 6 &&
+    typeof data.defaultStartTime === 'string' &&
+    typeof data.defaultEndTime === 'string';
   return {
     id: snapshot.id,
     className: asString(data.className),
     courseName: asString(data.courseName),
     ...(typeof data.courseId === 'string' ? { courseId: data.courseId } : {}),
     ...(typeof data.labId === 'string' ? { labId: data.labId } : {}),
+    ...(hasDefaultSchedule
+      ? {
+          defaultWeekday: data.defaultWeekday as number,
+          defaultStartTime: data.defaultStartTime as string,
+          defaultEndTime: data.defaultEndTime as string,
+        }
+      : {}),
     assistantIds: asStringList(data.assistantIds),
     studentIds: asStringList(data.studentIds),
     memberIds: asStringList(data.memberIds),
@@ -701,6 +716,13 @@ export function createPracticumRepository(db: Firestore) {
         ...(clean.labId
           ? { labId: clean.labId, courseId: courseLabKey(clean.courseName) }
           : {}),
+        ...(clean.defaultWeekday !== undefined && clean.defaultStartTime && clean.defaultEndTime
+          ? {
+              defaultWeekday: clean.defaultWeekday,
+              defaultStartTime: clean.defaultStartTime,
+              defaultEndTime: clean.defaultEndTime,
+            }
+          : {}),
         assistantIds,
         studentIds: [],
         memberIds: assistantIds,
@@ -726,6 +748,15 @@ export function createPracticumRepository(db: Firestore) {
         if (clean.labId && !current.labId && !current.archivedAt) {
           patch.labId = clean.labId;
           patch.courseId = courseLabKey(clean.courseName);
+        }
+        if (clean.defaultWeekday !== undefined && clean.defaultStartTime && clean.defaultEndTime) {
+          patch.defaultWeekday = clean.defaultWeekday;
+          patch.defaultStartTime = clean.defaultStartTime;
+          patch.defaultEndTime = clean.defaultEndTime;
+        } else if (clean.clearDefaultSchedule && current.defaultWeekday !== undefined) {
+          patch.defaultWeekday = deleteField();
+          patch.defaultStartTime = deleteField();
+          patch.defaultEndTime = deleteField();
         }
         if (clean.assistantIds) {
           patch.assistantIds = clean.assistantIds;

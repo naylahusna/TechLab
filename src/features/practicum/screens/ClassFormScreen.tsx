@@ -21,17 +21,17 @@ import { PracticumHeader } from '../components/PracticumHeader';
 import { ErrorState, LoadingState } from '../components/StateViews';
 import { TimePickerField } from '../components/TimePickerField';
 import {
+  formatDefaultScheduleLabel,
   getScheduleDuration,
-  nextDateForWeekday,
+  nextDefaultScheduleDate,
   parseDateTime,
   weekdayForDate,
 } from '../date-input';
 import { practicumErrorMessage } from '../errors';
 import { colors, fontWeights, lineHeights, radius, spacing, typography } from '../theme';
 import {
-  getAvailableEndTimes,
-  getAvailableStartTimes,
   getMinScheduleDate,
+  SCHEDULE_TIME_OPTIONS,
   validateClassInput,
   validateScheduleNotInPast,
 } from '../validation';
@@ -43,6 +43,7 @@ const weekdays = [
   { label: 'Kam', full: 'Kamis', value: 4 },
   { label: 'Jum', full: 'Jumat', value: 5 },
   { label: 'Sab', full: 'Sabtu', value: 6 },
+  { label: 'Min', full: 'Minggu', value: 0 },
 ] as const;
 
 const weekCountOptions = [1, 4, 8, 12, 14] as const;
@@ -65,10 +66,11 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   } | null>(null);
   const [selectedLabId, setSelectedLabId] = useState<string>();
   const [rosterLabId, setRosterLabId] = useState<string>();
+  const [defaultWeekday, setDefaultWeekday] = useState<number | null>(null);
+  const [defaultStartTime, setDefaultStartTime] = useState('');
+  const [defaultEndTime, setDefaultEndTime] = useState('');
   const [createWeeklySchedule, setCreateWeeklySchedule] = useState(false);
   const [firstDate, setFirstDate] = useState('');
-  const [startTime, setStartTime] = useState('');
-  const [endTime, setEndTime] = useState('');
   const [weekCount, setWeekCount] = useState<number>(4);
   const [now] = useState(() => new Date());
   const [loading, setLoading] = useState(mode === 'edit');
@@ -135,6 +137,9 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
         setCourseName(item.courseName);
         setRosterLabId(item.labId);
         setSelectedLabId(item.labId);
+        setDefaultWeekday(item.defaultWeekday ?? null);
+        setDefaultStartTime(item.defaultStartTime ?? '');
+        setDefaultEndTime(item.defaultEndTime ?? '');
       })
       .catch((cause) => {
         if (!active) return;
@@ -176,17 +181,56 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   const selectedLabName = selectedLab?.name ?? effectiveLabId ?? '';
 
   const minSelectableDate = getMinScheduleDate(now);
-  const selectedWeekday = weekdayForDate(firstDate);
-  const weekdayFullName = weekdays.find((item) => item.value === selectedWeekday)?.full ?? '';
-  const duration = getScheduleDuration(startTime, endTime);
-  const availableStartTimes = getAvailableStartTimes(firstDate, now);
-  const availableEndTimes = getAvailableEndTimes(firstDate, startTime, now);
+  const defaultStartOptions = useMemo(() => SCHEDULE_TIME_OPTIONS.slice(0, -1), []);
+  const defaultEndOptions = useMemo(
+    () =>
+      defaultStartTime
+        ? SCHEDULE_TIME_OPTIONS.filter((slot) => slot > defaultStartTime)
+        : [...SCHEDULE_TIME_OPTIONS],
+    [defaultStartTime],
+  );
+  const defaultDuration = getScheduleDuration(defaultStartTime, defaultEndTime);
+  const defaultScheduleSummary = formatDefaultScheduleLabel(
+    defaultWeekday ?? undefined,
+    defaultStartTime || undefined,
+    defaultEndTime || undefined,
+  );
+  const hasAnyDefaultSchedule =
+    defaultWeekday !== null || defaultStartTime !== '' || defaultEndTime !== '';
 
-  function handleDateChange(nextDate: string) {
+  function selectDefaultWeekday(weekdayValue: number) {
+    const next = defaultWeekday === weekdayValue ? null : weekdayValue;
+    setDefaultWeekday(next);
+    if (next !== null && createWeeklySchedule) {
+      setFirstDate(nextDefaultScheduleDate(next, defaultEndTime || '23:59', [], now));
+    }
+    setError('');
+  }
+
+  function clearDefaultSchedule() {
+    setDefaultWeekday(null);
+    setDefaultStartTime('');
+    setDefaultEndTime('');
+    setCreateWeeklySchedule(false);
+    setFirstDate('');
+    setError('');
+  }
+
+  function toggleCreateWeeklySchedule() {
+    const next = !createWeeklySchedule;
+    setCreateWeeklySchedule(next);
+    if (next && defaultWeekday !== null && !firstDate) {
+      setFirstDate(nextDefaultScheduleDate(defaultWeekday, defaultEndTime || '23:59', [], now));
+    }
+    setError('');
+  }
+
+  function handleFirstDateChange(nextDate: string) {
     setFirstDate(nextDate);
-    const nextStartTimes = getAvailableStartTimes(nextDate, now);
-    setStartTime((current) => (nextStartTimes.includes(current) ? current : ''));
-    setEndTime('');
+    const day = weekdayForDate(nextDate);
+    if (day !== null) {
+      setDefaultWeekday(day);
+    }
     setError('');
   }
 
@@ -215,10 +259,26 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
           'Pilih lab roster terlebih dahulu agar kelas siap untuk Kelola Asprak dan Peserta.',
         );
       }
+
+      const scheduleInput = hasAnyDefaultSchedule
+        ? {
+            defaultWeekday,
+            defaultStartTime,
+            defaultEndTime,
+          }
+        : mode === 'edit'
+          ? {
+              defaultWeekday: null,
+              defaultStartTime: null,
+              defaultEndTime: null,
+            }
+          : {};
+
       const clean = validateClassInput({
         className,
         courseName,
         ...(effectiveLabId && !rosterLabId ? { labId: effectiveLabId } : {}),
+        ...scheduleInput,
       });
 
       const weeklySlots: { title: string; startAt: Date; endAt: Date }[] = [];
@@ -226,10 +286,13 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
         if (!selectedLab) {
           throw new Error('Pilih lab roster terlebih dahulu untuk membuat jadwal rutin mingguan.');
         }
-        const firstStart = parseDateTime(firstDate, startTime);
-        const firstEnd = parseDateTime(firstDate, endTime);
+        if (!clean.defaultStartTime || !clean.defaultEndTime) {
+          throw new Error('Lengkapi hari, jam mulai, dan jam selesai default kelas terlebih dahulu.');
+        }
+        const firstStart = parseDateTime(firstDate, clean.defaultStartTime);
+        const firstEnd = parseDateTime(firstDate, clean.defaultEndTime);
         if (!firstStart || !firstEnd) {
-          throw new Error('Lengkapi tanggal pertemuan pertama, jam mulai, dan jam selesai.');
+          throw new Error('Pilih tanggal pertemuan pertama yang valid.');
         }
         if (firstStart.getTime() >= firstEnd.getTime()) {
           throw new Error('Jam selesai harus lebih besar daripada jam mulai.');
@@ -306,8 +369,8 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   const title = mode === 'create' ? 'Tambah Kelas' : 'Edit Kelas';
   const subtitle =
     mode === 'create'
-      ? 'Buat kelas praktikum, lab roster, dan jadwal rutin mingguan dalam satu langkah.'
-      : 'Perbarui informasi kelas praktikum.';
+      ? 'Atur kelas praktikum, lab roster, dan jadwal default mingguan.'
+      : 'Perbarui nama kelas dan jadwal default hari/jam mingguan.';
 
   return (
     <View style={styles.screen}>
@@ -366,7 +429,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                 : 'Pilihan mata kuliah otomatis mengikuti cakupan penugasan akun Aslabmu.'}
             </Text>
             <OptionPickerField
-              label="Lab Roster"
+              label="Lab Roster (Default Lab)"
               value={selectedLabName}
               options={courseLabs.map((lab) => lab.name)}
               placeholder={
@@ -389,11 +452,95 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
             />
             <Text style={styles.note}>
               {rosterLabId
-                ? 'Lab roster sudah ditetapkan untuk kelas ini dan tidak dapat diubah.'
+                ? 'Lab roster sudah ditetapkan sebagai lab default kelas ini dan tidak dapat diubah.'
                 : courseName && labsReady && courseLabs.length === 0
                   ? 'Belum ada lab tertaut ke mata kuliah ini. Kamu bisa menautkan lab di tab Lab lalu menetapkannya nanti.'
-                  : 'Dengan memilih lab roster di sini, kelas langsung siap untuk Kelola Asprak dan Kelola Peserta.'}
+                  : 'Lab roster otomatis menjadi lokasi default setiap kali membuat jadwal pertemuan kelas ini.'}
             </Text>
+
+            <View style={styles.scheduleSection}>
+              <View style={styles.sectionHeaderRow}>
+                <View style={styles.toggleCopy}>
+                  <Text style={styles.sectionTitle}>Jadwal Default Kelas (Opsional)</Text>
+                  <Text style={styles.note}>
+                    Tetapkan hari dan jam rutin tiap minggu (misal Rabu, 13:00–15:00). Saat
+                    menambah pertemuan baru, hari, jam, dan lab otomatis terisi—tetap bisa diganti
+                    jika ada halangan di pertemuan tertentu.
+                  </Text>
+                </View>
+                {hasAnyDefaultSchedule ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={submitting}
+                    onPress={clearDefaultSchedule}
+                    style={styles.clearLink}
+                  >
+                    <Text style={styles.clearLinkText}>Kosongkan</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Hari Default</Text>
+                <View style={styles.chipRow}>
+                  {weekdays.map((weekday) => {
+                    const selected = defaultWeekday === weekday.value;
+                    return (
+                      <Pressable
+                        key={weekday.value}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Pilih hari default ${weekday.full}`}
+                        accessibilityState={{ selected, disabled: submitting }}
+                        disabled={submitting}
+                        onPress={() => selectDefaultWeekday(weekday.value)}
+                        style={[styles.chip, selected && styles.chipActive]}
+                      >
+                        <Text style={[styles.chipText, selected && styles.chipTextActive]}>
+                          {weekday.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.timeRow}>
+                <View style={styles.timeField}>
+                  <TimePickerField
+                    label="Jam Mulai Default"
+                    value={defaultStartTime}
+                    options={defaultStartOptions}
+                    onChange={(value) => {
+                      setDefaultStartTime(value);
+                      setDefaultEndTime((current) => (current > value ? current : ''));
+                      setError('');
+                    }}
+                    disabled={submitting}
+                  />
+                </View>
+                <View style={styles.timeField}>
+                  <TimePickerField
+                    label="Jam Selesai Default"
+                    value={defaultEndTime}
+                    options={defaultEndOptions}
+                    onChange={(value) => {
+                      setDefaultEndTime(value);
+                      setError('');
+                    }}
+                    disabled={submitting || !defaultStartTime}
+                  />
+                </View>
+              </View>
+
+              {defaultScheduleSummary && defaultDuration ? (
+                <View style={styles.previewBox}>
+                  <Text style={styles.previewText}>
+                    Default kelas: {defaultScheduleSummary} ({defaultDuration})
+                    {selectedLabName ? ` · ${selectedLabName}` : ''}.
+                  </Text>
+                </View>
+              ) : null}
+            </View>
 
             {mode === 'create' && (
               <View style={styles.scheduleSection}>
@@ -401,17 +548,14 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                   accessibilityRole="switch"
                   accessibilityState={{ checked: createWeeklySchedule, disabled: submitting }}
                   disabled={submitting}
-                  onPress={() => {
-                    setCreateWeeklySchedule((current) => !current);
-                    setError('');
-                  }}
+                  onPress={toggleCreateWeeklySchedule}
                   style={styles.toggleRow}
                 >
                   <View style={styles.toggleCopy}>
-                    <Text style={styles.sectionTitle}>Jadwal Rutin Mingguan</Text>
+                    <Text style={styles.sectionTitle}>Buat Pertemuan Mingguan Sekaligus</Text>
                     <Text style={styles.note}>
-                      Otomatis buat jadwal tiap minggu di lab dan jam yang sama (tetap bisa diubah
-                      per pertemuan jika ada kondisi khusus).
+                      Langsung buat beberapa pertemuan awal mengikuti hari, jam, dan lab default di
+                      atas.
                     </Text>
                   </View>
                   <View
@@ -433,69 +577,13 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
 
                 {createWeeklySchedule && (
                   <View style={styles.scheduleFields}>
-                    <View style={styles.fieldGroup}>
-                      <Text style={styles.fieldLabel}>Hari Rutin</Text>
-                      <View style={styles.chipRow}>
-                        {weekdays.map((weekday) => {
-                          const selected = selectedWeekday === weekday.value;
-                          return (
-                            <Pressable
-                              key={weekday.value}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Pilih hari ${weekday.full}`}
-                              accessibilityState={{ selected, disabled: submitting }}
-                              disabled={submitting}
-                              onPress={() => {
-                                handleDateChange(
-                                  nextDateForWeekday(firstDate, weekday.value, minSelectableDate),
-                                );
-                              }}
-                              style={[styles.chip, selected && styles.chipActive]}
-                            >
-                              <Text style={[styles.chipText, selected && styles.chipTextActive]}>
-                                {weekday.label}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    </View>
-
                     <DatePickerField
                       label="Tanggal Pertemuan Pertama"
                       value={firstDate}
                       minDate={minSelectableDate}
-                      onChange={handleDateChange}
+                      onChange={handleFirstDateChange}
                       disabled={submitting}
                     />
-
-                    <View style={styles.timeRow}>
-                      <View style={styles.timeField}>
-                        <TimePickerField
-                          label="Jam Mulai"
-                          value={startTime}
-                          options={availableStartTimes}
-                          onChange={(value) => {
-                            setStartTime(value);
-                            setEndTime((current) => (current > value ? current : ''));
-                            setError('');
-                          }}
-                          disabled={submitting || !firstDate || availableStartTimes.length === 0}
-                        />
-                      </View>
-                      <View style={styles.timeField}>
-                        <TimePickerField
-                          label="Jam Selesai"
-                          value={endTime}
-                          options={availableEndTimes}
-                          onChange={(value) => {
-                            setEndTime(value);
-                            setError('');
-                          }}
-                          disabled={submitting || !startTime}
-                        />
-                      </View>
-                    </View>
 
                     <View style={styles.fieldGroup}>
                       <Text style={styles.fieldLabel}>Jumlah Pertemuan Mingguan</Text>
@@ -520,15 +608,20 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                       </View>
                     </View>
 
-                    {selectedLabName && firstDate && duration ? (
+                    {selectedLabName && firstDate && defaultScheduleSummary && defaultDuration ? (
                       <View style={styles.previewBox}>
                         <Text style={styles.previewText}>
-                          Akan membuat {weekCount} jadwal rutin setiap{' '}
-                          {weekdayFullName || 'minggu'}, {startTime}–{endTime} ({duration}) di{' '}
-                          {selectedLabName} (Pertemuan 1–{weekCount}).
+                          Akan membuat {weekCount} jadwal (Pertemuan 1–{weekCount}) setiap{' '}
+                          {defaultScheduleSummary} ({defaultDuration}) di {selectedLabName}, mulai{' '}
+                          {firstDate}.
                         </Text>
                       </View>
-                    ) : null}
+                    ) : (
+                      <Text style={styles.note}>
+                        Lengkapi lab roster, hari & jam default di atas, serta tanggal pertemuan
+                        pertama.
+                      </Text>
+                    )}
                   </View>
                 )}
               </View>
@@ -589,6 +682,21 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
     paddingTop: spacing.lg,
     gap: spacing.md,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  clearLink: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+  },
+  clearLinkText: {
+    color: colors.danger,
+    fontSize: typography.caption,
+    fontWeight: fontWeights.bold,
   },
   toggleRow: {
     flexDirection: 'row',
