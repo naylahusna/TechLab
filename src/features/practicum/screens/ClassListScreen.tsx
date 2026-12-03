@@ -348,8 +348,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   chipActive: {
-    backgroundColor: themeColors.navy,
-    borderColor: themeColors.navy,
+    backgroundColor: themeColors.blue,
+    borderColor: themeColors.blue,
   },
   chipText: {
     color: colors.text,

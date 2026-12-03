@@ -133,7 +133,7 @@ export function CsvImport<T>({
       setSummary({ text: `${success} baris berhasil disimpan.`, hasErrors: false });
     } else {
       setSummary({
-        text: `${success} berhasil · ${failed} gagal. Perbaiki atau lewati baris gagal lalu coba simpan lagi.`,
+        text: `${success} berhasil · ${failed} gagal.`,
         hasErrors: true,
       });
     }
@@ -153,15 +153,13 @@ export function CsvImport<T>({
         <Text accessibilityRole="header" style={styles.title}>
           {title}
         </Text>
-        <Text style={styles.helper}>
-          Kolom CSV: {headers.join(', ')} (mendukung pemisah koma maupun titik koma Excel).
-        </Text>
+        <Text style={styles.helper}>Kolom: {headers.join(', ')}</Text>
       </View>
 
       <View style={styles.topButtons}>
         <View style={styles.topButtonWrap}>
           <ActionButton
-            title="Unduh template CSV"
+            title="Unduh Template"
             secondary
             disabled={busy}
             onPress={() =>
@@ -174,7 +172,7 @@ export function CsvImport<T>({
         </View>
         <View style={styles.topButtonWrap}>
           <ActionButton
-            title={rows.length > 0 ? 'Ganti file CSV' : 'Pilih file CSV'}
+            title={rows.length > 0 ? 'Ganti CSV' : 'Pilih CSV'}
             secondary
             disabled={busy}
             onPress={() =>
@@ -374,7 +372,7 @@ export function CsvImport<T>({
                         ]}
                       >
                         <Text style={row.selected ? styles.denyBtnText : styles.acceptBtnText}>
-                          {row.selected ? 'Lewati (Deny)' : 'Terima (Accept)'}
+                          {row.selected ? 'Lewati' : 'Terima'}
                         </Text>
                       </Pressable>
                     </View>
@@ -387,18 +385,14 @@ export function CsvImport<T>({
           <View style={styles.footerActions}>
             {check && (
               <ActionButton
-                title="Periksa akun yang dipilih"
+                title="Periksa Data"
                 secondary
                 disabled={busy || stats.accepted === 0}
                 onPress={() => void run(checkAccounts)}
               />
             )}
             <ActionButton
-              title={
-                busy
-                  ? 'Memproses…'
-                  : `Simpan baris valid yang dipilih (${stats.savable})`
-              }
+              title={busy ? 'Menyimpan…' : `Simpan (${stats.savable})`}
               disabled={busy || stats.savable === 0}
               onPress={() => void run(saveSelected)}
             />

@@ -428,10 +428,6 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
                   <Text style={styles.countText}>{invites.length} orang</Text>
                 </View>
               </View>
-              <Text style={styles.muted}>
-                Saat Asprak mendaftar dengan NIM dan email yang sama, akun otomatis aktif dan masuk
-                ke kelas ini.
-              </Text>
               <View style={styles.list}>
                 {invites.map((invite) => (
                   <View key={invite.email} style={styles.asprakRow}>
@@ -468,11 +464,7 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
           )}
 
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Tugaskan Asprak (Satuan)</Text>
-            <Text style={styles.muted}>
-              Cari akun Asprak aktif, atau masukkan NIM dan email Asprak yang belum mendaftar agar
-              otomatis aktif & masuk kelas ini saat mendaftar.
-            </Text>
+            <Text style={styles.cardTitle}>Tugaskan Asprak</Text>
             <FormField
               label="NIM atau nama Asprak"
               value={number}
@@ -517,7 +509,7 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
             )}
             {!selectedAssistantId && (
               <FormField
-                label="Email Asprak (wajib jika belum punya akun)"
+                label="Email (jika belum terdaftar)"
                 value={inviteEmail}
                 onChangeText={setInviteEmail}
                 email

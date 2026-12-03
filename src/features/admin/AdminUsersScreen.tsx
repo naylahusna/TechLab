@@ -431,13 +431,10 @@ export function AdminUsersPanel({
           {showCourseImport && (
             <View style={styles.importBody}>
               {courses.length === 0 ? (
-                <Text style={styles.detail}>
-                  Cakupan mata kuliah Aslab belum diatur. Hubungi pengelola untuk menambahkan mata
-                  kuliah.
-                </Text>
+                <Text style={styles.detail}>Mata kuliah belum diatur.</Text>
               ) : (
                 <>
-                  <Text style={styles.sectionLabel}>PILIH MATA KULIAH</Text>
+                  <Text style={styles.sectionLabel}>MATA KULIAH</Text>
                   <View style={styles.filters}>
                     {courses.map((course) => {
                       const active = course === activeCourse;
@@ -448,9 +445,14 @@ export function AdminUsersPanel({
                           accessibilityRole="button"
                           accessibilityState={{ selected: active }}
                           onPress={() => setSelectedCourseName(course)}
-                          style={[styles.filter, active && styles.selected]}
+                          style={[styles.courseChip, active && styles.courseChipActive]}
                         >
-                          <Text style={[styles.filterLabel, active && styles.selectedLabel]}>
+                          <Text
+                            style={[
+                              styles.courseChipText,
+                              active && styles.courseChipTextActive,
+                            ]}
+                          >
                             {course}
                           </Text>
                         </Pressable>
@@ -458,19 +460,15 @@ export function AdminUsersPanel({
                     })}
                   </View>
                   {courseClasses.length === 0 ? (
-                    <Text style={styles.detail}>
-                      Belum ada kelas aktif untuk {activeCourse}. Buat kelas terlebih dahulu di tab
-                      Kelas.
-                    </Text>
+                    <Text style={styles.detail}>Belum ada kelas aktif untuk {activeCourse}.</Text>
                   ) : (
                     <>
                       <Text style={styles.detail}>
-                        Kelas tersedia ({courseClasses.length}):{' '}
-                        {courseClasses.map((item) => item.className).join(', ')}
+                        Kelas: {courseClasses.map((item) => item.className).join(', ')}
                       </Text>
                       <CsvImport
                         key={activeCourse}
-                        title={`Unggah Asprak · ${activeCourse}`}
+                        title={`Import Asprak · ${activeCourse}`}
                         filename="template-asprak-matkul-techlab.csv"
                         headers={courseAsprakCsvHeaders}
                         sampleRow={[
@@ -1077,6 +1075,26 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     borderTopWidth: 1,
     borderTopColor: colors.line,
+  },
+  courseChip: {
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.background,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  courseChipActive: {
+    backgroundColor: colors.blue,
+    borderColor: colors.blue,
+  },
+  courseChipText: {
+    color: colors.navy,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  courseChipTextActive: {
+    color: colors.white,
   },
   sectionLabel: {
     color: colors.muted,

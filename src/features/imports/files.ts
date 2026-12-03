@@ -44,7 +44,12 @@ export async function exportCsv(
     return `Template ${filename} berhasil diunduh.`;
   }
   if (Platform.OS === 'android') {
-    const initialUri = FileSystem.StorageAccessFramework.getUriForDirectoryInRoot('Download');
+    let initialUri: string | null = null;
+    try {
+      initialUri = FileSystem.StorageAccessFramework.getUriForDirectoryInRoot('Download');
+    } catch {
+      initialUri = null;
+    }
     const permissions =
       await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync(initialUri);
     if (!permissions.granted) return undefined;
@@ -56,7 +61,7 @@ export async function exportCsv(
     await FileSystem.writeAsStringAsync(fileUri, content, {
       encoding: FileSystem.EncodingType.UTF8,
     });
-    return `Template ${filename} berhasil disimpan ke folder perangkat.`;
+    return `Template ${filename} berhasil diunduh.`;
   }
   if (!FileSystem.cacheDirectory || !(await Sharing.isAvailableAsync())) {
     throw new Error('Penyimpanan template tidak tersedia.');

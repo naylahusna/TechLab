@@ -234,24 +234,21 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Lab roster</Text>
+            <Text style={styles.cardTitle}>Ruang Lab</Text>
             {rosterLab ? <Text>{rosterLab.name} · {courseName}</Text> : labId ? (
-              <Text style={styles.note}>Lab roster tidak aktif pada mata kuliah ini. Periksa tautan lab.</Text>
+              <Text style={styles.note}>Ruang lab tidak aktif pada mata kuliah ini.</Text>
             ) : (
               <>
-                <Text style={styles.note}>Tetapkan lab untuk roster kelas sebelum menambah Praktikan.</Text>
+                <Text style={styles.note}>Pilih ruang lab untuk kelas ini.</Text>
                 {courseLabs.map((lab) => <ActionButton key={lab.id} title={lab.name} secondary disabled={!!busyId}
                   onPress={() => void chooseRosterLab(lab.id)} />)}
-                {courseLabs.length === 0 && <Text>Tautkan lab ke mata kuliah ini terlebih dahulu.</Text>}
+                {courseLabs.length === 0 && <Text>Belum ada ruang lab tertaut pada mata kuliah ini.</Text>}
               </>
             )}
           </View>
           {rosterLab && <>
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Tambah Praktikan</Text>
-            <Text style={styles.note}>
-              Cari praktikan berdasarkan NIM atau nama, lalu tambahkan ke kelas.
-            </Text>
             <PracticumField
               label="Cari NIM atau nama"
               value={term}
@@ -303,7 +300,7 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
 
           <View style={styles.card}>
             <CsvImport
-              title="Unggah Praktikan (CSV)"
+              title="Import Praktikan (CSV)"
               filename="template-praktikan-techlab.csv"
               headers={practitionerCsvHeaders}
               sampleRow={['240101001']}
@@ -339,7 +336,7 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
             {participants.items.length === 0 ? (
               <EmptyState
                 title="Belum ada peserta"
-                message="Tambahkan praktikan melalui pencarian di atas."
+                message="Tambahkan peserta melalui pencarian atau CSV."
               />
             ) : (
               <View style={styles.results}>
@@ -427,7 +424,7 @@ export function ParticipantListScreen({ classId }: { classId: string }) {
                 ) : (
                   <View style={styles.moveEmptyBox}>
                     <Text style={styles.moveEmptyText}>
-                      Belum ada kelompok lab pasangan untuk kelas ini (mis. Informatika A-2). Gunakan Opsi Lain di bawah.
+                      Belum ada kelompok lab pasangan. Gunakan opsi lain di bawah.
                     </Text>
                   </View>
                 )}
