@@ -44,7 +44,7 @@ class MemoryDb {
   }
 }
 
-async function setup({ enrolled = true, stubQr = true, lateFeeAmountIdr = null } = {}) {
+async function setup({ enrolled = true, stubQr = true, lateFeeAmountIdr = null, notifyBillCreated = null, billNotificationTimeoutMs } = {}) {
   const now = Date.now();
   const db = new MemoryDb();
   db.values.set('users/asst', { role: 'asisten', name: 'Asisten', number: 'A1' });
@@ -59,7 +59,7 @@ async function setup({ enrolled = true, stubQr = true, lateFeeAmountIdr = null }
     if (!['assistant-token', 'student-token', 'other-token'].includes(token)) throw new Error('invalid token');
     return { uid: token === 'assistant-token' ? 'asst' : token === 'other-token' ? 'other' : 'student' };
   } };
-  const appOptions = { db, auth, FieldValue, Timestamp, lateFeeAmountIdr, allowedOrigins: ['http://localhost:8081'] };
+  const appOptions = { db, auth, FieldValue, Timestamp, lateFeeAmountIdr, notifyBillCreated, ...(billNotificationTimeoutMs !== undefined ? { billNotificationTimeoutMs } : {}), allowedOrigins: ['http://localhost:8081'] };
   if (stubQr) appOptions.qrGenerator = async (payload) => { qrPayload = payload; return 'data:image/png;base64,cXJ0ZXN0'; };
   const app = createAttendanceApp(appOptions);
   const server = app.listen(0, '127.0.0.1');
@@ -312,5 +312,67 @@ test('only assigned assistant can create QR; close disables QR and closes sessio
     assert.equal(ctx.db.values.get('sessions/s1').status, 'closed');
     assert.equal(ctx.db.values.get('attendanceQrSessions/s1').status, 'disabled');
     assert.equal((await ctx.request('verify', 'student-token', { token })).body.code, 'qr-disabled');
+  } finally { await closeServer(ctx.server); }
+});
+
+test('stalled or late-rejecting bill notification never blocks or crashes late attendance', async () => {
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  let notifyCalls = 0;
+  const ctx = await setup({
+    lateFeeAmountIdr: 15000,
+    billNotificationTimeoutMs: 40,
+    notifyBillCreated: () => {
+      notifyCalls += 1;
+      return new Promise((_, reject) => {
+        setTimeout(() => reject(new Error('late-push-boom')), 120);
+      });
+    },
+  });
+  try {
+    const attendanceCode = 'TL-TIMEOUT-ABCDEFGH';
+    ctx.db.values.set(`attendanceQrCodes/${attendanceCode}`, {
+      attendanceCode, sessionId: 's1', classId: 'c1', assistantId: 'asst', status: 'active',
+      expiresAt: stamp(253402300799999),
+    });
+    const started = Date.now();
+    const response = await ctx.request('submit-code', 'student-token', {
+      attendanceCode, sessionId: 's1', classId: 'c1', location: { latitude: 0, longitude: 0, accuracy: 4 },
+    });
+    const elapsed = Date.now() - started;
+    assert.equal(response.status, 200);
+    assert.equal(response.body.isLate, true);
+    assert.equal(response.body.lateFeeStatus, 'bill-created');
+    assert.equal(response.body.billId, 's1_student');
+    assert.equal(notifyCalls, 1);
+    assert.ok(elapsed < 1000, `expected bounded notification wait, took ${elapsed}ms`);
+    assert.equal(ctx.db.values.get('attendances/s1_student')?.isLate, true);
+    assert.equal(ctx.db.values.get('bills/s1_student')?.status, 'unpaid');
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    assert.equal(unhandled.length, 0);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    await closeServer(ctx.server);
+  }
+});
+
+test('throwing bill notification never fails /submit late attendance', async () => {
+  const ctx = await setup({
+    lateFeeAmountIdr: 15000,
+    billNotificationTimeoutMs: 40,
+    notifyBillCreated: async () => { throw new Error('expo-down'); },
+  });
+  try {
+    await ctx.request('qr', 'assistant-token', { sessionId: 's1' });
+    const token = new URL(ctx.getQrPayload()).searchParams.get('token');
+    const response = await ctx.request('submit', 'student-token', {
+      token,
+      location: { latitude: 0, longitude: 0, accuracy: 5 },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.isLate, true);
+    assert.equal(response.body.lateFeeStatus, 'bill-created');
+    assert.equal(ctx.db.values.get('bills/s1_student')?.status, 'unpaid');
   } finally { await closeServer(ctx.server); }
 });
