@@ -237,7 +237,7 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
 
           {isAslab ? <View style={styles.card}>
             <Text style={styles.cardTitle}>Tindakan</Text>
-            <ActionButton title="Edit Kelas & Jadwal Default" secondary onPress={goEdit} />
+            <ActionButton title="Edit Kelas" secondary onPress={goEdit} />
             {item.archivedAt ? (
               <Text style={styles.note}>Kelas ini sudah diarsipkan.</Text>
             ) : (

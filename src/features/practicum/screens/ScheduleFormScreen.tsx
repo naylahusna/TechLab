@@ -352,10 +352,8 @@ export function ScheduleFormScreen({
           <View style={styles.card}>
             {mode === 'create' && (defaultScheduleLabel || rosterLabName) ? (
               <View style={styles.defaultBanner}>
-                <Text style={styles.defaultBannerTitle}>Mengikuti Default Kelas</Text>
                 <Text style={styles.defaultBannerText}>
-                  {[defaultScheduleLabel, rosterLabName].filter(Boolean).join(' · ')}. Kamu tetap
-                  bisa mengubah tanggal, jam, atau lab jika pertemuan ini ada penyesuaian khusus.
+                  Default: {[defaultScheduleLabel, rosterLabName].filter(Boolean).join(' · ')}
                 </Text>
               </View>
             ) : null}
@@ -451,11 +449,6 @@ export function ScheduleFormScreen({
               disabled={submitting}
               emptyMessage={labLoadError || 'Belum ada lokasi di koleksi labLocations. Tambahkan lokasi terlebih dahulu.'}
             />
-            {mode === 'create' && rosterLabName ? (
-              <Text style={styles.note}>
-                Default mengikuti lab roster kelas ({rosterLabName}). Ubah jika jadwal ini pindah lab sementara.
-              </Text>
-            ) : null}
             {labLoadError ? <Text accessibilityRole="alert" style={styles.error}>{labLoadError}</Text> : null}
             {selectedLab && <View style={styles.attendanceSettings}>
               <Text style={styles.settingsTitle}>Pengaturan presensi jadwal</Text>
@@ -524,20 +517,13 @@ const styles = StyleSheet.create({
   defaultBanner: {
     backgroundColor: colors.primarySoft,
     borderRadius: radius.md,
-    padding: spacing.md,
-    gap: 2,
-  },
-  defaultBannerTitle: {
-    color: colors.primary,
-    fontSize: typography.caption,
-    fontWeight: fontWeights.bold,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
   defaultBannerText: {
     color: colors.primary,
     fontSize: typography.secondary,
-    lineHeight: lineHeights.body,
+    fontWeight: fontWeights.semibold,
   },
   attendanceSettings: {
     backgroundColor: colors.background,

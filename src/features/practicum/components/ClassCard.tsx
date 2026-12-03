@@ -43,7 +43,7 @@ export function ClassCard({ item, onPress }: ClassCardProps) {
       </Text>
 
       {defaultSchedule ? (
-        <Text style={styles.scheduleMeta}>Jadwal rutin: {defaultSchedule}</Text>
+        <Text style={styles.scheduleMeta}>{defaultSchedule}</Text>
       ) : null}
 
       <View style={styles.footerRow}>

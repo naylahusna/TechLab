@@ -550,13 +550,10 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Import Banyak Asprak Sekaligus (CSV)</Text>
-            <Text style={styles.muted}>
-              Untuk mengimpor banyak Asprak ke beberapa kelas lab (A-1, A-2, dst.) dalam satu mata
-              kuliah sekaligus, gunakan menu Import Asprak per Mata Kuliah di tab Kelola → Pengguna.
-            </Text>
+            <Text style={styles.cardTitle}>Import CSV Asprak</Text>
+            <Text style={styles.muted}>Import banyak Asprak ke beberapa kelas lab sekaligus.</Text>
             <ActionButton
-              title="Buka Import CSV per Mata Kuliah"
+              title="Import CSV per Matkul"
               secondary
               onPress={() =>
                 router.push({

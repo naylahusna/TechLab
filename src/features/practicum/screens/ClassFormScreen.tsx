@@ -369,8 +369,8 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   const title = mode === 'create' ? 'Tambah Kelas' : 'Edit Kelas';
   const subtitle =
     mode === 'create'
-      ? 'Atur kelas praktikum, lab roster, dan jadwal default mingguan.'
-      : 'Perbarui nama kelas dan jadwal default hari/jam mingguan.';
+      ? 'Atur info kelas dan jadwal default.'
+      : 'Edit info kelas dan jadwal default.';
 
   return (
     <View style={styles.screen}>
@@ -401,18 +401,14 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
               placeholder="Contoh: Informatika A-1"
               editable={!submitting}
             />
-            <Text style={styles.note}>
-              Gunakan format kelompok lab seperti Informatika A-1 atau Informatika A-2 agar mudah
-              dipilih saat pindah lab praktikan.
-            </Text>
             <OptionPickerField
               label="Mata Kuliah"
               value={courseName}
               options={scopedCourses ?? []}
               placeholder={
                 scopedCourses === null
-                  ? 'Memuat daftar mata kuliah…'
-                  : 'Pilih mata kuliah praktikum'
+                  ? 'Memuat mata kuliah…'
+                  : 'Pilih mata kuliah'
               }
               onChange={(value) => {
                 setCourseName(value);
@@ -420,26 +416,21 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                 setError('');
               }}
               disabled={submitting || scopedCourses === null || !!rosterLabId}
-              emptyMessage="Belum ada mata kuliah dalam cakupan akun Aslab ini."
+              emptyMessage="Belum ada mata kuliah pada akun Aslab ini."
               includeCurrentValue={mode === 'edit'}
             />
-            <Text style={styles.note}>
-              {rosterLabId
-                ? 'Mata kuliah terkunci karena kelas sudah terhubung ke lab roster.'
-                : 'Pilihan mata kuliah otomatis mengikuti cakupan penugasan akun Aslabmu.'}
-            </Text>
             <OptionPickerField
-              label="Lab Roster (Default Lab)"
+              label="Lab Roster"
               value={selectedLabName}
               options={courseLabs.map((lab) => lab.name)}
               placeholder={
                 !courseName
-                  ? 'Pilih mata kuliah terlebih dahulu'
+                  ? 'Pilih mata kuliah dulu'
                   : !labsReady
-                    ? 'Memuat daftar lab…'
+                    ? 'Memuat lab…'
                     : courseLabs.length === 0
                       ? 'Belum ada lab tertaut'
-                      : 'Pilih lab roster kelas'
+                      : 'Pilih lab default kelas'
               }
               onChange={(chosenName) => {
                 const matched = courseLabs.find((lab) => lab.name === chosenName);
@@ -447,26 +438,20 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                 setError('');
               }}
               disabled={submitting || !courseName || !labsReady || !!rosterLabId}
-              emptyMessage="Belum ada lab yang tertaut ke mata kuliah ini. Tautkan lab terlebih dahulu di tab Lab."
+              emptyMessage="Tautkan lab dulu di tab Lab."
               includeCurrentValue={Boolean(rosterLabId)}
             />
-            <Text style={styles.note}>
-              {rosterLabId
-                ? 'Lab roster sudah ditetapkan sebagai lab default kelas ini dan tidak dapat diubah.'
-                : courseName && labsReady && courseLabs.length === 0
-                  ? 'Belum ada lab tertaut ke mata kuliah ini. Kamu bisa menautkan lab di tab Lab lalu menetapkannya nanti.'
-                  : 'Lab roster otomatis menjadi lokasi default setiap kali membuat jadwal pertemuan kelas ini.'}
-            </Text>
+            {rosterLabId ? (
+              <Text style={styles.note}>Lab roster terkunci sebagai lab default kelas.</Text>
+            ) : courseName && labsReady && courseLabs.length === 0 ? (
+              <Text style={styles.note}>Tautkan lab dulu di tab Lab.</Text>
+            ) : null}
 
             <View style={styles.scheduleSection}>
               <View style={styles.sectionHeaderRow}>
                 <View style={styles.toggleCopy}>
-                  <Text style={styles.sectionTitle}>Jadwal Default Kelas (Opsional)</Text>
-                  <Text style={styles.note}>
-                    Tetapkan hari dan jam rutin tiap minggu (misal Rabu, 13:00–15:00). Saat
-                    menambah pertemuan baru, hari, jam, dan lab otomatis terisi—tetap bisa diganti
-                    jika ada halangan di pertemuan tertentu.
-                  </Text>
+                  <Text style={styles.sectionTitle}>Jadwal Default</Text>
+                  <Text style={styles.note}>Otomatis terisi saat tambah pertemuan.</Text>
                 </View>
                 {hasAnyDefaultSchedule ? (
                   <Pressable
@@ -481,7 +466,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
               </View>
 
               <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>Hari Default</Text>
+                <Text style={styles.fieldLabel}>Hari</Text>
                 <View style={styles.chipRow}>
                   {weekdays.map((weekday) => {
                     const selected = defaultWeekday === weekday.value;
@@ -507,7 +492,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
               <View style={styles.timeRow}>
                 <View style={styles.timeField}>
                   <TimePickerField
-                    label="Jam Mulai Default"
+                    label="Mulai"
                     value={defaultStartTime}
                     options={defaultStartOptions}
                     onChange={(value) => {
@@ -520,7 +505,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                 </View>
                 <View style={styles.timeField}>
                   <TimePickerField
-                    label="Jam Selesai Default"
+                    label="Selesai"
                     value={defaultEndTime}
                     options={defaultEndOptions}
                     onChange={(value) => {
@@ -535,8 +520,8 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
               {defaultScheduleSummary && defaultDuration ? (
                 <View style={styles.previewBox}>
                   <Text style={styles.previewText}>
-                    Default kelas: {defaultScheduleSummary} ({defaultDuration})
-                    {selectedLabName ? ` · ${selectedLabName}` : ''}.
+                    {defaultScheduleSummary} ({defaultDuration})
+                    {selectedLabName ? ` · ${selectedLabName}` : ''}
                   </Text>
                 </View>
               ) : null}
@@ -552,11 +537,8 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                   style={styles.toggleRow}
                 >
                   <View style={styles.toggleCopy}>
-                    <Text style={styles.sectionTitle}>Buat Pertemuan Mingguan Sekaligus</Text>
-                    <Text style={styles.note}>
-                      Langsung buat beberapa pertemuan awal mengikuti hari, jam, dan lab default di
-                      atas.
-                    </Text>
+                    <Text style={styles.sectionTitle}>Buat Jadwal Mingguan</Text>
+                    <Text style={styles.note}>Buat beberapa pertemuan awal otomatis.</Text>
                   </View>
                   <View
                     style={[
@@ -578,7 +560,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                 {createWeeklySchedule && (
                   <View style={styles.scheduleFields}>
                     <DatePickerField
-                      label="Tanggal Pertemuan Pertama"
+                      label="Tanggal Mulai"
                       value={firstDate}
                       minDate={minSelectableDate}
                       onChange={handleFirstDateChange}
@@ -586,7 +568,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                     />
 
                     <View style={styles.fieldGroup}>
-                      <Text style={styles.fieldLabel}>Jumlah Pertemuan Mingguan</Text>
+                      <Text style={styles.fieldLabel}>Jumlah Pertemuan</Text>
                       <View style={styles.chipRow}>
                         {weekCountOptions.map((count) => {
                           const selected = weekCount === count;
@@ -611,15 +593,12 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                     {selectedLabName && firstDate && defaultScheduleSummary && defaultDuration ? (
                       <View style={styles.previewBox}>
                         <Text style={styles.previewText}>
-                          Akan membuat {weekCount} jadwal (Pertemuan 1–{weekCount}) setiap{' '}
-                          {defaultScheduleSummary} ({defaultDuration}) di {selectedLabName}, mulai{' '}
-                          {firstDate}.
+                          Pertemuan 1–{weekCount} · {defaultScheduleSummary} · {selectedLabName}
                         </Text>
                       </View>
                     ) : (
                       <Text style={styles.note}>
-                        Lengkapi lab roster, hari & jam default di atas, serta tanggal pertemuan
-                        pertama.
+                        Lengkapi lab, hari/jam default, dan tanggal mulai.
                       </Text>
                     )}
                   </View>

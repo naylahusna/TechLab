@@ -385,15 +385,12 @@ export function AdminUsersPanel({
         <View style={styles.card}>
           <View style={styles.importHeader}>
             <View style={styles.importTitleWrap}>
-              <Text style={styles.name}>Import Asprak per Mata Kuliah (CSV)</Text>
-              <Text style={styles.detail}>
-                Unggah 1 file CSV (nama, NIM, email, kelas) agar Asprak langsung masuk ke kelas lab
-                masing-masing.
-              </Text>
+              <Text style={styles.name}>Import Asprak (CSV)</Text>
+              <Text style={styles.detail}>Format: nama, nim_asprak, email, kelas.</Text>
             </View>
           </View>
           <ActionButton
-            title={showCourseImport ? 'Tutup Import CSV Asprak' : '+ Import Asprak (CSV)'}
+            title={showCourseImport ? 'Tutup Import CSV' : '+ Import Asprak (CSV)'}
             secondary={showCourseImport}
             disabled={importBusy}
             onPress={() => setShowCourseImport((open) => !open)}
