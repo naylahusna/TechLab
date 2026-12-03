@@ -43,6 +43,8 @@ export function HistoryCard({ item }: HistoryCardProps) {
   const markIcon = isApproved ? '✓' : isPending ? '◷' : '!';
 
   return (
+    <View style={styles.folderShell}>
+      <View pointerEvents="none" accessible={false} style={styles.folderTab} />
     <View style={styles.card}>
       <View style={styles.header}>
         <View style={styles.identity}>
@@ -74,13 +76,29 @@ export function HistoryCard({ item }: HistoryCardProps) {
         <Text style={item.attendedAtLabel ? styles.time : styles.timeMuted}>{attendanceLabel}</Text>
       </View>
     </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  folderShell: {
+    position: 'relative',
+    marginTop: 8,
+    paddingTop: 7,
+  },
+  folderTab: {
+    position: 'absolute',
+    top: 0,
+    left: 18,
+    width: 88,
+    height: 17,
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    backgroundColor: '#D9F58A',
+  },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.lg,
