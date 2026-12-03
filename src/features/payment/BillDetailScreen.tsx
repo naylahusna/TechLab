@@ -94,6 +94,21 @@ export function BillDetailScreen({ billId }: { billId: string }) {
   const canViewBill = Boolean(
     bill && (isLabAdmin || (profile && bill.studentUid === profile.uid)),
   );
+  const practitionerDetails = bill
+    ? [
+        { label: 'ID tagihan', value: bill.billId },
+        { label: 'Tanggal dibuat', value: formatPaymentDateTime(bill.createdAt) },
+        ...(bill.sessionId ? [{ label: 'ID sesi', value: bill.sessionId }] : []),
+        ...(bill.paidAt
+          ? [{ label: 'Waktu lunas', value: formatPaymentDateTime(bill.paidAt) }]
+          : []),
+        ...(bill.paidAmountIdr
+          ? [{ label: 'Nominal terverifikasi', value: formatIdr(bill.paidAmountIdr) }]
+          : []),
+        ...(bill.paidOrderId ? [{ label: 'Order pelunasan', value: bill.paidOrderId }] : []),
+        ...(bill.paymentType ? [{ label: 'Metode pembayaran', value: bill.paymentType }] : []),
+      ]
+    : [];
   const isPractitionerOwner = Boolean(
     profile?.role === 'praktikan' && bill && bill.studentUid === profile.uid,
   );
@@ -261,17 +276,21 @@ export function BillDetailScreen({ billId }: { billId: string }) {
                   </Text>
                 </View>
               ) : (
-                <Text style={styles.amount}>{formatIdr(bill.amountIdr)}</Text>
-              )}
-              {!isLabAdmin && (
-                <>
+                <View style={styles.billHero}>
+                  <Text style={styles.billHeroLabel}>TOTAL TAGIHAN</Text>
+                  <Text style={styles.amount}>{formatIdr(bill.amountIdr)}</Text>
                   <Text style={styles.heading}>
                     {bill.archiveLabel || 'Denda Keterlambatan Praktikum'}
                   </Text>
+                </View>
+              )}
+              {!isLabAdmin && (
+                <View style={styles.statusExplanation}>
+                  <Text style={styles.statusExplanationLabel}>INFORMASI STATUS</Text>
                   <Text accessibilityLiveRegion="polite" style={styles.copy}>
                     {billStatusExplanation(bill.status, resource.cached)}
                   </Text>
-                </>
+                </View>
               )}
               <View style={styles.metaBlock}>
                 {isLabAdmin ? (
@@ -306,27 +325,22 @@ export function BillDetailScreen({ billId }: { billId: string }) {
                     </View>
                   </View>
                 ) : (
-                  <>
-                    <Text style={styles.meta}>ID Tagihan · {bill.billId}</Text>
-                    <Text style={styles.meta}>
-                      Tanggal Tagihan · {formatPaymentDateTime(bill.createdAt)}
-                    </Text>
-                    {bill.sessionId && <Text style={styles.meta}>ID Sesi · {bill.sessionId}</Text>}
-                    {bill.paidAt && (
-                      <Text style={styles.meta}>
-                        Waktu Lunas Terverifikasi · {formatPaymentDateTime(bill.paidAt)}
-                      </Text>
-                    )}
-                    {bill.paidAmountIdr && (
-                      <Text style={styles.meta}>
-                        Nominal Terverifikasi · {formatIdr(bill.paidAmountIdr)}
-                      </Text>
-                    )}
-                    {bill.paidOrderId && (
-                      <Text style={styles.meta}>Order Pelunasan · {bill.paidOrderId}</Text>
-                    )}
-                    {bill.paymentType && <Text style={styles.meta}>Metode · {bill.paymentType}</Text>}
-                  </>
+                  <View style={styles.detailRows}>
+                    {practitionerDetails.map((detail, index) => (
+                      <View
+                        key={detail.label}
+                        style={[
+                          styles.detailRow,
+                          index === practitionerDetails.length - 1 && styles.detailRowLast,
+                        ]}
+                      >
+                        <Text style={styles.detailLabel}>{detail.label}</Text>
+                        <Text selectable style={styles.detailValue}>
+                          {detail.value}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
                 )}
               </View>
               {!isLabAdmin && archiveNote && (
@@ -419,12 +433,18 @@ export function BillDetailScreen({ billId }: { billId: string }) {
               <View style={styles.card}>
                 <View style={styles.rowBetween}>
                   <Text style={styles.eyebrow}>RIWAYAT PERCOBAAN PEMBAYARAN</Text>
-                  <Text style={styles.meta}>{resource.attempts.length} percobaan</Text>
+                  <View style={styles.attemptCount}>
+                    <Text style={styles.attemptCountText}>
+                      {resource.attempts.length} percobaan
+                    </Text>
+                  </View>
                 </View>
                 {resource.attempts.length === 0 ? (
-                  <Text style={styles.mutedCopy}>
-                    Belum ada percobaan checkout untuk tagihan ini.
-                  </Text>
+                  <View style={styles.noAttempts}>
+                    <Text style={styles.mutedCopy}>
+                      Belum ada percobaan checkout untuk tagihan ini.
+                    </Text>
+                  </View>
                 ) : (
                   resource.attempts.map((attempt) => {
                     const isSettledOrder = bill.paidOrderId === attempt.orderId;
@@ -453,21 +473,27 @@ export function BillDetailScreen({ billId }: { billId: string }) {
                               : ''}
                         </Text>
                         {isSettledOrder && (
-                          <Text style={styles.settledTag}>Pelunasan resmi terverifikasi</Text>
+                          <View style={styles.settledBadge}>
+                            <Text style={styles.settledTag}>Pelunasan resmi terverifikasi</Text>
+                          </View>
                         )}
                         {attempt.duplicatePayment && (
-                          <Text style={styles.duplicateTag}>
-                            Pembayaran ganda terverifikasi · perlu rekonsiliasi/refund
-                          </Text>
+                          <View style={styles.duplicateBadge}>
+                            <Text style={styles.duplicateTag}>
+                              Pembayaran ganda terverifikasi · perlu rekonsiliasi/refund
+                            </Text>
+                          </View>
                         )}
                       </View>
                     );
                   })
                 )}
-                <Text style={styles.footnote}>
-                  Pembayaran denda hanya melunasi tagihan dan tidak mengubah catatan presensi
-                  keterlambatan.
-                </Text>
+                <View style={styles.footnoteCard}>
+                  <Text style={styles.footnote}>
+                    Pembayaran denda hanya melunasi tagihan dan tidak mengubah catatan presensi
+                    keterlambatan.
+                  </Text>
+                </View>
               </View>
             )}
           </>
@@ -523,9 +549,9 @@ const styles = StyleSheet.create({
   },
   amount: {
     color: colors.navy,
-    fontSize: 30,
+    fontSize: 34,
     fontWeight: '800',
-    letterSpacing: -0.6,
+    letterSpacing: -0.8,
   },
   heading: { color: colors.navy, fontSize: 16, fontWeight: '800' },
   copy: { color: colors.navy, fontSize: 14, lineHeight: 21 },
@@ -556,6 +582,55 @@ const styles = StyleSheet.create({
     fontSize: 32,
     fontWeight: '800',
     letterSpacing: -0.7,
+  },
+  billHero: {
+    backgroundColor: colors.paleBlue,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    gap: spacing.xs,
+  },
+  billHeroLabel: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+  },
+  statusExplanation: {
+    backgroundColor: colors.background,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  statusExplanationLabel: {
+    color: colors.muted,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  detailRows: { gap: 0 },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  detailRowLast: { borderBottomWidth: 0 },
+  detailLabel: {
+    flex: 1,
+    color: colors.muted,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  detailValue: {
+    flex: 1.5,
+    color: colors.navy,
+    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: '700',
+    textAlign: 'right',
   },
   revenueRows: {
     gap: 0,
@@ -595,13 +670,43 @@ const styles = StyleSheet.create({
   auditText: { color: colors.navy, fontSize: 12, lineHeight: 18, fontWeight: '600' },
   actions: { gap: spacing.md },
   attemptRow: {
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
-    paddingTop: spacing.md,
-    gap: spacing.xs,
+    backgroundColor: colors.background,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: spacing.sm,
   },
   attemptOrder: { color: colors.navy, fontSize: 13, fontWeight: '700', flex: 1 },
-  settledTag: { color: colors.success, fontSize: 12, fontWeight: '800' },
-  duplicateTag: { color: colors.danger, fontSize: 12, fontWeight: '800' },
-  footnote: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
+  attemptCount: {
+    backgroundColor: colors.paleBlue,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  attemptCountText: { color: colors.blue, fontSize: 11, fontWeight: '700' },
+  noAttempts: {
+    backgroundColor: colors.background,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  settledBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.lime,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  settledTag: { color: colors.success, fontSize: 11, fontWeight: '800' },
+  duplicateBadge: {
+    backgroundColor: colors.peach,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+  },
+  duplicateTag: { color: colors.danger, fontSize: 11, fontWeight: '800' },
+  footnoteCard: {
+    backgroundColor: colors.lavender,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.xs,
+  },
+  footnote: { color: colors.navy, fontSize: 12, lineHeight: 18 },
 });
