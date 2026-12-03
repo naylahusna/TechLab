@@ -1,5 +1,4 @@
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '../../../components/Text';
 import { useTabBarScroll } from '../../../core/tab-bar-scroll';
@@ -26,7 +25,6 @@ export function AssistantRekapScreen({
 }: AssistantRekapScreenProps) {
   const sortedItems = sortAssistantRecaps(items);
   const onScroll = useTabBarScroll();
-  const insets = useSafeAreaInsets();
   const isEmpty = sortedItems.length === 0;
 
   const totalAttendees = sortedItems.reduce((acc, curr) => acc + curr.summary.present, 0);
@@ -48,10 +46,7 @@ export function AssistantRekapScreen({
       <FlatList
         data={sortedItems}
         keyExtractor={(item) => item.session.id}
-        contentContainerStyle={[
-          isEmpty ? styles.emptyContent : styles.listContent,
-          { paddingBottom: 74 + insets.bottom + spacing.xl },
-        ]}
+        contentContainerStyle={isEmpty ? styles.emptyContent : styles.listContent}
         ListHeaderComponent={
           <ScreenHeader
             title="Rekap Kehadiran"

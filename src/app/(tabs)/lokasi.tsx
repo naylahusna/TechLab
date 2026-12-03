@@ -1,7 +1,7 @@
 import { Redirect } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActionButton } from '../../components/ActionButton';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
@@ -51,8 +51,6 @@ export default function LabLocationsRoute() {
 
 function LabLocations({ uid, name: profileName }: { uid: string; name: string }) {
   const onScroll = useTabBarScroll();
-  const insets = useSafeAreaInsets();
-  const tabBarHeight = 74 + insets.bottom;
   const [locations, setLocations] = useState<LabLocation[]>([]);
   const [courses, setCourses] = useState<string[]>([]);
   const [courseName, setCourseName] = useState('');
@@ -337,7 +335,7 @@ function LabLocations({ uid, name: profileName }: { uid: string; name: string })
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.content, { paddingBottom: tabBarHeight + spacing.xl }]}
+        contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         onScroll={onScroll}

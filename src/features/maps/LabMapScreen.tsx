@@ -171,7 +171,7 @@ function LocationOption({ label, active, disabled = false, onPress }: { label: s
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   scroll: { flex: 1 },
-  content: { padding: 16, paddingBottom: 112, gap: 12 },
+  content: { padding: 16, paddingBottom: 24, gap: 12 },
   map: { height: 320, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.paleBlue },
   zoomControls: { position: 'absolute', left: 10, top: 10, zIndex: 2, gap: 4 },
   zoomButton: {
