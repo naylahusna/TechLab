@@ -1,4 +1,5 @@
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '../../../components/Text';
 import { useTabBarScroll } from '../../../core/tab-bar-scroll';
@@ -25,6 +26,7 @@ export function AssistantRekapScreen({
 }: AssistantRekapScreenProps) {
   const sortedItems = sortAssistantRecaps(items);
   const onScroll = useTabBarScroll();
+  const insets = useSafeAreaInsets();
   const isEmpty = sortedItems.length === 0;
 
   const totalAttendees = sortedItems.reduce((acc, curr) => acc + curr.summary.present, 0);
@@ -43,19 +45,24 @@ export function AssistantRekapScreen({
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader
-        title="Rekap Kehadiran"
-        subtitle="Pantau kehadiran pada sesi yang sudah dibuka atau ditutup."
-        roleLabel="Asprak"
-        greeting={assistantName}
-        initials={assistantInitials}
-        summary={summary}
-      />
-
       <FlatList
         data={sortedItems}
         keyExtractor={(item) => item.session.id}
-        contentContainerStyle={isEmpty ? styles.emptyContent : styles.listContent}
+        contentContainerStyle={[
+          isEmpty ? styles.emptyContent : styles.listContent,
+          { paddingBottom: 74 + insets.bottom + spacing.xl },
+        ]}
+        ListHeaderComponent={
+          <ScreenHeader
+            title="Rekap Kehadiran"
+            subtitle="Pantau kehadiran pada sesi yang sudah dibuka atau ditutup."
+            roleLabel="Asprak"
+            greeting={assistantName}
+            initials={assistantInitials}
+            summary={summary}
+          />
+        }
+        ListHeaderComponentStyle={styles.listHeader}
         ListEmptyComponent={<AssistantEmptyState kind="rekap" />}
         onScroll={onScroll}
         scrollEventThrottle={16}
@@ -64,6 +71,8 @@ export function AssistantRekapScreen({
           const tone = getSessionStatusTone(item.session.status);
 
           return (
+            <View style={styles.folderShell}>
+              <View pointerEvents="none" accessible={false} style={styles.folderTab} />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Rekap ${item.session.practicalName}`}
@@ -78,30 +87,29 @@ export function AssistantRekapScreen({
               <Text style={styles.title}>{item.session.practicalName}</Text>
 
               <View style={styles.metaRow}>
-                <Text style={styles.metaText}>
-                  {item.session.className} · {item.session.lab}
-                </Text>
+                <Text style={styles.metaText}>{item.session.className}</Text>
+                <Text style={styles.metaText}>{item.session.lab}</Text>
                 <Text style={styles.metaDate}>{item.session.dateLabel}</Text>
               </View>
 
               <View style={styles.summaryBox}>
                 <View style={styles.summaryItem}>
-                  <Text style={styles.summaryLabel}>Total</Text>
                   <Text style={styles.summaryValue}>{item.summary.total}</Text>
+                  <Text style={styles.summaryLabel}>Total</Text>
                 </View>
                 <View style={styles.divider} />
                 <View style={styles.summaryItem}>
-                  <Text style={styles.summaryLabel}>Hadir</Text>
                   <Text style={[styles.summaryValue, styles.presentValue]}>
                     {item.summary.present}
                   </Text>
+                  <Text style={styles.summaryLabel}>Hadir</Text>
                 </View>
                 <View style={styles.divider} />
                 <View style={styles.summaryItem}>
-                  <Text style={styles.summaryLabel}>Belum Hadir</Text>
                   <Text style={[styles.summaryValue, styles.notPresentValue]}>
                     {item.summary.notPresent}
                   </Text>
+                  <Text style={styles.summaryLabel}>Belum hadir</Text>
                 </View>
               </View>
 
@@ -109,6 +117,7 @@ export function AssistantRekapScreen({
                 <Text style={styles.detailLink}>Lihat detail & daftar peserta →</Text>
               </View>
             </Pressable>
+            </View>
           );
         }}
         showsVerticalScrollIndicator={false}
@@ -118,20 +127,20 @@ export function AssistantRekapScreen({
 }
 
 const styles = StyleSheet.create({
+  listHeader: { marginHorizontal: -spacing.lg, marginBottom: spacing.lg },
+  folderShell: { position: 'relative', marginTop: 8, paddingTop: 7 },
+  folderTab: { position: 'absolute', top: 0, left: 18, width: 88, height: 17, borderTopLeftRadius: 10, borderTopRightRadius: 10, backgroundColor: '#D9F58A' },
   screen: {
     flex: 1,
     backgroundColor: colors.background,
   },
   listContent: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
     paddingBottom: spacing.xxxl,
   },
   emptyContent: {
     flexGrow: 1,
-    justifyContent: 'center',
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xxl,
     paddingBottom: spacing.xxxl,
   },
   separator: {
@@ -139,11 +148,11 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: spacing.lg,
-    gap: spacing.sm,
+    padding: spacing.xl,
+    gap: spacing.md,
   },
   pressed: {
     opacity: 0.85,
@@ -151,54 +160,67 @@ const styles = StyleSheet.create({
   },
   cardHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
   },
   meeting: {
-    fontSize: typography.secondary,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: '60%',
+    fontSize: typography.caption,
+    lineHeight: 18,
+    letterSpacing: 0.5,
     fontWeight: fontWeights.bold,
     color: colors.primary,
     textTransform: 'uppercase',
   },
   title: {
-    fontSize: typography.bodyLarge,
+    fontSize: 20,
+    lineHeight: 26,
     fontWeight: fontWeights.bold,
     color: colors.text,
   },
   metaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    gap: 4,
   },
   metaText: {
     fontSize: typography.secondary,
+    lineHeight: 19,
     color: colors.textMuted,
   },
   metaDate: {
-    fontSize: typography.secondary,
-    fontWeight: fontWeights.medium,
-    color: colors.textMuted,
+    fontSize: typography.caption,
+    lineHeight: 18,
+    fontWeight: fontWeights.semibold,
+    color: colors.primary,
+    marginTop: 2,
   },
   summaryBox: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.md,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
     marginTop: spacing.xs,
   },
   summaryItem: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     gap: 2,
   },
   summaryLabel: {
-    fontSize: typography.caption,
+    fontSize: 11,
+    lineHeight: 16,
+    textAlign: 'center',
     color: colors.textMuted,
   },
   summaryValue: {
-    fontSize: typography.bodyLarge,
+    fontSize: 22,
+    lineHeight: 28,
     fontWeight: fontWeights.bold,
     color: colors.text,
   },
@@ -221,6 +243,7 @@ const styles = StyleSheet.create({
   },
   detailLink: {
     fontSize: typography.secondary,
+    lineHeight: 20,
     fontWeight: fontWeights.bold,
     color: colors.primary,
   },

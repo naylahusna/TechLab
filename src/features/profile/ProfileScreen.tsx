@@ -14,7 +14,7 @@ import { authErrorMessage } from '../auth/model';
 import { roleLabels } from '../../core/roles';
 import { colors, spacing } from '../../theme/tokens';
 import { NotificationSettings } from '../notifications/NotificationSettings';
-import { initialsFor } from '../practicum/profile-view';
+import { RoleAvatar } from '../../components/RoleAvatar';
 
 type MenuIcon = 'user' | 'bell' | 'bill' | 'dashboard' | 'logout';
 const iconPaths: Record<MenuIcon, string> = {
@@ -124,9 +124,7 @@ export function ProfileScreen() {
           <Text style={styles.pageSubtitle}>Akun dan preferensi TechLab kamu.</Text>
         </View>
         <View style={styles.accountCard}>
-          <View style={styles.accountAvatar}>
-            <Text style={styles.accountInitials}>{initialsFor(auth.profile.name)}</Text>
-          </View>
+          <RoleAvatar role={auth.profile.role} size={60} />
           <View style={styles.accountCopy}>
             <Text style={styles.accountName}>{auth.profile.name}</Text>
             <Text style={styles.accountEmail}>{auth.account?.email}</Text>

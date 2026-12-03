@@ -1,5 +1,5 @@
 import { Redirect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -205,9 +205,11 @@ function AdminUsersStandalone({ profileName }: { profileName: string }) {
 export function AdminUsersPanel({
   resource,
   embedded = false,
+  scrollHeader,
 }: {
   resource: AdminUsersResource;
   embedded?: boolean;
+  scrollHeader?: ReactNode;
 }) {
   const { users, fromCache, loadError, counts, reload } = resource;
   const onScroll = useTabBarScroll();
@@ -345,6 +347,7 @@ export function AdminUsersPanel({
         onScroll={onScroll}
         scrollEventThrottle={16}
       >
+        {scrollHeader ? <View style={styles.scrollHeader}>{scrollHeader}</View> : null}
         <View style={styles.searchCard}>
           <FormField label="Cari nama atau NIM / ID" value={query} onChangeText={setQuery} />
           <View style={styles.filters}>
@@ -425,7 +428,9 @@ export function AdminUsersPanel({
           const visual = roleVisual(user.role);
           const actions = availableActions(user);
           return (
-            <View key={user.uid} style={styles.userCard}>
+            <View key={user.uid} style={styles.folderShell}>
+              <View pointerEvents="none" accessible={false} style={styles.folderTab} />
+            <View style={styles.userCard}>
               <View style={styles.userHeader}>
                 <View style={styles.userLeft}>
                   <View style={[styles.avatar, { backgroundColor: visual.avatarBg }]}>
@@ -437,7 +442,7 @@ export function AdminUsersPanel({
                     <Text style={styles.name} numberOfLines={2}>
                       {user.name}
                     </Text>
-                    <Text style={styles.detail}>{user.number}</Text>
+                    <Text style={styles.detail}>NIM / ID · {user.number}</Text>
                   </View>
                 </View>
                 <StatusChip label={roleLabels[user.role]} tone={visual.tone} />
@@ -524,6 +529,7 @@ export function AdminUsersPanel({
                   })}
                 </View>
               )}
+            </View>
             </View>
           );
         })}
@@ -729,6 +735,7 @@ const cardShadow = {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   panel: { flex: 1 },
+  scrollHeader: { marginHorizontal: -spacing.lg, marginTop: -spacing.md },
   scroll: { flex: 1 },
   content: {
     paddingHorizontal: spacing.lg,
@@ -830,28 +837,33 @@ const styles = StyleSheet.create({
   },
   userCard: {
     backgroundColor: colors.white,
-    borderRadius: radius.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: colors.line,
-    padding: spacing.lg,
-    gap: spacing.sm,
+    padding: spacing.xl,
+    gap: spacing.md,
     ...cardShadow,
   },
   userHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    gap: spacing.sm,
+    gap: spacing.md,
   },
   userLeft: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: '65%',
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.md,
   },
   avatar: {
-    width: 38,
-    height: 38,
+    width: 42,
+    height: 42,
+    flexShrink: 0,
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -860,9 +872,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
   },
-  userIdentity: { flex: 1, gap: 2 },
-  name: { fontSize: 16, color: colors.navy, fontWeight: '700', lineHeight: 22 },
-  detail: { color: colors.muted, fontSize: 13 },
+  userIdentity: { flex: 1, minWidth: 0, gap: 4 },
+  name: { fontSize: 16, color: colors.navy, fontWeight: '800', lineHeight: 23 },
+  detail: { color: colors.muted, fontSize: 12, lineHeight: 18 },
+  folderShell: { position: 'relative', marginTop: 8, paddingTop: 7 },
+  folderTab: { position: 'absolute', top: 0, left: 18, width: 88, height: 17, borderTopLeftRadius: 10, borderTopRightRadius: 10, backgroundColor: '#D9F58A' },
   reasonNote: {
     color: colors.muted,
     fontSize: 13,
