@@ -96,7 +96,7 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
       <PracticumHeader
         eyebrow={isAslab ? 'Aslab' : 'Asprak'}
         title="Detail Kelas"
-        subtitle="Informasi kelas praktikum dan tindakan pengelolaan."
+        subtitle="Informasi dan pengelolaan kelas."
         onBack={goBack}
       />
 
@@ -147,7 +147,7 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
               <Text style={styles.rowValue}>{item.assistantIds.length} orang</Text>
             </View>
             <View style={styles.row}>
-              <Text style={styles.rowLabel}>Jadwal Default</Text>
+              <Text style={styles.rowLabel}>Jadwal Rutin</Text>
               <Text style={styles.rowValue}>
                 {formatDefaultScheduleLabel(
                   item.defaultWeekday,
@@ -204,12 +204,7 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
 
           {!item.archivedAt ? (
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>{isAslab ? 'Kelola kelas' : 'Jadwal & sesi'}</Text>
-              <Text style={styles.cardDescription}>
-                {isAslab
-                  ? 'Atur jadwal pertemuan, Asprak, dan peserta kelas praktikum ini.'
-                  : 'Lihat daftar jadwal untuk membuka/menutup sesi dan memantau presensi.'}
-              </Text>
+              <Text style={styles.cardTitle}>{isAslab ? 'Kelola Kelas' : 'Jadwal & Sesi'}</Text>
               <View style={styles.linkRow}>
                 {isAslab ? (
                   <>
@@ -258,9 +253,6 @@ export function ClassDetailScreen({ classId }: { classId: string }) {
                     {archiving ? 'Mengarsipkan…' : 'Arsipkan Kelas'}
                   </Text>
                 </Pressable>
-                <Text style={styles.note}>
-                  Riwayat presensi dan izin tetap tersimpan saat kelas diarsipkan.
-                </Text>
               </>
             )}
             {archiveError ? (

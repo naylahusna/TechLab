@@ -333,7 +333,7 @@ export function ScheduleFormScreen({
       <PracticumHeader
         eyebrow="Aslab"
         title={titleLabel}
-        subtitle="Atur waktu dan lokasi pertemuan praktikum."
+        subtitle="Atur waktu dan ruang lab pertemuan."
         onBack={goBack}
       />
 
@@ -353,7 +353,7 @@ export function ScheduleFormScreen({
             {mode === 'create' && (defaultScheduleLabel || rosterLabName) ? (
               <View style={styles.defaultBanner}>
                 <Text style={styles.defaultBannerText}>
-                  Default: {[defaultScheduleLabel, rosterLabName].filter(Boolean).join(' · ')}
+                  Jadwal rutin: {[defaultScheduleLabel, rosterLabName].filter(Boolean).join(' · ')}
                 </Text>
               </View>
             ) : null}
@@ -397,10 +397,6 @@ export function ScheduleFormScreen({
                   );
                 })}
               </View>
-              <Text style={styles.dayNote}>
-                Pilih hari untuk menetapkan tanggal pertemuan berikutnya; tanggal juga bisa dipilih
-                langsung di kalender.
-              </Text>
             </View>
             <View style={styles.timeRow}>
               <View style={styles.timeField}>
@@ -451,8 +447,7 @@ export function ScheduleFormScreen({
             />
             {labLoadError ? <Text accessibilityRole="alert" style={styles.error}>{labLoadError}</Text> : null}
             {selectedLab && <View style={styles.attendanceSettings}>
-              <Text style={styles.settingsTitle}>Pengaturan presensi jadwal</Text>
-              <Text style={styles.note}>Radius berlaku untuk lab terpilih. Batas keterlambatan berlaku untuk mata kuliah ini.</Text>
+              <Text style={styles.settingsTitle}>Pengaturan Presensi</Text>
               <PracticumField
                 label="Cakupan lokasi presensi (meter)"
                 value={radiusMeters}
@@ -470,10 +465,6 @@ export function ScheduleFormScreen({
                 editable={!submitting}
               />
             </View>}
-            <Text style={styles.note}>
-              Jam selesai jadwal harus setelah waktu sekarang agar sesi dapat dibuka. Untuk simulasi
-              presensi terlambat, jam mulai hari ini dapat dipilih sebelum waktu sekarang.
-            </Text>
             {error ? (
               <Text accessibilityRole="alert" style={styles.error}>
                 {error}

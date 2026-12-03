@@ -422,12 +422,6 @@ export function AdminUsersPanel({
         scrollEventThrottle={16}
       >
         <View style={styles.card}>
-          <View style={styles.importHeader}>
-            <View style={styles.importTitleWrap}>
-              <Text style={styles.name}>Import Asprak (CSV)</Text>
-              <Text style={styles.detail}>Format: nama, nim_asprak, email, kelas.</Text>
-            </View>
-          </View>
           <ActionButton
             title={showCourseImport ? 'Tutup Import CSV' : '+ Import Asprak (CSV)'}
             secondary={showCourseImport}

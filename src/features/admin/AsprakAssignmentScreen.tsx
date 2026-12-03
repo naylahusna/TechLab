@@ -326,10 +326,7 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
           </View>
 
           {item.assistantIds.length === 0 ? (
-            <Text style={styles.muted}>
-              Belum ada Asprak yang ditugaskan di kelas ini. Tambahkan melalui pencarian NIM atau
-              impor CSV di bawah.
-            </Text>
+            <Text style={styles.muted}>Belum ada Asprak pada kelas ini.</Text>
           ) : (
             <View style={styles.list}>
               {item.assistantIds.map((uid) => {
@@ -395,11 +392,11 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
 
       {item && !item.archivedAt && !item.labId && (
         <View style={[styles.card, styles.warningCard]}>
-          <Text style={styles.warningTitle}>Tetapkan Lab Roster</Text>
+          <Text style={styles.warningTitle}>Tetapkan Ruang Lab</Text>
           <Text style={styles.muted}>
             {courseLabs.length > 0
-              ? 'Pilih lab roster untuk kelas ini agar kamu bisa langsung menugaskan Asprak.'
-              : 'Belum ada lab yang tertaut ke mata kuliah ini. Tautkan lab terlebih dahulu di tab Lab.'}
+              ? 'Pilih ruang lab untuk kelas ini.'
+              : 'Belum ada ruang lab tertaut pada mata kuliah ini.'}
           </Text>
           {courseLabs.length > 0 ? (
             courseLabs.map((lab) => (
@@ -551,9 +548,8 @@ export function AsprakAssignmentScreen({ classId }: { classId: string }) {
 
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Import CSV Asprak</Text>
-            <Text style={styles.muted}>Import banyak Asprak ke beberapa kelas lab sekaligus.</Text>
             <ActionButton
-              title="Import CSV per Matkul"
+              title="Import per Mata Kuliah"
               secondary
               onPress={() =>
                 router.push({

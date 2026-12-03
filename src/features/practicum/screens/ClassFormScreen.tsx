@@ -255,9 +255,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
     let targetPath = '';
     try {
       if (!rosterLabId && courseName.trim() && labsReady && courseLabs.length > 0 && !effectiveLabId) {
-        throw new Error(
-          'Pilih lab roster terlebih dahulu agar kelas siap untuk Kelola Asprak dan Peserta.',
-        );
+        throw new Error('Pilih ruang lab terlebih dahulu.');
       }
 
       const scheduleInput = hasAnyDefaultSchedule
@@ -284,10 +282,10 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
       const weeklySlots: { title: string; startAt: Date; endAt: Date }[] = [];
       if (mode === 'create' && createWeeklySchedule) {
         if (!selectedLab) {
-          throw new Error('Pilih lab roster terlebih dahulu untuk membuat jadwal rutin mingguan.');
+          throw new Error('Pilih ruang lab terlebih dahulu.');
         }
         if (!clean.defaultStartTime || !clean.defaultEndTime) {
-          throw new Error('Lengkapi hari, jam mulai, dan jam selesai default kelas terlebih dahulu.');
+          throw new Error('Lengkapi hari, jam mulai, dan jam selesai jadwal rutin.');
         }
         const firstStart = parseDateTime(firstDate, clean.defaultStartTime);
         const firstEnd = parseDateTime(firstDate, clean.defaultEndTime);
@@ -369,8 +367,8 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
   const title = mode === 'create' ? 'Tambah Kelas' : 'Edit Kelas';
   const subtitle =
     mode === 'create'
-      ? 'Atur info kelas dan jadwal default.'
-      : 'Edit info kelas dan jadwal default.';
+      ? 'Informasi kelas dan jadwal rutin.'
+      : 'Perbarui informasi kelas dan jadwal rutin.';
 
   return (
     <View style={styles.screen}>
@@ -420,17 +418,17 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
               includeCurrentValue={mode === 'edit'}
             />
             <OptionPickerField
-              label="Lab Roster"
+              label="Ruang Lab"
               value={selectedLabName}
               options={courseLabs.map((lab) => lab.name)}
               placeholder={
                 !courseName
-                  ? 'Pilih mata kuliah dulu'
+                  ? 'Pilih mata kuliah dahulu'
                   : !labsReady
-                    ? 'Memuat lab…'
+                    ? 'Memuat ruang lab…'
                     : courseLabs.length === 0
                       ? 'Belum ada lab tertaut'
-                      : 'Pilih lab default kelas'
+                      : 'Pilih ruang lab'
               }
               onChange={(chosenName) => {
                 const matched = courseLabs.find((lab) => lab.name === chosenName);
@@ -438,21 +436,16 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                 setError('');
               }}
               disabled={submitting || !courseName || !labsReady || !!rosterLabId}
-              emptyMessage="Tautkan lab dulu di tab Lab."
+              emptyMessage="Tautkan ruang lab di tab Lab."
               includeCurrentValue={Boolean(rosterLabId)}
             />
-            {rosterLabId ? (
-              <Text style={styles.note}>Lab roster terkunci sebagai lab default kelas.</Text>
-            ) : courseName && labsReady && courseLabs.length === 0 ? (
-              <Text style={styles.note}>Tautkan lab dulu di tab Lab.</Text>
+            {courseName && labsReady && courseLabs.length === 0 && !rosterLabId ? (
+              <Text style={styles.note}>Belum ada ruang lab tertaut pada mata kuliah ini.</Text>
             ) : null}
 
             <View style={styles.scheduleSection}>
               <View style={styles.sectionHeaderRow}>
-                <View style={styles.toggleCopy}>
-                  <Text style={styles.sectionTitle}>Jadwal Default</Text>
-                  <Text style={styles.note}>Otomatis terisi saat tambah pertemuan.</Text>
-                </View>
+                <Text style={styles.sectionTitle}>Jadwal Rutin</Text>
                 {hasAnyDefaultSchedule ? (
                   <Pressable
                     accessibilityRole="button"
@@ -460,7 +453,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                     onPress={clearDefaultSchedule}
                     style={styles.clearLink}
                   >
-                    <Text style={styles.clearLinkText}>Kosongkan</Text>
+                    <Text style={styles.clearLinkText}>Hapus</Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -474,7 +467,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                       <Pressable
                         key={weekday.value}
                         accessibilityRole="button"
-                        accessibilityLabel={`Pilih hari default ${weekday.full}`}
+                        accessibilityLabel={`Pilih hari ${weekday.full}`}
                         accessibilityState={{ selected, disabled: submitting }}
                         disabled={submitting}
                         onPress={() => selectDefaultWeekday(weekday.value)}
@@ -536,10 +529,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                   onPress={toggleCreateWeeklySchedule}
                   style={styles.toggleRow}
                 >
-                  <View style={styles.toggleCopy}>
-                    <Text style={styles.sectionTitle}>Buat Jadwal Mingguan</Text>
-                    <Text style={styles.note}>Buat beberapa pertemuan awal otomatis.</Text>
-                  </View>
+                  <Text style={styles.sectionTitle}>Buat Pertemuan Mingguan</Text>
                   <View
                     style={[
                       styles.togglePill,
@@ -598,7 +588,7 @@ export function ClassFormScreen({ mode, classId }: ClassFormScreenProps) {
                       </View>
                     ) : (
                       <Text style={styles.note}>
-                        Lengkapi lab, hari/jam default, dan tanggal mulai.
+                        Lengkapi ruang lab, jadwal rutin, dan tanggal mulai.
                       </Text>
                     )}
                   </View>

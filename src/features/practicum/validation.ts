@@ -47,13 +47,13 @@ export function validateClassInput(input: PracticumClassInput) {
       rawWeekday < 0 ||
       rawWeekday > 6
     ) {
-      throw new Error('Pilih hari default kelas yang valid.');
+      throw new Error('Pilih hari jadwal rutin yang valid.');
     }
     if (!TIME_PATTERN.test(rawStart) || !TIME_PATTERN.test(rawEnd)) {
-      throw new Error('Lengkapi jam mulai dan jam selesai default (format HH:mm).');
+      throw new Error('Lengkapi jam mulai dan jam selesai jadwal rutin (format HH:mm).');
     }
     if (rawStart >= rawEnd) {
-      throw new Error('Jam selesai default harus lebih besar daripada jam mulai.');
+      throw new Error('Jam selesai harus lebih besar dari jam mulai.');
     }
     defaultSchedule = {
       defaultWeekday: rawWeekday,

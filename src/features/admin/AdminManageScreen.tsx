@@ -68,8 +68,8 @@ function AdminManageContent({ profileName }: { profileName: string }) {
         title={isUsersSegment ? 'Kelola Pengguna' : 'Kelola Kelas'}
         subtitle={
           isUsersSegment
-            ? 'Tinjau pengajuan Asprak dan kelola akses akun TechLab.'
-            : 'Atur kelas praktikum, jadwal sesi, peserta, dan penugasan Asprak.'
+            ? 'Kelola akun dan penugasan Asprak.'
+            : 'Kelola kelas, jadwal, peserta, dan Asprak.'
         }
         roleLabel="Aslab"
         greeting={profileName}
