@@ -60,6 +60,7 @@ export function AslabDashboardScreen({ embeddedInTab = false }: { embeddedInTab?
         {embeddedInTab ? (
           <ScreenHeader
             title="Dashboard Aslab"
+            showMascot
             subtitle="Pantau lab dalam cakupan mata kuliah, aktivitas real-time, dan pemasukan terverifikasi."
             roleLabel={profile ? roleLabels[profile.role] : 'Aslab'}
             greeting={profile?.name}

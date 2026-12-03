@@ -48,6 +48,7 @@ export function AssistantJadwalScreen({
         ListHeaderComponent={
           <ScreenHeader
             title="Selamat datang!"
+            showMascot
             roleLabel="Asprak"
             greeting={assistantName}
             initials={assistantInitials}

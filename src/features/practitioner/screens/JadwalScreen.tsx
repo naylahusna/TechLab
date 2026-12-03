@@ -49,6 +49,7 @@ export function JadwalScreen({
         ListHeaderComponent={
           <ScreenHeader
             title="Jadwal Praktikum"
+            showMascot
             subtitle="Pilih sesi untuk melihat status dan melakukan presensi."
             greeting={praktikanName}
             initials={praktikanInitials}

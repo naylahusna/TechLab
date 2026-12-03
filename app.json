@@ -6,12 +6,6 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/logo.png",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "imageWidth": 240,
-      "resizeMode": "contain",
-      "backgroundColor": "#FFFFFF"
-    },
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true
@@ -29,6 +23,15 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#4268E8",
+          "image": "./assets/techlab-splash.png",
+          "imageWidth": 360,
+          "resizeMode": "contain"
+        }
+      ],
       "expo-notifications",
       "expo-router",
       "expo-status-bar",

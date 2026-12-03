@@ -1,13 +1,12 @@
-import { ActivityIndicator, Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 
-import { colors, controls, radius, spacing } from '../theme/tokens';
+import { colors } from '../theme/tokens';
 import { Text } from './Text';
 
 type Props = {
   title: string;
   onPress: () => void;
   disabled?: boolean;
-  busy?: boolean;
   secondary?: boolean;
   danger?: boolean;
   testID?: string;
@@ -17,7 +16,6 @@ export function ActionButton({
   title,
   onPress,
   disabled = false,
-  busy = false,
   secondary = false,
   danger = false,
   testID,
@@ -26,19 +24,18 @@ export function ActionButton({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={title}
-      accessibilityState={{ disabled: disabled || busy, busy }}
-      disabled={disabled || busy}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         secondary && styles.secondary,
         danger && styles.danger,
-        (disabled || busy) && styles.disabled,
+        disabled && styles.disabled,
         pressed && styles.pressed,
       ]}
     >
-      {busy ? <ActivityIndicator color={colors.navy} /> : <Text
+      <Text
         style={[
           styles.label,
           secondary && styles.secondaryLabel,
@@ -47,7 +44,7 @@ export function ActionButton({
         ]}
       >
         {title}
-      </Text>}
+      </Text>
     </Pressable>
   );
 }
@@ -55,9 +52,9 @@ export function ActionButton({
 const styles = StyleSheet.create({
   button: {
     backgroundColor: colors.blue,
-    borderRadius: radius.xl,
-    minHeight: controls.actionHeight,
-    padding: spacing.lg,
+    borderRadius: 22,
+    minHeight: 56,
+    padding: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },

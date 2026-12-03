@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
@@ -23,6 +23,7 @@ type ScreenHeaderProps = {
   actionLabel?: string;
   onAction?: () => void;
   hideNotificationsButton?: boolean;
+  showMascot?: boolean;
 };
 
 export function ScreenHeader({
@@ -35,8 +36,11 @@ export function ScreenHeader({
   actionLabel,
   onAction,
   hideNotificationsButton = false,
+  showMascot = false,
 }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const mascotWidth = Math.min(220, Math.max(150, width * 0.42));
 
   return (
     <View style={[styles.hero, { paddingTop: insets.top + spacing.lg }]}>
@@ -51,6 +55,13 @@ export function ScreenHeader({
         <View style={styles.accentOrb} />
         <View style={styles.accentRing} />
         <View style={styles.accentLime} />
+        {showMascot ? (
+          <Image
+            source={require('../../../../assets/techlab-mascot.png')}
+            resizeMode="contain"
+            style={[styles.mascot, { width: mascotWidth, height: mascotWidth * (3000 / 2318) }]}
+          />
+        ) : null}
       </View>
 
       <View style={styles.topRow}>
@@ -101,7 +112,9 @@ export function ScreenHeader({
         {title}
       </Text>
 
-      {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+      {subtitle ? (
+        <Text style={[styles.subtitle, showMascot && styles.subtitleWithMascot]}>{subtitle}</Text>
+      ) : null}
 
       {summary?.length ? (
         <View style={styles.summaryRow}>
@@ -201,6 +214,11 @@ const styles = StyleSheet.create({
     borderRadius: 55,
     backgroundColor: colors.heroLime,
   },
+  mascot: {
+    position: 'absolute',
+    top: 45,
+    right: -35,
+  },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -277,6 +295,9 @@ const styles = StyleSheet.create({
     color: colors.onBlue,
     fontSize: typography.body,
     lineHeight: lineHeights.body,
+  },
+  subtitleWithMascot: {
+    maxWidth: '60%',
   },
   summaryRow: {
     marginTop: spacing.lg,
